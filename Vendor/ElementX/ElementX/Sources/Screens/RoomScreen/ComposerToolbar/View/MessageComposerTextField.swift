@@ -103,6 +103,14 @@ private struct UITextViewWrapper: UIViewRepresentable {
     }
     
     func updateUIView(_ textView: UITextView, context: UIViewRepresentableContext<UITextViewWrapper>) {
+        // iphoneblog: the field writes to the text it is drawn with now, not the one it was made with:
+        // given another, it typed into the old one, and the send button stayed off with text in the
+        // field (ios#672).
+        context.coordinator.text = $text
+        context.coordinator.selectedRange = $selectedRange
+        context.coordinator.keyHandler = keyHandler
+        context.coordinator.pasteHandler = pasteHandler
+        
         // Prevent the textView from inheriting attributes from mention pills, keeping the current paragraph's direction.
         textView.typingAttributes = [.font: font,
                                      .foregroundColor: UIColor.compound.textPrimary,
@@ -158,11 +166,11 @@ private struct UITextViewWrapper: UIViewRepresentable {
     }
     
     final class Coordinator: NSObject, UITextViewDelegate, ElementTextViewDelegate {
-        private var text: Binding<NSAttributedString>
-        private var selectedRange: Binding<NSRange>
+        var text: Binding<NSAttributedString> // iphoneblog: renewed in updateUIView (ios#672)
+        var selectedRange: Binding<NSRange>
         
-        private let keyHandler: GenericKeyHandler
-        private let pasteHandler: PasteHandler
+        var keyHandler: GenericKeyHandler // iphoneblog: renewed in updateUIView, as the text (ios#672)
+        var pasteHandler: PasteHandler
         private let emojiCodes = EmojiCodeTyping() // iphoneblog: ":joy:" becomes its emoji (hub#147)
         
         init(text: Binding<NSAttributedString>,

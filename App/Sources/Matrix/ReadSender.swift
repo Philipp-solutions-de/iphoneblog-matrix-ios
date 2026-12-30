@@ -23,6 +23,9 @@ final class ReadSender {
     private let clearRoomMark: @MainActor (String) async throws -> Void
     private let clearThreadMark: @MainActor (String, String) async -> Void
     private var isSendingWaiting = false
+    /// First posts seen in their threads while nobody could say whether an older new post stands before
+    /// them in the room (ios#668). Asked again when that room's marks change, never on a timer.
+    private var starts: [ChatNewsStore.Place: (date: Date?, isPrivate: Bool, room: ChatNews.Room?)] = [:]
     /// Wraps a whole reading, so that the marks it clears are told to other devices once (C43).
     var during: @MainActor (_ work: @MainActor () async -> Void) async -> Void = { await $0() }
     /// A reading could not go out and waits. Nothing else may make the app look again: a quiet chat,
@@ -49,6 +52,42 @@ final class ReadSender {
         await during { await carryOut(reading, roomID: roomID, date: date, newest: newest, isPrivate: isPrivate) }
     }
 
+    /// The marks changed: the first posts that wait are asked about again, each only when its own room
+    /// is another one than last time.
+    func marksChanged() async {
+        for (place, start) in starts where store.rooms[place.roomID] != start.room {
+            guard let root = place.root else { continue }
+            await read(.seen(root, root: root), roomID: place.roomID, date: start.date, isPrivate: start.isPrivate)
+        }
+    }
+
+    /// Sign-out.
+    func forgetStarts() { starts = [:] }
+
+    /// Kept until it is read or an older new post is certain. The room's missing posts are asked for once.
+    private func keep(_ reading: ChatNews.Reading, roomID: String, date: Date?, isPrivate: Bool, waits: Bool) {
+        guard case .seen(let id, let root) = reading, id == root else { return }
+        let place = ChatNewsStore.Place(roomID: roomID, root: root)
+        guard waits else { return starts[place] = nil }
+        let isNew = starts.updateValue((date, isPrivate, store.rooms[roomID]), forKey: place) == nil
+        if isNew { store.complete(.init(roomID: roomID, root: nil)) }
+    }
+
+    /// What only the server counts (hub#205): a receipt on the newest message of a room's own (`root`
+    /// nil) or of a thread. The server says which one that is. The store can be behind the count
+    /// (ios#636): the newest it knows is then read already, or is an older one, and the number stays.
+    /// - Parameter newest: asks the server; nil when it does not answer, or there is no message.
+    /// - Returns: false when nobody could say what to read up to.
+    func readCounted(roomID: String, root: String?, newest: () async -> (eventID: String, date: Date)?) async -> Bool {
+        guard let newest = await newest() else { return false }
+        if let root {
+            await read(.thread(root), roomID: roomID, newest: newest)
+        } else {
+            await read(.seen(newest.eventID, root: nil), roomID: roomID, date: newest.date)
+        }
+        return true
+    }
+
     /// The room (`root` nil) or a thread is about to come off Stumm (C61). Returns once it is read
     /// here; the receipts go out meanwhile.
     func offStumm(roomID: String, root: String?) async {
@@ -60,6 +99,7 @@ final class ReadSender {
     private func carryOut(_ reading: ChatNews.Reading, roomID: String, date: Date?, newest: (eventID: String, date: Date)?,
                           isPrivate: Bool, shown: () -> Void = {}) async {
         let changes = store.changes(for: reading, roomID: roomID, date: date, newest: newest)
+        keep(reading, roomID: roomID, date: date, isPrivate: isPrivate, waits: changes.waits)
         // Written down first: the app can end any moment, and what it showed as read must reach the
         // server all the same.
         let entries = changes.receipts.map { ChatReceiptQueue.Entry(roomID: roomID, receipt: $0, isPrivate: isPrivate) }

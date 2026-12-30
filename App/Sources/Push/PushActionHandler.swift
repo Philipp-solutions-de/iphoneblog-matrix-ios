@@ -96,7 +96,7 @@ protocol PushActionPort: Sendable {
 /// The two things an action does in a room.
 protocol PushActionRoom: Sendable {
     func send(type: String, content: String) async throws
-    /// A public read receipt: in the thread for a thread reply, on the main timeline otherwise,
+    /// A read receipt (ReceiptRule): in the thread for a thread reply, on the main timeline otherwise,
     /// as the timelines send them.
     func receipt(eventID: String, threadRoot: String?) async throws
 }
@@ -113,7 +113,8 @@ struct SDKRoom: PushActionRoom, @unchecked Sendable {
 
     func receipt(eventID: String, threadRoot: String?) async throws {
         let thread: ReceiptThread = threadRoot.map { ReceiptThread.thread(threadRootEventId: $0) } ?? .main
-        try await room.sendSingleReceipt(receiptType: .read, thread: thread, eventId: eventID)
+        let rule = ReceiptRule.receipt(in: room.id(), thread: thread)
+        try await room.sendSingleReceipt(receiptType: rule.type, thread: rule.thread, eventId: eventID)
     }
 }
 

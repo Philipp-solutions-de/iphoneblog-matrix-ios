@@ -34,12 +34,15 @@ struct ManageRoomMemberSheetView: View {
             }
             
             Section {
-                ListRow(label: .default(title: L10n.screenBottomSheetManageRoomMemberMemberUserInfo,
-                                        icon: \.userProfileSolid),
-                        kind: .navigationLink {
-                            context.send(viewAction: .displayDetails)
-                        })
-                        .accessibilityIdentifier(A11yIdentifiers.manageRoomMemberSheet.viewProfile)
+                // iphoneblog: under it a direct message, without the way through the profile (hub#241).
+                ChatMemberRows(userID: context.viewState.memberDetails.id) {
+                    ListRow(label: .default(title: L10n.screenBottomSheetManageRoomMemberMemberUserInfo,
+                                            icon: \.userProfileSolid),
+                            kind: .navigationLink {
+                                context.send(viewAction: .displayDetails)
+                            })
+                            .accessibilityIdentifier(A11yIdentifiers.manageRoomMemberSheet.viewProfile)
+                }
             }
             
             Section {

@@ -73,6 +73,9 @@ struct TimelineMediaPreviewViewState: BindableState {
         dataSource.currentItem
     }
     
+    /// iphoneblog: a conversation of two takes no reason with a deletion (hub#234).
+    var asksReason = true
+    
     /// All of the available actions for the current item.
     var currentItemActions: TimelineItemMenuActions?
     

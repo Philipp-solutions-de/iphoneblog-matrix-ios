@@ -23,6 +23,8 @@ final class ForYouModel: ObservableObject {
     @Published private(set) var counted: [ReadPushCounts.Timeline: Int]?
     /// The rooms' names, for a row the server's count makes.
     @Published private(set) var roomNames: [String: String] = [:]
+    /// The other one in each conversation of two (hub#234), by room.
+    @Published private(set) var partners: [String: Conversation.Person] = [:]
 
     /// The badge's numbers came (ChatSession.showBadge).
     func setCounted(_ counted: [ReadPushCounts.Timeline: Int]?) {
@@ -89,6 +91,13 @@ final class ForYouModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] in self?.roomNames = $0 }
             .store(in: &watches)
+        // @Published tells before the new value is in place; the next turn has it.
+        session.directMessages.objectWillChange.map { _ in () }.merge(with: session.rooms.$rooms.map { _ in () })
+            .receive(on: RunLoop.main)
+            .compactMap { [weak session] in session?.partners }
+            .removeDuplicates()
+            .sink { [weak self] in self?.partners = $0 }
+            .store(in: &watches)
         session.rooms.$rooms
             .map { Set($0.filter(\.isMarkedUnread).map(\.id)) }
             .removeDuplicates()
@@ -101,7 +110,7 @@ final class ForYouModel: ObservableObject {
     /// notifications make a row; a thread I am in lends its start, name and people to its row.
     struct Conversation: Identifiable, Equatable {
         struct Person: Equatable { let id: String; let name: String }
-        enum Reason { case mention, thread, room, article }
+        enum Reason { case mention, thread, room, article, direct }
         let id: String
         let roomID: String
         /// The thread's root, nil for a room's own messages and an article.
@@ -149,7 +158,7 @@ final class ForYouModel: ObservableObject {
     /// The rows, newest first.
     func conversations(me: String) -> [Conversation] {
         Self.conversations(mentionItems, threads: threads, names: threadNames, me: me, counted: counted, roomNames: roomNames,
-                           dates: Self.newestDate)
+                           partners: partners, dates: Self.newestDate)
     }
 
     /// A timeline's newest post as the red dots know it (ChatNewsStore), nil where not loaded.
@@ -185,16 +194,17 @@ final class ForYouModel: ObservableObject {
     /// rows show what it counts there, a row of its own where the list holds nothing (hub#205).
     static func conversations(_ notifications: [MentionsModel.Mention], threads: [InvolvedThread],
                               names: [String: String], me: String, counted: [ReadPushCounts.Timeline: Int]? = nil,
-                              roomNames: [String: String] = [:],
+                              roomNames: [String: String] = [:], partners: [String: Conversation.Person] = [:],
                               dates: (ReadPushCounts.Timeline) -> Date? = { _ in nil }) -> [Conversation] {
         var grouped: [String: [MentionsModel.Mention]] = [:]
         for note in inJoinedRooms(notifications, counted) { grouped[key(note.roomID, note.conversationRoot), default: []].append(note) }
         var threadsBy: [String: InvolvedThread] = [:]
         for thread in threads { threadsBy[key(thread.roomID, thread.rootEventID)] = thread }
         var rows = grouped.compactMap { key, notes in
-            conversation(key: key, notes: notes.sorted { $0.date > $1.date }, thread: threadsBy[key], name: names[key], me: me)
+            conversation(key: key, notes: notes.sorted { $0.date > $1.date }, thread: threadsBy[key], name: names[key],
+                         partner: notes.first.flatMap { partners[$0.roomID] }, me: me)
         }
-        if let counted { cover(&rows, counted, names: names, roomNames: roomNames, dates: dates) }
+        if let counted { cover(&rows, counted, names: names, roomNames: roomNames, partners: partners, dates: dates) }
         return rows.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
     }
 
@@ -202,7 +212,7 @@ final class ForYouModel: ObservableObject {
     /// of its own with the room's or thread's name (never empty), at its newest post's time where
     /// the app knows it (`dates`), else at the list's end. An article's row keeps its own; the rest of the Blog room's goes on the room's.
     private static func cover(_ rows: inout [Conversation], _ counted: [ReadPushCounts.Timeline: Int],
-                              names: [String: String], roomNames: [String: String],
+                              names: [String: String], roomNames: [String: String], partners: [String: Conversation.Person],
                               dates: (ReadPushCounts.Timeline) -> Date?) {
         for (timeline, count) in counted where count > 0 {
             let listed = rows.filter { $0.roomID == timeline.roomID && $0.threadRoot == timeline.root }.reduce(0) { $0 + $1.unread }
@@ -212,6 +222,12 @@ final class ForYouModel: ObservableObject {
             if let index = rows.firstIndex(where: { $0.id == id }) {
                 rows[index].unread += missing
                 rows[index].uncovered = missing
+                continue
+            }
+            if let partner = partners[timeline.roomID] {
+                var row = direct(partner, roomID: timeline.roomID, latest: nil, date: dates(timeline) ?? .distantPast, unread: missing)
+                row.uncovered = missing
+                rows.append(row)
                 continue
             }
             let room = roomNames[timeline.roomID].flatMap { $0.isEmpty ? nil : $0 }
@@ -229,15 +245,31 @@ final class ForYouModel: ObservableObject {
 
     static func key(_ roomID: String, _ root: String?) -> String { roomID + "|" + (root ?? "") }
 
+    /// A conversation of two: one row, named after the other one, also when only the server counts it.
+    private static func direct(_ partner: Conversation.Person, roomID: String, latest: (name: String, text: String)?, date: Date,
+                               unread: Int) -> Conversation {
+        Conversation(id: key(roomID, nil), roomID: roomID, threadRoot: nil, topic: partner.name, named: true, place: DirectMessagesTexts.title,
+                     reason: .direct, people: [partner], withMe: true, latest: latest, date: date, unread: unread, replies: nil,
+                     open: .room(roomID))
+    }
+
+    /// The number on a conversation's row under "Direkt": the one its row in "Für dich" has.
+    func unread(inConversation roomID: String) -> Int {
+        counted?[.init(roomID: roomID, root: nil)] ?? mentionItems.filter { $0.unread && $0.roomID == roomID }.count
+    }
+
     /// A thread with new replies, or marked "ungelesen": Neu, for the Threads tile.
     func isUnread(_ thread: InvolvedThread) -> Bool {
         thread.isUnread || markedThreads.contains(Self.key(thread.roomID, thread.rootEventID))
     }
 
     private static func conversation(key: String, notes: [MentionsModel.Mention], thread: InvolvedThread?,
-                                     name: String?, me: String) -> Conversation? {
+                                     name: String?, partner: Conversation.Person?, me: String) -> Conversation? {
         guard let newest = notes.first else { return nil }
         let roomID = newest.roomID
+        if let partner {
+            return direct(partner, roomID: roomID, latest: (newest.senderName, newest.body), date: newest.date, unread: Self.count(notes))
+        }
         let root = newest.threadRoot
 
         var place: String
@@ -312,13 +344,9 @@ final class ForYouModel: ObservableObject {
     /// it too. The caller asks for the server's counts again, so row, tab and icon go down together.
     /// - Returns: whether there was a message to put it on.
     private func readUncovered(_ conversation: Conversation, session: ChatSession) async -> Bool {
-        guard let newest = await session.newestMessage(roomID: conversation.roomID, root: conversation.threadRoot) else { return false }
-        if let root = conversation.threadRoot {
-            await session.news.sender.read(.thread(root), roomID: conversation.roomID, newest: newest)
-        } else {
-            await session.news.sender.read(.seen(newest.eventID, root: nil), roomID: conversation.roomID, date: newest.date)
+        await session.news.sender.readCounted(roomID: conversation.roomID, root: conversation.threadRoot) {
+            await session.newestMessage(roomID: conversation.roomID, root: conversation.threadRoot)
         }
-        return true
     }
 
     /// "Als ungelesen markieren": the thread's flag (ThreadMarks), or for a room's own messages the

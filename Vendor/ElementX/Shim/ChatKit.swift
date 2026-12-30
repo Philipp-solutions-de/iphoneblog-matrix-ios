@@ -41,9 +41,11 @@ public protocol ChatKitHost: AnyObject {
 
     // The account's answers (`ChatKitAccount.host`).
 
-    /// A long press on a sender's name or avatar: "Kontaktdaten an <Name> senden" with this person
+    /// A long press on a sender's name or avatar: "Kontaktdaten teilen" with this person
     /// (the app shows nothing for the reader's own name).
     func shareContact(userID: String)
+    /// Writing to this person from the member sheet; nil: not offered (ChatMemberMessage).
+    func messageOffer(to userID: String) async -> ChatMessageOffer?
     /// The reader saw a timeline up to here: the room, the thread root (nil for the room's own
     /// timeline), the newest event seen, and whether its receipt is private. The app sends the
     /// receipt (ios#551) and shows it read at once (`ChatKitReadState`).
@@ -381,7 +383,7 @@ public enum ChatKitReads {
     }
 }
 
-/// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar: the account's
+/// "Kontaktdaten teilen" from a long press on a sender's name or avatar: the account's
 /// `shareContact`, nil while no account is signed in.
 public enum ChatKitContacts {
     public static var share: ((String) -> Void)? {

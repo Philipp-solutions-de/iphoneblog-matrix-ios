@@ -122,7 +122,12 @@ struct MePageView: View {
                 case .one: one
                 case .privacy:
                     MeModerationRows(session: session).padding(.top, 12)
+                    #if DIRECT_MESSAGES
+                    ReceiveRequestsRows(direct: session.directMessages)
+                    #endif
+                    ShowActiveRows(active: session.activePeople)
                     ReceiveContactsRows(session: session)
+                    if router.isMember { MemberSearchRows(session: session) }
                 case .account: account
                 case .about: about
                 }

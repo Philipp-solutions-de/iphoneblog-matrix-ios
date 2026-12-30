@@ -25,6 +25,9 @@ final class NotificationService: UNNotificationServiceExtension {
         // The server's count on the icon: the push carries it as `unread_count`, and without
         // this the icon stayed as it was until the app was opened (PushBadge, ios#373).
         if let badge = PushBadge.badge(from: userInfo) { content.badge = badge }
+        #if DIRECT_MESSAGES
+        if PushActions.isRequest(userInfo) { return fillRequest(content, from: request.content) }
+        #endif
         guard let roomID = userInfo["room_id"] as? String,
               let eventID = userInfo["event_id"] as? String else {
             return deliver()
@@ -72,6 +75,42 @@ final class NotificationService: UNNotificationServiceExtension {
         }
     }
 
+    #if DIRECT_MESSAGES
+    /// A request (hub#234): who asks, and no buttons, since it is answered in the app. Without a name
+    /// the push's own words.
+    private func fillRequest(_ content: UNMutableNotificationContent, from push: UNNotificationContent) {
+        content.title = push.title.isEmpty ? RequestPush.title : push.title
+        content.body = push.body.isEmpty ? RequestPush.anonymousBody : push.body
+        content.categoryIdentifier = ""
+        guard let roomID = push.userInfo["room_id"] as? String else { return deliver() }
+        content.threadIdentifier = roomID
+        let eventID = push.userInfo["event_id"] as? String
+        task = Task {
+            var name = await Self.requester(roomID: roomID)
+            if name == nil, let eventID, !Task.isCancelled {
+                // An expired token: the SDK refreshes it on its way.
+                _ = try? await Deadline.run(seconds: 12) { await Self.fillViaSDK(roomID: roomID, eventID: eventID) }
+                name = await Self.requester(roomID: roomID)
+            }
+            if let name {
+                content.title = RequestPush.title
+                content.body = RequestPush.body(name: name)
+            }
+            deliver()
+        }
+    }
+
+    private static func requester(roomID: String) async -> String? {
+        guard let stored = SessionStore().load(),
+              let body = try? JSONSerialization.data(withJSONObject: RequestPush.body),
+              let request = MatrixREST.request("POST", homeserver: stored.homeserverURL, path: RequestPush.path,
+                                               token: stored.accessToken, body: body, timeout: 6),
+              let answer = try? await MatrixREST.send(request), answer.status == 200,
+              let json = try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any] else { return nil }
+        return RequestPush.name(in: json, roomID: roomID, me: stored.userID)
+    }
+    #endif
+
     /// The delivered message pushes and the server's unread counts for their rooms (ReadPushCounts),
     /// or nil: no pushes, no session, or no answer within 8 seconds.
     private static func pushesReadElsewhere() async -> ([ReadPushCounts.Push], ReadPushCounts.Counts)? {
@@ -97,7 +136,7 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         let verdict = RingsOnce.verdict(event: eventID, place: .init(roomID: arriving.roomID, root: arriving.threadRoot),
                                         answer: answer, state: RingsOnce.stored,
-                                        reportsFollowed: SharedStorage.reportsFollowed)
+                                        reportsFollowed: SharedStorage.reportsFollowed(in: arriving.roomID))
         RingsOnce.stored = verdict.state
         if verdict.followed {
             let center = UNUserNotificationCenter.current()
@@ -211,7 +250,7 @@ final class NotificationService: UNNotificationServiceExtension {
         // Plain text on the lock screen: no markdown, links or HTML (PushText).
         case .text(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
         case .notice(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
-        case .emote(let c): "* " + PushText.plain(body: c.body, formattedBody: html(c.formatted))
+        case .emote(let c): PushText.emote(body: c.body, formattedBody: html(c.formatted))
         case .image(let c): PushText.caption(c.caption, formattedBody: html(c.formattedCaption))
         case .video: "Video"
         case .audio: "Audio"

@@ -37,6 +37,8 @@ if ! grep -r -a -q "rum-gate-v1" "$app"; then
     echo "check-release-clean: the TestFlight-only gate for speed reports (rum-gate-v1) is missing" >&2
     found=1
 fi
+# Direct messages: all of them or nothing, as brand/ says.
+"$(dirname "$0")/check-direct-messages.sh" "$app" || found=1
 # Release builds must not weaken App Transport Security with NSAllowsLocalNetworking.
 if plutil -convert xml1 -o - "$app/Info.plist" 2>/dev/null | grep -q "NSAllowsLocalNetworking"; then
     echo "check-release-clean: NSAllowsLocalNetworking found in Info.plist; Release must keep strict ATS" >&2

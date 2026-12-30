@@ -491,7 +491,8 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
 
     func toPresentable() -> AnyView {
         let info = roomProxy.infoPublisher.value
-        let title = info.isDirect ? info.displayNameOrID : ChatKitStrings.channel(info.displayNameOrID)
+        let conversation = ChatConversations.shared.rooms[roomProxy.id]
+        let title = conversation?.name ?? (info.isDirect ? info.displayNameOrID : ChatKitStrings.channel(info.displayNameOrID))
         return AnyView(ChatRoomScreen(context: screenViewModel.context,
                                       timelineContext: timelineViewModel.context,
                                       onLeave: { [weak self] in
@@ -505,7 +506,8 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
                                       subtitle: info.topic.flatMap { $0.isEmpty ? nil : $0 })
             .environment(\.chatComposerPlaceholder, ChatKitStrings.messageTo(title))
             .environment(\.chatAttachmentTray, sheets.attachments)
-            .environment(\.chatShowsEncryptionNote, info.isDirect))
+            // A conversation of two says it in the line of the yes (ChatConversations).
+            .environment(\.chatShowsEncryptionNote, info.isDirect && conversation == nil))
     }
 
     private func handle(_ action: TimelineViewModelAction) {
@@ -596,7 +598,12 @@ private struct ChatRoomScreen: View {
     let title: String
     let subtitle: String?
 
+    @ObservedObject private var conversations = ChatConversations.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
+
+    /// A conversation nobody can write in any more (the other one left, or a block) says so itself:
+    /// the room's own rights only show it once the server took them.
+    private var canWrite: Bool { conversations.rooms[timelineContext.viewState.roomID]?.isWritable != false }
 
     @Environment(\.chatRoomHeaderHidden) private var headerHidden
     @State private var composerHeight: CGFloat = 0
@@ -631,7 +638,14 @@ private struct ChatRoomScreen: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Group {
-                    if context.viewState.canSendMessage {
+                    if !canWrite {
+                        Text(ChatKitStrings.conversationClosed)
+                            .font(style.fonts.time)
+                            .foregroundStyle(style.colors.ink3)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .accessibilityIdentifier("conversation.closed")
+                    } else if context.viewState.canSendMessage {
                         composerToolbar
                     } else {
                         ComposerDisabledView()
@@ -639,6 +653,7 @@ private struct ChatRoomScreen: View {
                 }
                 .padding(.top, 8)
                 .modifier(ChatComposerGround())
+                .modifier(ChatComposerNoticePlace())
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
                 .environmentObject(timelineContext)
@@ -851,12 +866,23 @@ enum ChatKitStrings {
     /// A thread's card before its count is known.
     static let repliesUnknown = "Antworten"
 
+    /// In place of the composer in a conversation that takes no more messages. Never why.
+    #if DIRECT_MESSAGES
+    static let conversationClosed = "In diesem Gespräch kannst du nichts mehr schreiben."
+    #else
+    static let conversationClosed = ""
+    #endif
+
     /// Composer placeholder in a channel and in a thread.
     static func messageTo(_ roomName: String) -> String { "Nachricht an \(roomName)" }
 
     /// A channel's name with one "#" and no space (Thorsten, 2026-12-01: "#bugs statt # bugs"): "#Fotos", and "#one-Chat" as it is (it carries its own).
     static func channel(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
     static let replyPlaceholder = "Antworten…"
+    /// In a thread whose replies the server refuses (ios#640).
+    static let repliesMissing = "Ältere Antworten fehlen noch"
+    static let tryAgain = "Nochmal"
+    static let tryAgainHint = "Fragt sofort nach den fehlenden Antworten."
     /// A message's menu: reply with the message quoted above, as the web shows it (issue 430).
     static let quoteReply = "Mit Zitat antworten"
     /// The buttons of a message's right swipe (hub#145).

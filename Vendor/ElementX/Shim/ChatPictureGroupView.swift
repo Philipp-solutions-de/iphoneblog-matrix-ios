@@ -130,7 +130,8 @@ struct ChatPictureGroupView: View {
     let pictures: [ImageRoomTimelineItem]
     let text: TextRoomTimelineItem?
 
-    static let width: CGFloat = 264
+    /// All pictures side by side; "Aufholen" has less room.
+    var width: CGFloat = 264
     static let spacing: CGFloat = 4
 
     var body: some View {
@@ -138,7 +139,7 @@ struct ChatPictureGroupView: View {
             VStack(alignment: .leading, spacing: Self.spacing) {
                 ForEach(PictureGroupRule.rows(pictures.count), id: \.self) { row in
                     HStack(spacing: Self.spacing) {
-                        let side = (Self.width - CGFloat(PictureGroupRule.maxPerRow - 1) * Self.spacing) / CGFloat(PictureGroupRule.maxPerRow)
+                        let side = (width - CGFloat(PictureGroupRule.maxPerRow - 1) * Self.spacing) / CGFloat(PictureGroupRule.maxPerRow)
                         ForEach(row, id: \.self) { index in
                             tile(index).frame(width: side, height: side)
                         }

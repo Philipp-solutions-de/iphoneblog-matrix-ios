@@ -56,6 +56,7 @@ struct ThreadTimelineScreen: View {
                     composer
                         .padding(.top, 8)
                         .modifier(ChatComposerGround())
+                        .modifier(ChatComposerNoticePlace()) // iPhoneBlog: "Keine Verbindung" (ios#610)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
                         .environmentObject(timelineContext)

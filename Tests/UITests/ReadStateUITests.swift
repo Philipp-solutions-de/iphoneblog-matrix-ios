@@ -9,6 +9,8 @@ final class ReadStateUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        // Für dich: an entry that is read stands below everything unread.
+        TestServer.startWithAllRead()
     }
 
     // 1) @Mentions → a mention in a thread → back: read, the badge one lower. 4) Still read after a relaunch.

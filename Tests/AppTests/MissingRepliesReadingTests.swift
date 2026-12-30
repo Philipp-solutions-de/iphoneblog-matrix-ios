@@ -31,7 +31,7 @@ final class MissingRepliesReadingTests: XCTestCase {
         ChatVisits.shared.close(place)
         ChatMissingReplies.reset()
         ChatThreadActivity.shared.reset()
-        ChatNewsStore.shared.isBehind = false
+        ChatNewsStore.shared.forget()
         ChatKitReadState.current = before
         try await super.tearDown()
     }
@@ -58,6 +58,150 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 0, "a tug reads")
         upAndBack()
         XCTAssertEqual(read, 160, "the reader's own way to the end does not read")
+    }
+
+    // MARK: The line that says so (ios#640)
+
+    private var line: ChatMissingRepliesLines.Line? { ChatMissingRepliesLines.shared.lines[place] }
+
+    /// Slow is not refused.
+    func testNoLineWhileTheServerIsOnlySlow() async {
+        server.answer = .silent
+        open(141...160, at: .end)
+        await rest()
+        XCTAssertNil(line)
+        server.answer = .names(1...160)
+        await until("the answer") { self.hold == .no }
+        await rest()
+        XCTAssertNil(line)
+    }
+
+    /// Nothing is missing, so nothing is said, whatever the server refuses.
+    func testNoLineInAThreadWithoutAGap() async {
+        server.answer = .refused
+        open(81...103, at: .end)
+        await until("the second refusal") { self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line)
+    }
+
+    /// Refused: the line at the gap. "Nochmal" asks at once and once, and changes nothing about what is read.
+    /// With the replies the line goes.
+    func testTheLineStaysUntilTheRepliesAreThere() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the line") { self.line == .init(above: "$141", isAsking: false) }
+        look()
+        XCTAssertEqual(hold, .cannotTell)
+
+        server.answer = .silent
+        let asked = server.asked
+        replies?.retry()
+        await until("the question") { self.line?.isAsking == true && self.server.asked > asked }
+        XCTAssertEqual(server.asked, asked + 1)
+        replies?.retry()
+        await rest()
+        XCTAssertEqual(server.asked, asked + 1, "asked again before the answer")
+        XCTAssertEqual(hold, .cannotTell, "\"Nochmal\" changes what may be read")
+        XCTAssertEqual(read, 0)
+
+        // The app's own tries go on.
+        server.answer = .refused
+        await until("the refusal") { self.line?.isAsking == false }
+        await until("a try by itself") { self.server.asked > asked + 1 }
+
+        // Reading on to the end brings nothing back.
+        upAndBack()
+        XCTAssertEqual(read, 160)
+        own.show(141...161)
+        XCTAssertEqual(line?.above, "$141", "the replies before are still missing")
+
+        server.answer = .names(1...161)
+        await until("no line") { self.line == nil }
+    }
+
+    /// Named, but refused: "Nochmal" gets them. The line goes with the last one missing.
+    func testTheLineStandsAboveTheReplyAfterAHole() async {
+        server.answer = .names(1...160)
+        server.refusesRows = true
+        open(Array(81...100) + Array(141...160), at: .end)
+        await until("the line") { self.line == .init(above: "$141", isAsking: false) }
+
+        server.refusesRows = false
+        server.holdsRows = true
+        replies?.retry()
+        await until("the replies on their way") { self.server.isLoadingRows }
+        XCTAssertEqual(line, .init(above: "$141", isAsking: true))
+        server.holdsRows = false
+        await until("no line") { self.line == nil }
+        XCTAssertEqual(shown, Array(81...160))
+    }
+
+    /// As after a while away: the thread's own copy ends where it was read, the newest reply alone is
+    /// filled in, because the list of threads names it. That list counts, and the count says that more came.
+    func testTheLineStandsAboveTheOnlyReplyFilledIn() async {
+        marksKnow([(100, 100), (160, 160)])
+        server.rows.show([160])
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await until("the line") { self.line == .init(above: "$160", isAsking: false) }
+        XCTAssertEqual(shown, Array(81...100) + [160])
+        look()
+        XCTAssertEqual(hold, .cannotTell)
+        XCTAssertEqual(read, 0)
+
+        server.answer = .names(1...160)
+        await until("no line") { self.line == nil }
+        await until("the replies") { self.shown == Array(81...160) }
+    }
+
+    /// The one new reply is filled in, and nothing is missing.
+    func testNoLineAboveTheOnlyNewReply() async {
+        marksKnow([(100, 100), (101, 101)])
+        server.rows.show([101])
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await until("the second refusal") { self.shown.last == 101 && self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line)
+    }
+
+    /// Counted for the first time after the app's start: only a thread that is here from its first message
+    /// on says what is missing. In a longer one older replies may come by scrolling back.
+    func testTheFirstCountSaysItWhereTheThreadIsHereFromTheStart() async {
+        marksKnow([(60, 160)])
+        server.rows.show([160])
+        server.answer = .refused
+        open([0, 99, 100], at: .notFound)
+        await until("the line") { self.line == .init(above: "$160", isAsking: false) }
+    }
+
+    func testNoLineAfterTheFirstCountOfALongerThread() async {
+        marksKnow([(160, 160)])
+        server.rows.show([160])
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await until("the second refusal") { self.shown.last == 160 && self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line, "nobody knows whether one is missing")
+    }
+
+    /// The sync brought all of a thread's replies, only its first message is not here: that is no reply.
+    func testNoLineWhenOnlyTheFirstMessageIsMissing() async {
+        marksKnow([(3, 143)])
+        server.answer = .refused
+        open(141...143, at: .notFound)
+        await until("the second refusal") { self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line)
+    }
+
+    func testTheLineGoesWithTheThread() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the line") { self.line != nil }
+        replies?.close()
+        XCTAssertNil(line)
     }
 
     /// A5: at the end, more come than fit, and only the last of them: to the first, unread.
@@ -91,7 +235,7 @@ final class MissingRepliesReadingTests: XCTestCase {
         let asked = server.asked
         server.holdsRows = true
         server.answer = .names(1...160)
-        await until("the answer") { self.server.isLoadingRows && self.server.asked >= asked + 2 }
+        await until("the answer") { self.server.isLoadingRows && self.server.asked > asked }
         await rest()
         // On the way there, and not yet looked at.
         moveUpAndBack()
@@ -119,6 +263,45 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 0)
     }
 
+    /// The thread stands at its first new reply, and those on screen are read before the server has
+    /// answered: its answer names one further down, and the list stays. It went there, and eight new
+    /// replies nobody had looked at yet were gone from the screen, read.
+    func testReadingDoesNotMoveTheListOn() async {
+        server.answer = .silent
+        open(141...160, at: .at("$101"))
+        _ = ChatVisits.shared.change(place) { $0.landed(on: "$101") }
+        state.upTo = 108
+        server.answer = .names(1...160)
+        await until("the answer") { self.hold == .no }
+        await rest()
+        XCTAssertNil(rule?.target, "the list goes on by itself")
+        XCTAssertEqual(ChatVisits.shared.visits[place]?.firstNew, "$101", "the Neu line has moved")
+        XCTAssertEqual(rule?.arrival, .readPosition)
+    }
+
+    /// The same after a scroll: the list stays, and as before nothing more is read until the reader goes on.
+    func testReadingOnAfterAScrollStaysAndReadsNothing() async {
+        server.answer = .silent
+        open(141...160, at: .at("$101"))
+        _ = ChatVisits.shared.change(place) { $0.landed(on: "$101") }
+        moveUpAndBack()
+        state.upTo = 108
+        server.answer = .names(1...160)
+        await until("the answer") { self.hold == .no }
+        await rest()
+        XCTAssertNil(rule?.target, "the list was moved")
+        XCTAssertEqual(rule?.arrival, .fallback)
+    }
+
+    /// Opened at the first new reply of those it knew, and the server names an earlier one: there.
+    func testAnEarlierFirstNewReplyMovesTheList() async {
+        server.answer = .silent
+        open(141...160, at: .at("$141"))
+        _ = ChatVisits.shared.change(place) { $0.landed(on: "$141") }
+        server.answer = .names(1...160)
+        await until("the first new reply") { self.rule?.target == "$101" }
+    }
+
     /// B14, touched: the list stays, and what the reader did before says nothing.
     func testB14TouchedStays() async {
         server.answer = .refused
@@ -134,6 +317,59 @@ final class MissingRepliesReadingTests: XCTestCase {
         look()
         tug()
         XCTAssertEqual(read, 0)
+    }
+
+    /// The marks still say "nothing new" from before the app was away. The reader touches the list, then the
+    /// server names 60 new replies, and asked again it is silent (ios#628).
+    func testWhatTheMarksKnewBeforeReadsNothing() async {
+        marksKnowNothingNew()
+        server.answer = .silent
+        server.answersOnce = true
+        open(81...100, at: .end)
+        move(10)
+        server.answer = .names(1...160)
+        await until("the new replies") { self.shown.last == 160 && self.hold == .no }
+        look()
+        XCTAssertEqual(read, 0, "replies nobody has seen")
+        XCTAssertEqual(rule?.arrival, .fallback, "Zum ersten Neuen shows")
+        tug()
+        XCTAssertEqual(read, 0, "a tug reads")
+        upAndBack()
+        XCTAssertEqual(read, 160, "the reader's own way to the end does not read")
+    }
+
+    /// The same with more than the server names at once: the first new one lies before those.
+    func testWhatTheMarksKnewBeforeReadsNothingOfManyMore() async {
+        marksKnowNothingNew()
+        ChatNewsStore.shared.isBehind = true
+        server.answer = .silent
+        open(81...100, at: .end)
+        move(10)
+        server.answer = .names(1...260)
+        await until("the new replies") { self.shown.last == 260 && self.hold == .no }
+        look()
+        XCTAssertEqual(read, 0, "replies nobody has seen")
+        XCTAssertEqual(rule?.arrival, .fallback, "Zum ersten Neuen shows")
+    }
+
+    /// Asked again the server is silent: the answer at hand says where the first new reply is (ios#620).
+    func testOneAnswerIsEnoughToFindTheFirstNewReply() async {
+        server.answersOnce = true
+        server.answer = .names(1...160)
+        open(141...160, at: .notFound)
+        await until("the first new reply") { self.rule?.target == "$101" }
+    }
+
+    /// An answer that comes after a sign-out is not kept for the next account.
+    func testAnAnswerAfterASignOutIsNotKept() async {
+        server.answer = .silent
+        open(141...160, at: .notFound)
+        await until("the question") { self.server.asked > 0 }
+        ChatThreadActivity.shared.reset()
+        server.answer = .names(1...160)
+        await rest()
+        XCTAssertNil(ChatThreadActivity.shared.threads[ChatThreadActivity.key(room, root)])
+        XCTAssertNil(rule?.target)
     }
 
     /// B15: the answer says that nothing is new.
@@ -197,6 +433,37 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 160)
     }
 
+    /// The marks as they were before the app went away: my own reply 100 is the thread's last.
+    private func marksKnowNothingNew() {
+        let time = Int(Reads.date(100).timeIntervalSince1970 * 1000)
+        let mine: [String: Any] = ["event_id": "$100", "type": "m.room.message", "sender": "@me:test", "origin_server_ts": time,
+                                   "content": ["msgtype": "m.text", "body": "Antwort", "m.relates_to": ["rel_type": "m.thread", "event_id": root]]]
+        let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                     "origin_server_ts": 0, "content": ["membership": "join"]]
+        var feed = ChatNewsFeed(userID: "@me:test")
+        feed.setReadBase(Date(timeIntervalSince1970: 1))
+        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [mine], "required_state": [member]]]])
+        ChatNewsStore.shared.show(feed, rooms: [room])
+        XCTAssertEqual(ChatNewsStore.shared.opening(roomID: room, root: root), .end)
+    }
+
+    /// What the list of threads said, one answer after the other: all replies, and the newest one's number.
+    private func marksKnow(_ answers: [(count: Int, newest: Int)]) {
+        let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                     "origin_server_ts": 0, "content": ["membership": "join"]]
+        var feed = ChatNewsFeed(userID: "@me:test")
+        feed.setReadBase(Date(timeIntervalSince1970: 1))
+        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [[String: Any]](), "required_state": [member]]]])
+        for answer in answers {
+            let time = Int(Reads.date(answer.newest).timeIntervalSince1970 * 1000)
+            let latest: [String: Any] = ["event_id": "$\(answer.newest)", "type": "m.room.message", "sender": "@anna:test", "origin_server_ts": time,
+                                         "content": ["msgtype": "m.text", "body": "Antwort", "m.relates_to": ["rel_type": "m.thread", "event_id": root]]]
+            _ = feed.threads(["chunk": [["event_id": root, "unsigned": ["m.relations": ["m.thread": ["count": answer.count, "latest_event": latest]]]]]], room: room)
+        }
+        ChatNewsStore.shared.show(feed, rooms: [room])
+        XCTAssertEqual(ChatNewsStore.shared.rooms[room]?.threads.first?.counted?.replies, answers.last?.count)
+    }
+
     // MARK: The screen
 
     private var rule: ChatVisitRule? { ChatVisits.shared.visits[place]?.rule }
@@ -207,12 +474,14 @@ final class MissingRepliesReadingTests: XCTestCase {
     /// The last replies, the newest ending at 500.
     private var rows: [ChatVisitRule.Row] { shown.suffix(12).reversed().enumerated().map { .init(id: "$\($1)", bottom: 500 - CGFloat($0) * 40) } }
 
-    private func open(_ numbers: ClosedRange<Int>, at start: ChatReadStart.Start) {
+    private func open(_ numbers: ClosedRange<Int>, at start: ChatReadStart.Start) { open(Array(numbers), at: start) }
+
+    private func open(_ numbers: [Int], at start: ChatReadStart.Start) {
         own.show(numbers)
         ChatVisits.shared.open(place, start: start)
         let server = server
         replies = ChatMissingReplies(roomID: room, root: root, own: own) { _ in
-            Around(server)
+            server.refusesRows ? nil : Around(server)
         }
     }
 
@@ -268,13 +537,18 @@ private final class Server {
 
     var answer = Answer.names(1...100)
     private(set) var asked = 0
+    /// Asked again, it is silent.
+    var answersOnce = false
     /// The rows of the missing replies are on their way until this is false.
     var holdsRows = false
     private(set) var isLoadingRows = false
+    /// It names the replies and gives none of them.
+    var refusesRows = false
     let rows = Provider()
 
     func list() async -> ChatThreadActivity.Fetched? {
         asked += 1
+        if answersOnce, asked > 1 { answer = .silent }
         while case .silent = answer {
             guard !Task.isCancelled else { return nil }
             try? await Task.sleep(for: .milliseconds(20))
@@ -292,15 +566,16 @@ private final class Server {
     }
 }
 
-/// Read up to reply 100.
+/// Read up to reply 100, until a test reads on.
 @MainActor
 private final class Reads: ChatReadStateProviding {
     nonisolated static func date(_ number: Int) -> Date { Date(timeIntervalSince1970: 1_790_000_000 + TimeInterval(number) * 60) }
 
+    var upTo = 100
     let changes = Empty<Void, Never>(completeImmediately: false).eraseToAnyPublisher()
-    func readUpTo(roomID: String, root: String?) -> Date? { Self.date(100) }
-    func isUnread(roomID: String, root: String?, date: Date) -> Bool { date > Self.date(100) }
-    func readEvent(roomID: String, root: String?) -> String? { "$100" }
+    func readUpTo(roomID: String, root: String?) -> Date? { Self.date(upTo) }
+    func isUnread(roomID: String, root: String?, date: Date) -> Bool { date > Self.date(upTo) }
+    func readEvent(roomID: String, root: String?) -> String? { "$\(upTo)" }
     func refresh(roomID: String, root: String?) async { }
     func noteEventTime(_ eventID: String, _ date: Date) { }
     func sending(roomID: String, root: String?, upTo: Date) -> ChatReadUndo { { _ in } }
@@ -308,7 +583,9 @@ private final class Reads: ChatReadStateProviding {
 
 private extension TimelineItemProxy {
     static func reply(_ number: Int) -> TimelineItemProxy {
-        let item = EventTimelineItem(isRemote: true, eventOrTransactionId: .eventId(eventId: "$\(number)"), sender: "@anna:test", senderProfile: .pending,
+        // 0 is the thread's first message.
+        let id = number == 0 ? "$root" : "$\(number)"
+        let item = EventTimelineItem(isRemote: true, eventOrTransactionId: .eventId(eventId: id), sender: "@anna:test", senderProfile: .pending,
                                      forwarder: nil, forwarderProfile: nil, isOwn: false, isEditable: false, content: .callInvite, reactions: [],
                                      eventTypeRaw: nil, timestamp: Timestamp(Reads.date(number).timeIntervalSince1970 * 1000), localSendState: nil,
                                      editSendState: nil, redactionSendState: nil, redactionReason: nil, localCreatedAt: nil, readReceipts: [:],
@@ -325,7 +602,7 @@ private extension TimelineItemProxy {
 private final class Provider: TimelineItemProviderProtocol {
     private let items = CurrentValueSubject<[TimelineItemProxy], Never>([])
 
-    func show(_ numbers: ClosedRange<Int>) { items.send(numbers.map(TimelineItemProxy.reply)) }
+    func show(_ numbers: some Sequence<Int>) { items.send(numbers.map(TimelineItemProxy.reply)) }
 
     var updatePublisher: AnyPublisher<([TimelineItemProxy], TimelinePaginationState), Never> {
         items.map { ($0, .initial) }.eraseToAnyPublisher()

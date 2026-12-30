@@ -11,6 +11,8 @@ import UIKit
 @MainActor
 final class ChatRowTrace {
     private static var lists = 0
+    /// How often a row was built, for the test that a green dot builds none (hub#237, ReaderPlaceTests).
+    static var built = 0
 
     private let file: FileHandle
     private let list: Int

@@ -15,6 +15,9 @@ final class StepsModel {
         /// #one's rooms, never the Blog room (`oneRooms(_:)`).
         let oneRooms: () -> [String]
         let blogRoomID: () -> String?
+        /// Conversations of two (hub#234). They have their own two steps: Folgen, which is no rule at
+        /// all, and Stumm, an `override` that silences being named too. Nothing else here touches them.
+        var conversations: () -> Set<String> = { [] }
         /// The hidden list as last read, and a fresh read of it.
         let hidden: () -> Set<String>
         let reloadHidden: () async -> Void
@@ -35,12 +38,30 @@ final class StepsModel {
     /// screen: the marks send their receipts for it there (C61, the counting's
     /// `.offStumm(root:)`; `root` nil for a room). Nil until the counting is wired in.
     var beforeLeavingStumm: ((_ roomID: String, _ root: String?) async -> Void)?
+    /// Reads a conversation that went to Stumm (C125), once "Rückgängig" is off the screen and the
+    /// server has the step: a receipt cannot be taken back. Its dot and number go with the step, at
+    /// once. If the app ends before that, the conversation stays unread on the server.
+    var mutesConversation: ((_ roomID: String) async -> Void)?
     /// Writes of our own still open: a fresh read then cleans up nothing (C105), and nothing is
     /// shown from a read until the last of them is through: a read from before a choice would put
     /// the old step back on screen for a while (the refresh() at each write's end shows the
     /// server's state).
     private var writing = 0
     private var refreshing: Task<Void, Never>?
+    /// One choice of a step, until its write is through.
+    private final class Choice {
+        /// What the screen showed before it.
+        var before: ChatSteps.Settings?
+        /// The next choice for the same place: it decides what the screen shows.
+        var next: Choice?
+    }
+    /// The last choice for a place while it is open.
+    private var lastChoice: [String: Choice] = [:]
+    /// By room, the last choice for it or one of its threads while it is open; it ends when its write
+    /// is through.
+    private(set) var choosing: [String: Task<Void, Never>] = [:]
+    /// A write waits for the one before it, but not for good.
+    var longestWait: Duration = .seconds(30)
     /// The read after #one's rooms changed, waiting for them to settle (`roomsChanged`).
     private var roomsRead: Task<Void, Never>?
     var roomsSettle: Duration = .seconds(1)
@@ -63,6 +84,7 @@ final class StepsModel {
         }), build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
         let host = Host(userID: session.userID, oneRooms: { [weak session] in session.map(Self.oneRooms) ?? [] },
                         blogRoomID: { [weak session] in session?.blogRoomID },
+                        conversations: { [weak session] in session?.directMessages.conversationIDs ?? [] },
                         hidden: { ChatThreadHidden.shared.hiddenKeys },
                         reloadHidden: { await ChatThreadHidden.shared.reload() })
         // NotificationPrefs reads the rules again when they change on the server (another device,
@@ -95,6 +117,12 @@ final class StepsModel {
             .sink { [weak self] _ in self?.roomsChanged() }
             .store(in: &watches)
         waitToAskAgain = { [weak session] in await session?.waitToAskAgain($0) }
+        session.directMessages.$conversationIDs
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in if self?.hasRead == true { self?.publish() } }
+            .store(in: &watches)
         attach(host: host, writer: writer)
     }
 
@@ -136,6 +164,8 @@ final class StepsModel {
         roomsRead?.cancel()
         host = nil
         writer = nil
+        choosing = [:]
+        lastChoice = [:]
     }
 
     // MARK: Reading
@@ -150,15 +180,12 @@ final class StepsModel {
     private func read() async {
         guard let host, let writer else { return }
         // The rules first, then the backup question (StepsWriter: two devices).
-        var answer = await writer.readFresh()
         // The start's read is asked again until it is answered: no step can be chosen before it, and
         // one failed request pauses all of the app's own for a while (RequestPause, ios#578).
-        var pause = firstReadPause
-        while answer == nil, !hasRead, !Task.isCancelled {
-            await waitToAskAgain(pause)
-            pause = min(pause * 2, .seconds(15))
-            guard !Task.isCancelled else { return }
+        var answer: (rules: StepRules.Rules, steps: StepRules.StepsData)?
+        await AskAgain.until(first: firstReadPause, longest: .seconds(15), wait: waitToAskAgain) {
             answer = await writer.readFresh()
+            return answer != nil || hasRead
         }
         guard let fresh = answer, !Task.isCancelled else { return } // C88: nothing changes
         rules = fresh.rules
@@ -210,6 +237,7 @@ final class StepsModel {
             let step = StepRules.room(room, rules: rules, steps: data)
             if step != .normal { settings.rooms[room] = Self.chat(step) }
         }
+        for room in host.conversations() { settings.rooms[room] = StepRules.isMutedConversation(room, rules: rules) ? .muted : .followed }
         for rule in StepRules.list(rules, "underride") where StepRules.notifies(rule) {
             guard let id = StepRules.id(rule), id.hasPrefix(StepRules.threadPrefix), let key = StepRules.threadKey(of: rule) else { continue }
             settings.threads[key] = .followed
@@ -224,14 +252,14 @@ final class StepsModel {
     // MARK: Writing
 
     private func actions(_ steps: ChatSteps) -> ChatSteps.Actions {
-        ChatSteps.Actions(setRoom: { [weak self] room, step in
-            self?.choose((room, nil), leaving: self?.leavesStumm(room, nil, to: step) == true) {
+        ChatSteps.Actions(setRoom: { [weak self] room, step, isUndo in
+            self?.choose((room, nil), leaving: !isUndo && self?.leavesStumm(room, nil, to: step) == true) {
                 $0.setRoom(room, to: step)
             } write: { model, userID in
                 await model.writeRoom(room, to: Self.step(step), userID)
             }
-        }, setThread: { [weak self] room, root, step in
-            self?.choose((room, root), leaving: self?.leavesStumm(room, root, to: step) == true) {
+        }, setThread: { [weak self] room, root, step, isUndo in
+            self?.choose((room, root), leaving: !isUndo && self?.leavesStumm(room, root, to: step) == true) {
                 $0.setThread(roomID: room, root: root, to: step)
             } write: { model, userID in
                 await model.writeThread(room, root, to: Self.step(step), userID)
@@ -239,10 +267,22 @@ final class StepsModel {
         }, setReportsFollowed: { on in
             SharedStorage.reportsFollowed = on
             steps.settings?.reportsFollowed = on
-        })
+        }, isConversation: { [weak self] in self?.host?.conversations().contains($0) == true },
+        conversationStaysMuted: { [weak self] in self?.staysMuted($0) })
     }
 
-    /// Whether this choice takes a room, or a thread by itself, off Stumm (C61).
+    private func staysMuted(_ room: String) {
+        guard let writer else { return }
+        Task { [weak self, writes = choosing[room]] in
+            await writes?.value
+            // Another account by now, or the server refused the step: nothing to read.
+            guard let self, self.writer === writer, chatSteps.settings?.room(room) == .muted else { return }
+            await mutesConversation?(room)
+        }
+    }
+
+    /// Whether this choice takes a room, or a thread by itself, off Stumm (C61). "Rückgängig" is not
+    /// asked: after it everything is as before the muting, so nothing is read (ios#673).
     private func leavesStumm(_ room: String, _ root: String?, to step: ChatStep) -> Bool {
         guard step != .muted, let settings = chatSteps.settings else { return false }
         guard let root else { return settings.room(room) == .muted }
@@ -254,28 +294,73 @@ final class StepsModel {
     /// choice may be open), and says so. One that leaves Stumm first lets the marks send their
     /// receipts (C61); if the step then fails, they stay (C97). A read under way is older than the
     /// choice and stops.
+    ///
+    /// The writes for a room and its threads go out one after the other, since each reads the rules
+    /// before it changes them: "Rückgängig" tapped while the muting is still on its way would
+    /// otherwise find nothing to undo, and the muting would have the last word.
     private func choose(_ place: (room: String, root: String?), leaving: Bool,
                         _ show: @escaping (inout ChatSteps.Settings) -> Void,
                         write: @escaping (StepsModel, String) async -> Bool) {
         guard let host, chatSteps.settings != nil else { return }
         writing += 1
         refreshing?.cancel()
-        Task { [weak self] in
+        let choice = Choice(), key = place.root.map { ChatSteps.key(place.room, $0) } ?? place.room
+        lastChoice[key]?.next = choice
+        lastChoice[key] = choice
+        let earlier = choosing[place.room], writer = writer
+        let task = Task { [weak self] in
             guard let self else { return }
             if leaving, let before = self.beforeLeavingStumm { await before(place.room, place.root) }
-            guard var settings = self.chatSteps.settings else { self.writing -= 1; return }
-            let before = settings
+            // Signed out while it waited or wrote: nothing of it is for the next account, whose steps
+            // the read shows.
+            guard self.writer === writer, var settings = self.chatSteps.settings else {
+                self.writing -= 1
+                return self.refresh()
+            }
+            choice.before = settings
             show(&settings)
             self.chatSteps.settings = settings
-            let ok = await write(self, host.userID)
+            if let earlier { await Self.wait(for: earlier, atMost: self.longestWait) }
+            let ok = self.writer === writer ? await write(self, host.userID) : true
             self.writing -= 1
-            if !ok, var now = self.chatSteps.settings {
-                Self.restore(place, from: before, into: &now)
-                self.chatSteps.settings = now
-                ChatStepNotice.shared.didFail()
-            }
+            if !ok, self.writer === writer { self.takeBack(choice, place) }
+            if self.lastChoice[key] === choice { self.lastChoice[key] = nil }
             self.refresh()
         }
+        choosing[place.room] = task
+        Task { [weak self] in
+            await task.value
+            if self?.choosing[place.room] == task { self?.choosing[place.room] = nil }
+        }
+    }
+
+    /// A choice the server did not take. After a newer one for the same place there is nothing to put
+    /// back and nothing to say: that one shows, and should it fail too, it goes back to before both.
+    private func takeBack(_ choice: Choice, _ place: (room: String, root: String?)) {
+        guard let before = choice.before, var now = chatSteps.settings else { return }
+        if let next = choice.next, next.before != nil {
+            next.before = before
+            return
+        }
+        Self.restore(place, from: before, into: &now)
+        guard now != chatSteps.settings else { return }
+        chatSteps.settings = now
+        if choice.next == nil { ChatStepNotice.shared.didFail() }
+    }
+
+    /// Until the task is through, or `limit` is over.
+    private static func wait(for task: Task<Void, Never>, atMost limit: Duration) async {
+        let (through, end) = AsyncStream<Void>.makeStream()
+        let limit = Task {
+            try? await Task.sleep(for: limit)
+            end.finish()
+        }
+        Task {
+            await task.value
+            end.finish()
+        }
+        for await _ in through {}
+        limit.cancel()
     }
 
     /// One place's step as it was before a choice: a room with its lifted threads, or a thread.
@@ -292,10 +377,12 @@ final class StepsModel {
     }
 
     private func writeRoom(_ room: String, to step: StepRules.Step, _ userID: String) async -> Bool {
+        let isConversation = host?.conversations().contains(room) == true
         guard let writer, let fresh = await writer.readFresh() else { return false }
         rules = fresh.rules
         data = fresh.steps
-        let change = StepRules.writeRoom(room, to: step, rules: rules, steps: data, me: userID)
+        let change = isConversation ? StepRules.writeConversation(room, muted: step == .stumm, rules: rules)
+            : StepRules.writeRoom(room, to: step, rules: rules, steps: data, me: userID)
         guard let after = await writer.apply(change, rules: rules, steps: data) else { return false }
         data = after
         return true

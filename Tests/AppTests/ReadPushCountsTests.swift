@@ -72,7 +72,7 @@ final class ReadPushCountsTests: XCTestCase {
 
     func testTheSyncAsksOnlyForTheCounts() throws {
         let path = try XCTUnwrap(ReadPushCounts.syncPath(rooms: ["!b:x", "!a:x"]))
-        XCTAssertTrue(path.hasPrefix("/_matrix/client/v3/sync?timeout=0&filter="), path)
+        XCTAssertTrue(path.hasPrefix("/_matrix/client/v3/sync?timeout=0&set_presence=offline&filter="), "a push makes nobody active: \(path)")
         XCTAssertFalse(path.contains("since"), "a stateless sync: the app's own position stays")
         let query = try XCTUnwrap(path.components(separatedBy: "filter=").last?.removingPercentEncoding)
         let filter = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(query.utf8)) as? [String: Any])

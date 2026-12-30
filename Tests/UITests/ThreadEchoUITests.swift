@@ -3,8 +3,7 @@ import XCTest
 /// A thread reply shows while it is sent, by the SDK's own local echo (ios#528): the app's own
 /// pending rows are gone. The app's Matrix requests go through the blog fixture server as an HTTP
 /// proxy (IPHONEBLOG_MATRIX_HTTP_PROXY), whose gate holds sent messages, so the test sees the reply
-/// while the server has not taken it yet. A refused send shows nothing in our rows yet (#530);
-/// the gate's "fail" is there for that test.
+/// while the server has not taken it yet. A refused send: FailedSendUITests (#530).
 final class ThreadEchoUITests: XCTestCase {
 
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }

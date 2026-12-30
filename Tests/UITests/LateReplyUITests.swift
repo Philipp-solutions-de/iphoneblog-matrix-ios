@@ -23,6 +23,8 @@ final class LateReplyUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = true
+        // Für dich: the thread is opened again once it is read, and then stands below everything unread.
+        TestServer.startWithAllRead()
     }
 
     /// The reply is among the room's last 20 events: opening the room's sync again brings it.
@@ -151,6 +153,42 @@ final class LateReplyUITests: XCTestCase {
         attach(late.app, "cannot-be-loaded")
     }
 
+    /// Opened at its first new reply, the thread still lacks one further down. The server names the thread's
+    /// replies only once those on screen are read, and the first new one is then a screen further down: the
+    /// list stays where the reader is (ios#618).
+    func testTheListStaysAtTheFirstNewReplyWhileItsRepliesAreRead() throws {
+        guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty else { throw XCTSkip("no test homeserver configured") }
+        let proxy = try newSession(through: base)
+        let late = try openedOnce(through: proxy)
+        let stamp = Int.random(in: 10000...99999)
+        // More than fits on an iPad. The sync brings them one by one, the phone has them all.
+        let lines = (1...40).map { String(format: "Zeile %02d \(stamp)", $0) }
+        let events = try lines.map { try late.anna.send($0, in: late.room, thread: late.root) }
+        // No mention: Für dich would open the thread there, not at the first new reply.
+        let (_, missing) = try missAReply(late, messagesAfterReply: 30, mention: false)
+        let list = "/m.thread?limit=100", answer: TimeInterval = 5
+        proxy.count(list)
+        proxy.delay(list, by: answer)
+        // The missing reply itself comes later still: filled in, it would hold back the reading.
+        proxy.delay("/context/\(missing)", by: 25)
+        late.row.tap()
+        XCTAssertTrue(waitUntil(timeout: 15) { self.isOnScreen(lines[0], late.app) }, "the thread did not open at its first new reply")
+        let opened = Date()
+        attach(late.app, "opened")
+        XCTAssertTrue(waitUntil(timeout: 15) { (try? late.me.receiptsCover(events[2], in: late.room, thread: late.root)) == true },
+                      "what is on screen does not count as read")
+        XCTContext.runActivity(named: "ios618: read \(seconds(Date().timeIntervalSince(opened))) s after the thread stood there") { _ in }
+        // Well past the answer. Nobody touches the list.
+        assertStays(for: answer + 10, "the list went on by itself") {
+            // A screen that could not be read says nothing.
+            guard let seen = self.sight(of: lines[0], late.app) else { return true }
+            return seen.frame != nil
+        }
+        attach(late.app, "after-the-answer")
+        XCTAssertGreaterThanOrEqual(proxy.counts(of: list), 1, "the server was never asked for the thread's replies")
+        XCTAssertFalse(try late.me.receiptsCover(events[39], in: late.room, thread: late.root), "the last new reply counts as read, and nobody went there")
+    }
+
     /// The server names something in the thread the app has no row for: no opening waits for it.
     func testAnEventWithoutARowDoesNotHoldUpTheThread() throws {
         let late = try openedOnce()
@@ -274,14 +312,19 @@ final class LateReplyUITests: XCTestCase {
     }
 
     /// A reply comes while the app is away, with more around it in the room than a sync brings.
-    private func missAReply(_ late: Late, messagesAfterReply: Int) throws -> (text: String, event: String) {
+    private func missAReply(_ late: Late, messagesAfterReply: Int, mention: Bool = true) throws -> (text: String, event: String) {
         XCUIDevice.shared.press(.home)
         sleep(20)
         for n in 1...25 { _ = try late.anna.send("Raum \(late.label) \(n)", in: late.room) }
         let marker = "Neueste \(Int.random(in: 10000...99999))"
-        let reply = try late.anna.send(marker, in: late.room, mention: late.me.userID, thread: late.root)
+        let reply = try late.anna.send(marker, in: late.room, mention: mention ? late.me.userID : nil, thread: late.root)
         for n in 1...messagesAfterReply { _ = try late.anna.send("Danach \(late.label) \(n)", in: late.room) }
         late.app.activate()
+        guard mention else {
+            // The card does not show it: time for the sync, and for what the marks ask for after it.
+            sleep(8)
+            return (marker, reply)
+        }
         let news = late.app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", late.label, marker)).firstMatch
         XCTAssertTrue(news.waitForExistence(timeout: 60), "Für dich does not show the new reply")
         return (marker, reply)

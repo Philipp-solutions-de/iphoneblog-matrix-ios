@@ -16,6 +16,7 @@ struct OneHubView: View {
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject private var roomList: RoomListModel
     @ObservedObject private var forYou: ForYouModel
+    @ObservedObject private var direct: DirectMessages
     @ObservedObject private var progress = PlaybackProgress.shared
     #if DEBUG
     /// The hidden "Coverflow-Stil" switch: a long press on "#one" (debug builds only).
@@ -28,6 +29,7 @@ struct OneHubView: View {
         self.episodes = episodes
         roomList = session.rooms
         forYou = session.forYou
+        direct = session.directMessages
     }
 
     /// "Alle Videos und Folgen", Threads and the #one rooms, for `OneRooms`.
@@ -92,33 +94,82 @@ struct OneHubView: View {
         .background(Theme.background)
         .navigationTitle("#one")
         .navigationBarTitleDisplayMode(.inline)
-        // The root keeps a navigation bar, with "#one" in it. Hidden here and
-        // shown on the next screen, the bar made the back button jump to the screen's edge when a
-        // back swipe was let go (Philip, 2026-11-20); with a bar on both it moves as the system's.
-        .modifier(OneHubTitleBar())
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
     }
 }
 
 /// "#one" large on the left, as Music and Podcasts name their tabs (Thorsten, 2026-12-04: design A),
-/// now on every tab (#200), here on the hub and on the iPad's Mediathek. Not `.tabTitle`: this
-/// title carries the debug menu. A title, not a button: no glass capsule behind it (iOS 26).
+/// now on every tab (#200), here on the hub. Not `.tabTitle`: this title carries the debug menu.
+///
+/// It stands in the navigation bar, as on every tab, except under a room: a bar belongs to no page, and a
+/// room has none, so it came over the whole width, over the room, as a back swipe began (hub#239). Under an
+/// open room the title is part of the hub's page, at the same place, and moves with it. Under every other
+/// page the bar stays: without it that page's back button jumped to the screen's edge when a back swipe was
+/// let go (Philip, 2026-11-20).
 struct OneHubTitleBar: ViewModifier {
+    /// The first page over the hub; nil: the hub is in front.
+    let page: Router.ChatRoute?
+    /// The iPad's Mediathek has no title.
+    let isWide: Bool
+    @State private var isUnderRoom = false
+    @State private var change: Task<Void, Never>?
+
+    private var inPage: Bool { !isWide && isUnderRoom }
+    private var inBar: Bool { !isWide && !isUnderRoom }
+
+    /// The title changes places only when nothing moves: under a room that covers the hub, and on the hub at
+    /// rest. As a page comes or goes, the bar's own change would show.
+    private func follow(from old: Router.ChatRoute?, to new: Router.ChatRoute?) {
+        change?.cancel()
+        guard old != new, new == nil || new == .chat else { return isUnderRoom = new == .chat }
+        change = Task {
+            // Longer than the system takes to slide a page in or out.
+            guard (try? await Task.sleep(for: .seconds(0.8))) != nil else { return }
+            isUnderRoom = new == .chat
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if inPage { OneHubTitle().modifier(OneHubTitlePlace()) }
+            }
+            .toolbar(inBar ? .visible : .hidden, for: .navigationBar)
+            .toolbar {
+                if inBar {
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .topBarLeading) { OneHubTitle() }.sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarLeading) { OneHubTitle() }
+                    }
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                }
+            }
+            .onChange(of: page, initial: true) { follow(from: $0, to: $1) }
+    }
+}
+
+/// The title in the page, where the system's bar has it: that is 44 points high, and since iOS 26 has 10
+/// more below its items.
+private struct OneHubTitlePlace: ViewModifier {
+    private var below: CGFloat { if #available(iOS 26.0, *) { 10 } else { 0 } }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.bottom, below)
+            .background(Theme.background.ignoresSafeArea(edges: .top))
+    }
+}
+
+private struct OneHubTitle: View {
     #if DEBUG
     @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
     #endif
 
-    func body(content: Content) -> some View {
-        content.toolbar {
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarLeading) { title }.sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarLeading) { title }
-            }
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-        }
-    }
+    var body: some View { title }
 
     private var title: some View {
         // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
@@ -1165,17 +1216,23 @@ extension OneRooms {
         let hasThreads = ChatNewsStore.shared.rooms.values.contains { room in
             rooms.contains(room.id) && room.threads.contains { !$0.replies.isEmpty }
         }
-        // Aufholen (hub#202): only while something is new.
-        if let summary = CatchUpGroups.summary(CatchUpGroups.current(in: .shared, roomIDs: session.catchUpRoomIDs)) {
-            items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: summary,
-                               accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
-        }
+        // Aufholen (hub#202): always in its place, so nothing below it moves (ios#639).
+        let catchUp = CatchUpGroups.wayIn(.shared, session.catchUpPlaces)
+        items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: catchUp.line,
+                           opens: catchUp.hasNews, spoken: catchUp.spoken,
+                           accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
         // Without a connection after a start: those the phone knows (ios#596).
         let hasKept = !rooms.isDisjoint(with: ChatThreadsKept.shared.roomsWithThreads)
         if !threads.isEmpty || named || news != .none || hasThreads || hasKept {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
                                mark: news,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
+        }
+        // Direkt (hub#234): the conversations of two, only while direct messages are on.
+        if session.directMessages.isOn {
+            items.append(.init(id: "direct", name: DirectMessagesTexts.title, threads: true, wide: wide,
+                               mark: router.directMark, spoken: DirectMessagesTexts.spoken(router.directMark),
+                               accessibilityID: "one.direct") { [router] in router.openDirects() })
         }
         for room in OneRoomList.rooms(session.oneRooms, in: .tiles) {
             items.append(.init(id: room.id, name: room.name, threads: false,
@@ -1207,7 +1264,11 @@ struct OneRooms: View {
         var wide = false
         /// A wide tile's line beside its name ("3 Räume, 4 Threads").
         var detail: String? = nil
+        /// False: a wide tile that stands in its place and leads nowhere now ("Aufholen" without news).
+        var opens = true
         var mark: ChatNews.Mark = .none
+        /// What VoiceOver says of the mark where its own words do not fit.
+        var spoken: String? = nil
         /// A room's menu (RoomMarkMenu). Nil: no menu.
         var setMark: ((_ unread: Bool) -> Void)? = nil
         var readAll: () -> Void = {}
@@ -1229,9 +1290,13 @@ struct OneRooms: View {
         // A wider gap after each wide tile, so they stand apart from the rooms (2026-12-06).
         VStack(spacing: 16) {
             ForEach(items.filter(\.wide)) { item in
-                Button(action: item.open) { wideTile(item) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(item.accessibilityID)
+                if item.opens {
+                    Button(action: item.open) { wideTile(item) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(item.accessibilityID)
+                } else {
+                    wideTile(item).accessibilityIdentifier(item.accessibilityID)
+                }
             }
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(items.filter { !$0.wide }) { item in
@@ -1270,6 +1335,7 @@ struct OneRooms: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.ink3)
+                .opacity(item.opens ? 1 : 0)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
@@ -1278,7 +1344,7 @@ struct OneRooms: View {
         .background(background(item), in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(NewsMark.spoken([item.name, item.detail].compactMap(\.self).joined(separator: ", "), item.mark))
+        .accessibilityLabel(item.spoken ?? NewsMark.spoken([item.name, item.detail].compactMap(\.self).joined(separator: ", "), item.mark))
     }
 
     private func tile(_ item: Item) -> some View {
@@ -1319,7 +1385,7 @@ struct OneRooms: View {
 
     /// C3: the same ground, grey icon and bold ink name for read and new; red only for the marks.
     private func background(_ item: Item) -> Color { Theme.surface }
-    private func iconColor(_ item: Item) -> Color { Theme.ink2 }
+    private func iconColor(_ item: Item) -> Color { item.opens ? Theme.ink2 : Theme.ink3 }
     private func nameColor(_ item: Item) -> Color { step(item) == .muted ? Theme.ink3 : Theme.ink }
     private func nameWeight(_ item: Item) -> Font.Weight { .bold }
 
@@ -1327,6 +1393,7 @@ struct OneRooms: View {
     static func symbol(_ item: Item) -> String {
         if item.id == "videos" { return "play.rectangle.on.rectangle" }
         if item.id == "catchup" { return "square.stack" }
+        if item.id == "direct" { return "bubble.left" }
         if item.threads { return "bubble.left.and.text.bubble.right" }
         return OneRoomIcon.symbol(forRoom: item.name)
     }

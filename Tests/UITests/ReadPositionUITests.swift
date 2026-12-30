@@ -86,7 +86,7 @@ final class ReadPositionUITests: XCTestCase {
         for n in 11...40 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
 
         let app = launch(room: room, tab: "foryou")
-        let forYou = app.tabBars.buttons["Für dich"]
+        let forYou = app.tab("Für dich")
         XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
         forYou.tap()
         let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", start)).firstMatch
@@ -119,7 +119,7 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 30, stamp) }, "Zum Ende springen did not show the newest, \(shown(app, "Marke", stamp))")
         XCTAssertTrue(waitFor(30) { (try? me.receiptsCover(last, in: room, thread: nil)) == true }, "no receipt for the newest")
         // Leave: another tab; the room goes out of sight.
-        let tab = app.tabBars.buttons["Für dich"]
+        let tab = app.tab("Für dich")
         XCTAssertTrue(tab.waitForExistence(timeout: 30), "no Für dich tab")
         tab.tap()
         XCTAssertTrue(waitFor(30) { (try? me.fullyRead(in: room)) == last },
@@ -138,6 +138,126 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(before.frame.minY < marker.frame.minY && marker.frame.minY < first.frame.minY,
                       "the divider is not between Marke 30 and Marke 31")
         attach(app, "fully-read-moved")
+    }
+
+    /// ios#571: a room joined by invitation gets a receipt on the join, one joined without does not.
+    /// With the same posts both look and open the same: marks, first new message, "Neu" line, threads.
+    func testAReceiptOnTheJoinChangesNothingOnScreen() throws {
+        let rig = try RedDotsRig(self, room: "Vergleich")
+        let tester = try TestServer.signIn(1)
+        addTeardownBlock { tester.signOut() }
+        let space = try tester.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        func make(_ word: String, invited: Bool) throws -> (id: String, word: String, first: String) {
+            let room = try tester.createRoom("\(word) \(rig.stamp)")
+            try tester.addChild(room, toSpace: space, order: "c\(rig.stamp)\(word)")
+            addTeardownBlock { try? tester.removeChild(room, fromSpace: space) }
+            try rig.anna.join(room)
+            func post(_ numbers: ClosedRange<Int>) throws -> [String] { try numbers.map { try rig.anna.send("\(word) \($0) \(rig.stamp)", in: room) } }
+            // Before the join, with a thread; then after it, with another.
+            let old = try post(1...12)
+            for n in 1...2 { try rig.anna.send("Alt \(n)", in: room, thread: old[11]) }
+            if invited { try tester.invite(rig.member.userID, to: room) }
+            try rig.member.join(room)
+            let new = try post(13...40)
+            for n in 1...3 { try rig.anna.send("Frisch \(n)", in: room, thread: new[1]) }
+            return (room, word, new[0])
+        }
+        let with = try make("Mit", invited: true), without = try make("Ohne", invited: false)
+        let join = try rig.member.joinEvent(in: with.id), id = String(join.dropFirst())
+        func covers(_ event: String, _ room: String) -> Bool? { try? rig.member.receiptsCover(event, in: room, thread: nil) }
+
+        // The first start: what was before the join, as it is older than the posts loaded first; a
+        // receipt for the room, and as it has posts, a second one after the server's next summing.
+        // The next start: no more than any room with a receipt costs, whose event's time ReadState
+        // asks for when it looks before the marks are here.
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        proxy.count(id)
+        var app = rig.launch(through: proxy)
+        XCTAssertTrue(waitFor(120) { covers(join, with.id) == true }, "no receipt on the join")
+        XCTAssertEqual(covers(with.first, with.id), false, "the receipt reads a post")
+        XCTAssertEqual(covers(try rig.member.joinEvent(in: without.id), without.id), false, "a receipt without an invitation: nothing to compare")
+        func spoken(_ word: String) -> String {
+            let entry = rig.roomEntry(app, "\(word) \(rig.stamp)")
+            return entry.exists ? (entry.label + "|" + (entry.value as? String ?? "")).replacingOccurrences(of: word, with: "Raum") : "not there"
+        }
+        func marksAreTheSame(_ start: String) {
+            XCTAssertTrue(waitFor(60) { RedDotsRig.isMarked(rig.roomEntry(app, "Mit \(rig.stamp)")) && spoken("Mit") == spoken("Ohne") },
+                          "\(start): \(spoken("Mit")) and \(spoken("Ohne"))")
+            XCTAssertTrue(waitFor(30) { RedDotsRig.isMarked(rig.threadsEntry(app)) }, "\(start): no mark on Threads")
+        }
+        marksAreTheSame("first start")
+        _ = waitFor(90) { proxy.counts(of: id) >= 3 }
+        sleep(10)
+        XCTAssertEqual(proxy.counts(of: id), 3, "requests about the join, first start")
+        app.terminate()
+        proxy.count(id)
+        app = rig.launch(through: proxy)
+        marksAreTheSame("second start")
+        sleep(10)
+        XCTAssertLessThanOrEqual(proxy.counts(of: id), 1, "requests about the join, second start")
+        app.terminate()
+
+        func opened(_ room: (id: String, word: String, first: String)) -> String {
+            app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_START_ROOM": room.id])
+            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "\(room.word): the room did not open")
+            XCTAssertTrue(waitFor(30) { self.opensAt(app, room.word, firstNew: 13, rig.stamp) },
+                          "\(room.word): not at the first message after the join (13), \(shown(app, room.word, rig.stamp))")
+            // Settled: the thread cards and the line are there, and nothing moves any more.
+            let cards = { app.buttons.matching(identifier: "thread-row").allElementsBoundByIndex.map(\.label) }
+            _ = waitFor(20) { cards().count == 2 && cards().contains { $0.contains(", neu") } }
+            sleep(3)
+            attach(app, "join-\(room.word)")
+            let rows = onScreen(app, room.word, rig.stamp), marker = app.descendants(matching: .any)["timeline.readMarker"]
+            let line = marker.exists ? "above \(rows.first { $0.frame.minY > marker.frame.minY }?.number ?? 0)" : "none"
+            let threads = cards().map { "\($0.contains("2 Antworten") ? "old" : $0.contains("3 Antworten") ? "new" : $0): \($0.contains(", neu") ? "neu" : "-")" }
+            let result = "messages \(rows.map(\.number)), Neu line \(line), threads \(threads), to the end \(app.buttons["room.jumpToEnd"].exists)"
+            print("JOIN-COMPARE \(room.word): \(result)")
+            app.terminate()
+            return result
+        }
+        XCTAssertEqual(opened(with), opened(without))
+    }
+
+    /// ios#599: a new name writes a member event as the join did. With more posts after it than the app
+    /// loads first, the server tells of it that something was before it, not what: it is not the join,
+    /// and what came before it stays new.
+    func testANewNameReadsNothingFromBefore() throws {
+        let rig = try RedDotsRig(self, room: "Umbenannt")
+        let word = "Name"
+        func post(_ numbers: ClosedRange<Int>) throws -> [String] { try numbers.map { try rig.anna.send("\(word) \($0) \(rig.stamp)", in: rig.room) } }
+        let old = try post(1...3)
+        try rig.member.readReceipt(old[2], in: rig.room, thread: nil)
+        _ = try post(4...12)
+        try rig.anna.send("Antwort \(rig.stamp)", in: rig.room, thread: old[1])
+        let join = try rig.member.joinEvent(in: rig.room)
+        try rig.member.setDisplayName("Punkte Neu")
+        // The server writes the new name to the rooms one after the other.
+        XCTAssertTrue(waitFor(30) { (try? rig.member.joinEvent(in: rig.room)).map { $0 != join } ?? false }, "no new member event")
+        let renamed = String(try rig.member.joinEvent(in: rig.room).dropFirst())
+        _ = try post(13...40)
+
+        // The reply before the new name is the only thing new in a thread.
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        proxy.count(renamed)
+        var app = rig.launch(through: proxy)
+        XCTAssertTrue(waitFor(90) { RedDotsRig.isMarked(rig.threadsEntry(app)) }, "the reply from before the new name counts as read")
+        XCTAssertTrue(RedDotsRig.isMarked(rig.roomEntry(app)), "no mark on the room")
+        XCTAssertEqual(proxy.counts(of: renamed), 1, "requests about the new name, first start")
+        app.terminate()
+        proxy.count(renamed)
+        app = rig.launch(through: proxy)
+        XCTAssertTrue(waitFor(90) { RedDotsRig.isMarked(rig.threadsEntry(app)) }, "second start: the reply counts as read")
+        sleep(10)
+        XCTAssertEqual(proxy.counts(of: renamed), 0, "requests about the new name, second start")
+        app.terminate()
+
+        app = rig.launch(inRoom: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitFor(30) { self.opensAt(app, word, firstNew: 4, rig.stamp) },
+                      "not at the first unread message (4), \(shown(app, word, rig.stamp))")
+        attach(app, "new-name-first-unread")
     }
 
     // MARK: A late answer (ios#587)

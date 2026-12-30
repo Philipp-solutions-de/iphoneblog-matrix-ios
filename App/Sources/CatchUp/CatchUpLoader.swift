@@ -14,7 +14,34 @@ struct CatchUpCard: Equatable {
         let senderID: String
         var name: String
         let date: Date
-        let text: String
+        let post: ChatPost
+    }
+
+    /// What stands under one name: a post, or pictures sent together with the text before them, by
+    /// the room's rule (ios#480).
+    struct Row: Identifiable, Equatable {
+        let lines: [Line]
+        var id: String { lines[0].id }
+    }
+
+    static func rows(_ lines: [Line]) -> [Row] {
+        let entries = lines.map { line in
+            let kind: PictureGroupRule.Entry.Kind = switch line.post.kind {
+            case .picture: .picture
+            case .text: .text
+            case .word: .other
+            }
+            return PictureGroupRule.Entry(id: line.id, sender: line.senderID, time: line.date, kind: kind, isReply: line.post.isReply)
+        }
+        var rows: [Row] = [], next = 0
+        for group in PictureGroupRule.groups(entries) {
+            let ids = Set(group.pictures + (group.text.map { [$0] } ?? []))
+            guard let start = lines.firstIndex(where: { ids.contains($0.id) }) else { continue }
+            rows += lines[next..<start].map { Row(lines: [$0]) }
+            rows.append(Row(lines: Array(lines[start..<start + ids.count])))
+            next = start + ids.count
+        }
+        return rows + lines[next...].map { Row(lines: [$0]) }
     }
 
     var title: String
@@ -46,13 +73,15 @@ final class CatchUpLoader {
     private let roomName: @MainActor (String) -> String
     /// The people this account blocked: their posts are not on a card, as in the timelines.
     private let blocked: @MainActor () async -> Set<String>
+    private let me: String
     private var blockedNow: Set<String>?
     private var cards: [ChatNewsStore.Place: CatchUpCard] = [:]
 
     init(api: @escaping API, store: ChatNewsStore, name: @escaping @MainActor (String) async -> String,
          title: @escaping @MainActor (String, String?) -> String?, roomName: @escaping @MainActor (String) -> String,
-         blocked: @escaping @MainActor () async -> Set<String> = { [] }) {
+         blocked: @escaping @MainActor () async -> Set<String> = { [] }, me: String = "") {
         self.blocked = blocked
+        self.me = me
         self.api = api
         self.store = store
         self.name = name
@@ -116,6 +145,7 @@ final class CatchUpLoader {
                                      date: Self.date(event), root: group.root)
             return store.isNew(post, roomID: group.roomID) == true
         }
+        let known = Dictionary((events + [root].compactMap(\.self)).map { ($0["event_id"] as? String ?? "", $0) }) { first, _ in first }
         let new = selected.new
         var before = selected.before
         // A thread's start post is its first context when nothing of it was read; a thread
@@ -128,22 +158,45 @@ final class CatchUpLoader {
         var mentions: Int?
         if case .mentions(let count, _)? = mark { mentions = count }
         return CatchUpCard(
-            title: name ?? root.map { Self.text($0) } ?? roomName(group.roomID),
+            title: name ?? root.map { Self.articleTitle($0) ?? Self.text($0) } ?? roomName(group.roomID),
             roomName: group.root == nil ? nil : roomName(group.roomID),
-            before: await lines(Array(before.prefix(2).reversed())),
-            new: await lines(shown),
+            before: await lines(Array(before.prefix(2).reversed()), of: group, known: known),
+            new: await lines(shown, of: group, known: known),
             more: max(0, total - shown.count),
             mentions: mentions)
     }
 
-    private func lines(_ events: [[String: Any]]) async -> [CatchUpCard.Line] {
+    /// Every name on the card is known before it is drawn, so nothing on it moves later.
+    private func lines(_ events: [[String: Any]], of group: CatchUpGroup, known: [String: [String: Any]]) async -> [CatchUpCard.Line] {
+        // The answered posts that are not here yet, all asked at once.
+        let asked = Set(events.compactMap(ChatPost.quotedID)).subtracting(known.keys).map { id in
+            (id, Task { try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(group.roomID))/event/\(MatrixREST.segment(id))") })
+        }
+        var known = known
+        for (id, task) in asked {
+            known[id] = await task.value.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        }
         var lines: [CatchUpCard.Line] = []
         for event in events {
-            let sender = event["sender"] as? String ?? ""
-            lines.append(.init(id: event["event_id"] as? String ?? UUID().uuidString, senderID: sender, name: await name(sender),
-                               date: Self.date(event), text: Self.text(event)))
+            guard var post = await post(event) else { continue }
+            // Without the post it answers when that is gone, or its author is blocked.
+            if let quoted = ChatPost.quotedID(event).flatMap({ known[$0] }), !(blockedNow ?? []).contains(quoted["sender"] as? String ?? ""),
+               let answered = await self.post(quoted) {
+                post.setQuote(answered, senderName: await name(answered.senderID))
+            }
+            lines.append(.init(id: post.id, senderID: post.senderID, name: await name(post.senderID), date: post.date, post: post))
         }
         return lines
+    }
+
+    private func post(_ event: [String: Any]) async -> ChatPost? {
+        let sender = await name(event["sender"] as? String ?? "")
+        guard let post = ChatPost(event: event, senderName: sender, ownUserID: me) else { return nil }
+        let unknown = post.mentioned.filter { ChatPosts.names[$0] == nil }
+        guard !unknown.isEmpty else { return post }
+        for person in unknown { ChatPosts.names[person] = await name(person) }
+        // Once more: what VoiceOver reads has the names in it.
+        return ChatPost(event: event, senderName: sender, ownUserID: me)
     }
 
     // MARK: Events
@@ -163,8 +216,13 @@ final class CatchUpLoader {
         Date(timeIntervalSince1970: (event["origin_server_ts"] as? Double ?? 0) / 1000)
     }
 
-    /// Text as text; a picture, a video, a file only as a word, so the card shows no media the
-    /// room would not (hub#202).
+    /// An article's post in the Blog room by the article's title, not with the link below it.
+    nonisolated static func articleTitle(_ event: [String: Any]) -> String? {
+        let article = (event["content"] as? [String: Any])?["de.iphoneblog.article"] as? [String: Any]
+        return (article?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// A thread's title by its first post: one line of plain text, a picture or a file as a word.
     nonisolated static func text(_ event: [String: Any]) -> String {
         let content = event["content"] as? [String: Any] ?? [:]
         switch content["msgtype"] as? String {

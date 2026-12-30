@@ -65,6 +65,7 @@ public final class ChatNewsStore: ObservableObject {
         didSet {
             guard isBehind else { return }
             timesBehind += 1
+            answered(everything: false)
             fellBehind.send()
         }
     }
@@ -78,6 +79,15 @@ public final class ChatNewsStore: ObservableObject {
         guard asked == timesBehind else { return false }
         isBehind = false
         return true
+    }
+
+    /// The last answer left nothing open: a room without a mark has nothing new, it is not only that
+    /// nobody could say yet. False at the start, when an answer is missing, and after being away.
+    @Published public private(set) var knowsAll = false
+
+    /// What the last asking brought: everything, or not yet.
+    public func answered(everything: Bool) {
+        if knowsAll != everything { knowsAll = everything }
     }
 
     /// For an open thread, which then asks for its replies again (ChatMissingReplies).
@@ -125,6 +135,7 @@ public final class ChatNewsStore: ObservableObject {
     public func forget() {
         feed = nil
         isBehind = false
+        answered(everything: false)
         wants = nil
         answered = []
         marks = [:]
@@ -275,9 +286,9 @@ public final class ChatNewsStore: ObservableObject {
     /// ahead of the answers too.
     public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil,
                         newest: (eventID: String, date: Date)? = nil) -> ChatNews.Changes {
-        // Before the first answer the marks set on this device or read by it still count.
-        let room = rooms[roomID] ?? withOwnState(.init(id: roomID, joined: nil))
-        var changes = news.changes(for: reading, in: room)
+        // Before the first answer the marks set on this device or read by it still count, and every post is missing.
+        let room = rooms[roomID] ?? withOwnState(.init(id: roomID, joined: nil, missingBefore: .distantFuture))
+        var changes = news.changes(for: reading, in: room, date: date)
         if case .thread(let root) = reading, let newest,
            newest.date > room.threads.first(where: { $0.root == root })?.replies.last?.date ?? .distantPast {
             changes.receipts = [.init(.thread(root), eventID: newest.eventID, time: newest.date)]

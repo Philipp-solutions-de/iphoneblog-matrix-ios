@@ -24,6 +24,8 @@ final class ChatNewsLoader {
     private let threadFlags: (_ roomID: String, _ content: [String: Any]) -> Void
     /// An answer brought the account's hint (ReadHint).
     var hintAnswered: ((_ content: [String: Any]) -> Void)?
+    /// A room or thread opened and not all it needs could be asked for (`want`).
+    var leftOpen: () -> Void = { }
 
     private var feed: ChatNewsFeed
     private var position: String?
@@ -33,12 +35,17 @@ final class ChatNewsLoader {
     private var answered: Set<String> = []
     private var isRunning = false, again = false, stopped = false
     private var hasFailed = false
+    /// Where the joins found are kept (`ChatNewsFeed.Join`).
+    private let defaults: UserDefaults?
+    private static let joinsPrefix = "chatkit.joins"
+    private var keptJoins: [String: ChatNewsFeed.Join] = [:]
+    private var joinsKey: String { "\(Self.joinsPrefix).\(userID)" }
 
     /// Something could not be asked: worth another try later.
     var isIncomplete: Bool { !open.isEmpty || position == nil || hasFailed }
 
     init(userID: String, store: ChatNewsStore, api: @escaping API, status: @escaping (Error) -> Int?,
-         clock: @escaping () -> Date = Date.init,
+         clock: @escaping () -> Date = Date.init, defaults: UserDefaults? = nil,
          threadFlags: @escaping (_ roomID: String, _ content: [String: Any]) -> Void) {
         self.userID = userID
         self.store = store
@@ -46,7 +53,22 @@ final class ChatNewsLoader {
         self.status = status
         self.clock = clock
         self.threadFlags = threadFlags
-        feed = ChatNewsFeed(userID: userID)
+        self.defaults = defaults
+        let joins = defaults?.data(forKey: "\(Self.joinsPrefix).\(userID)").flatMap { try? JSONDecoder().decode([String: ChatNewsFeed.Join].self, from: $0) }
+        feed = ChatNewsFeed(userID: userID, joins: joins ?? [:])
+    }
+
+    /// Sign-out: every account's.
+    static func forgetJoins(in defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(joinsPrefix) { defaults.removeObject(forKey: key) }
+    }
+
+    private func keepJoins() {
+        guard let defaults, !stopped else { return }
+        let joins = feed.joinsInUse
+        guard joins != keptJoins, let data = try? JSONEncoder().encode(joins) else { return }
+        keptJoins = joins
+        defaults.set(data, forKey: joinsKey)
     }
 
     /// Asks for what came since. Asked meanwhile, it goes once more afterwards, never twice at a time.
@@ -73,6 +95,7 @@ final class ChatNewsLoader {
         await work()
         isRunning = false
         if again { await refresh() }
+        if isIncomplete, !stopped { leftOpen() }
     }
 
     func stop() { stopped = true }
@@ -102,6 +125,7 @@ final class ChatNewsLoader {
             for need in more where !open.contains(need) { open.append(need) }
         }
         if !stopped { show() }
+        keepJoins()
     }
 
     private var decided: Set<String> { Set(feed.rooms.keys).subtracting(open.map(\.room)).subtracting(feed.unanswered) }
@@ -138,6 +162,12 @@ final class ChatNewsLoader {
     /// Deletions too: one in a gap takes away a post known before it.
     private static let postsOnly = query(#"{"types":["# + (ChatNewsFeed.messageTypes.sorted() + ["m.room.redaction"]).map { "\"\($0)\"" }.joined(separator: ",") + "]}")
 
+    /// A member event with what was before it. Synapse leaves that out of /event, and out of the room's
+    /// state; the filter keeps the room's other members out.
+    static func memberPath(room: String, event: String) -> String {
+        "/_matrix/client/v3/rooms/\(segment(room))/context/\(segment(event))?limit=0&filter=" + query(#"{"lazy_load_members":true,"types":["m.room.member"]}"#)
+    }
+
     /// What more it needs; nil when the server could not be asked.
     private func fetch(_ need: ChatNewsFeed.Need) async -> [ChatNewsFeed.Need]? {
         let room = "/rooms/" + Self.segment(need.room)
@@ -158,7 +188,11 @@ final class ChatNewsLoader {
                 feed.time(ts.map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, of: event)
                 return []
             case .joined(let id, let event):
-                return feed.joined(try await call("GET", "/_matrix/client/v3\(room)/event/\(Self.segment(event))"), room: id)
+                guard let event = try await call("GET", Self.memberPath(room: id, event: event))["event"] as? [String: Any] else {
+                    feed.refused(need)
+                    return []
+                }
+                return feed.joined(event, room: id)
             }
         } catch {
             // Refused for good, or gone: nothing more will come. Anything else is asked again.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// "Kontaktdaten an <Name> senden" (Thorsten, 2026-11-17): one #one member sends another their email
+/// "Kontaktdaten teilen" (Thorsten, 2026-11-17): one #one member sends another their email
 /// address and/or a phone number. The chat server holds the account's address and mails the
 /// recipient; nothing appears in the chat. The app sends an address only when it is another one,
 /// typed here (hub#163); the mail then says so. Contract: infra docs/matrix.md, "Sharing contact
@@ -54,14 +54,14 @@ struct ContactShare {
 
         var message: String {
             switch self {
-            case .notMember: "Kontaktdaten senden können nur #one-Mitglieder."
+            case .notMember: "Kontaktdaten teilen können nur #one-Mitglieder."
             case .sharesOff: "Dieses Mitglied empfängt keine Kontaktdaten."
-            case .recipientUnavailable: "An diese Person lassen sich gerade keine Kontaktdaten senden."
-            case .tooMany(let minutes?): "Du hast gerade oft Kontaktdaten gesendet. Versuch es in \(minutes) Minuten noch einmal."
-            case .tooMany(nil): "Du hast gerade oft Kontaktdaten gesendet. Versuch es später noch einmal."
+            case .recipientUnavailable: "Mit dieser Person lassen sich gerade keine Kontaktdaten teilen."
+            case .tooMany(let minutes?): "Du hast gerade oft Kontaktdaten geteilt. Versuch es in \(minutes) Minuten noch einmal."
+            case .tooMany(nil): "Du hast gerade oft Kontaktdaten geteilt. Versuch es später noch einmal."
             case .mailFailed: "Die E-Mail ging nicht raus. Versuch es später noch einmal."
-            case .invalid: "Das lässt sich so nicht senden. Prüf E-Mail-Adresse und Telefonnummer."
-            case .other: "Das hat nicht geklappt. Es wurde nichts gesendet."
+            case .invalid: "Das lässt sich so nicht teilen. Prüf E-Mail-Adresse und Telefonnummer."
+            case .other: "Das hat nicht geklappt. Es wurde nichts geteilt."
             }
         }
 
@@ -146,13 +146,13 @@ struct ContactShare {
         return chosen || !offer.hasOwnEmail
     }
 
-    /// What the person still has to do before "senden" works, or nil: nothing is missing, or it is
+    /// What the person still has to do before "teilen" works, or nil: nothing is missing, or it is
     /// nothing they can fix (the offer is loading or failed, or this account can share nothing).
     /// `other`: the typed address, nil for the account's.
     static func missing(offer: Offer?, fields: [Field], phone: String, other: String?) -> String? {
         guard let offer, offer.member,
               offer.fields.contains(.phone) || offer.hasOwnEmail || offer.customEmail else { return nil }
-        if fields.isEmpty { return "Wähle aus, was du senden willst." }
+        if fields.isEmpty { return "Wähle aus, was du teilen willst." }
         if fields.contains(.email), offer.customEmail, let other, !isEmailAddress(cleanEmailAddress(other)) {
             return cleanEmailAddress(other).isEmpty ? "Gib die andere E-Mail-Adresse ein." : "Die E-Mail-Adresse sieht nicht richtig aus."
         }

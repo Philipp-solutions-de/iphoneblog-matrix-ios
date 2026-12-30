@@ -36,10 +36,13 @@ public struct ChatKitStyle {
         public var send: Color
         /// The marks for something new in the chat (NewsMark): red, on every surface.
         public var news: Color
+        /// The dot at a person who is active right now (ChatActive): green, on every surface.
+        public var active: Color
 
         public init(accent: Color, accentBright: Color, accentSoft: Color, highlight: Color, highlightSoft: Color,
                     ink: Color, ink2: Color, ink3: Color, background: Color, surface: Color, line: Color, avatars: [Color],
-                    bot: Color? = nil, send: Color? = nil, news: Color = .red) {
+                    bot: Color? = nil, send: Color? = nil, news: Color = .red, active: Color = .green) {
+            self.active = active
             self.news = news
             self.bot = bot ?? accent
             self.send = send ?? accent
@@ -74,10 +77,13 @@ public struct ChatKitStyle {
         public var dayDivider: Font
         /// A thread's name on top of its card under the start post; grows with Dynamic Type.
         public var threadTitle: Font
+        /// The line about replies the server refuses, and its button; grows with Dynamic Type.
+        public var hint: Font
 
         public init(senderName: Font, time: Font, threadSummary: Font, threadPreview: Font,
                     roomTitle: Font, roomSubtitle: Font, dayDivider: Font,
-                    threadTitle: Font = .system(.subheadline, weight: .bold)) {
+                    threadTitle: Font = .system(.subheadline, weight: .bold), hint: Font = .system(.footnote)) {
+            self.hint = hint
             self.threadTitle = threadTitle
             self.senderName = senderName
             self.time = time

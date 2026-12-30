@@ -91,7 +91,7 @@ struct MessageSwipe<Trailing: View>: ViewModifier {
                     .opacity(max(0, -xOffset) / actionThreshold)
                     .offset(x: reduceMotion ? 0 : labelWidth - min(max(0, -xOffset), labelWidth))
             }
-            // The buttons are taller than a one-line message: over the reactions under it.
+            // The buttons are taller than a one-line message: over the name above it.
             .zIndex(xOffset > 0 ? 1 : 0)
             .gesture(HorizontalPan(edgeMargin: horizontalPanEdgeMargin, isEnabled: isEnabled) { pan, location in
                 handle(pan, at: location)

@@ -8,8 +8,13 @@ import Foundation
 import IBChatKit
 
 extension ChatSession {
-    /// The #one rooms, as the hub lists them; direct messages are not in #one.
-    var catchUpRoomIDs: [String] { oneRooms.filter { !$0.locked }.map(\.id) }
+    /// What the stack goes through: the #one rooms, as the hub lists them, and the threads of every
+    /// other room that "Threads" counts, the comments under articles above all (C49). Left out, they
+    /// marked "Threads" while "Aufholen" said there was nothing (hub#242).
+    var catchUpPlaces: CatchUpGroups.Places {
+        let rooms = oneRooms.filter { !$0.locked }.map(\.id)
+        return .init(rooms: rooms, threadsOf: isOneMember ? (threadsRoomIDs ?? []).subtracting(rooms) : [])
+    }
 
     func makeCatchUpLoader() -> CatchUpLoader {
         CatchUpLoader(api: { [weak self] method, path in
@@ -24,7 +29,7 @@ extension ChatSession {
             self?.oneRooms.first { $0.id == roomID }?.name ?? self?.rooms.rooms.first { $0.id == roomID }?.name ?? ""
         }, blocked: { [weak self] in
             Set((try? await self?.client.ignoredUsers()) ?? [])
-        })
+        }, me: userID)
     }
 
     /// "Gelesen" on a card: up to the newest post the card showed, never one that arrived since

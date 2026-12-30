@@ -19,7 +19,15 @@ final class PostingNoticeUITests: XCTestCase {
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 120), "channel did not open")
 
-        composer.tap()
+        // Right after the sign-in the room can still load, and a tap then does not reach the field:
+        // again, up to three times. Without the focus the text would have nowhere to go.
+        for _ in 0..<3 {
+            composer.tap()
+            let focused = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+                ((element as? XCUIElement)?.value(forKey: "hasKeyboardFocus") as? Bool) == true
+            }, object: composer)
+            if XCTWaiter.wait(for: [focused], timeout: 5) == .completed { break }
+        }
         composer.typeText("Mein erster Beitrag")
         app.buttons["room-send_button"].tap()
         let ok = app.buttons["posting-notice.ok"]

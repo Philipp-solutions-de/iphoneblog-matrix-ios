@@ -12,11 +12,13 @@ extension ChatSession {
     /// A client-server API call the SDK has no method for, with this session's token.
     /// After a 5xx answer or a network error the app's own calls hold back, 1 s doubling to 60 s
     /// with jitter, so a restarting server is not hit by every model at once (68 calls in one
-    /// minute during a Synapse restart). The backoff's state is `apiPause`; the network coming
-    /// back ends it (ios#572).
+    /// minute during a Synapse restart). An address that fails alone holds back only itself
+    /// (`RequestPause`, ios#614). The backoff's state is `apiPause`; the network coming back ends
+    /// it (ios#572).
     func api(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
         if stopped { throw URLError(.cancelled) }
-        if apiPause.isPaused() { throw URLError(.cannotConnectToHost) }
+        let address = RequestPause.address(method, path)
+        if apiPause.isPaused(address) { throw URLError(.cannotConnectToHost) }
         do {
             let sent = Date()
             var answer = try await send(method, path, body: body)
@@ -26,13 +28,15 @@ extension ChatSession {
                 answer = try await send(method, path, body: body)
                 if answer.unknownToken { throw TokenRefused.unknownToken }
             }
+            // Any answer but a 5xx shows that the server is there.
+            if answer.status < 500 { apiPause.answered(address) }
             // A refusal carries its own status (MatrixREST.status(of:)), so a caller can tell 403
             // from 429 (GIFLibraryAPI) or 404 from a failure (ThreadMarks) for this one call.
             guard answer.ok else { throw answer.failure }
-            apiPause.succeeded()
             return answer.data
         } catch let error as URLError where Self.countsAsOutage(error.code, status: MatrixREST.status(of: error) ?? 0) {
-            apiPause.failed()
+            // A 500 is the server's own answer to this one request; the rest means it is away.
+            apiPause.failed(address, isServerAway: MatrixREST.status(of: error) != 500)
             throw error
         }
     }
@@ -107,7 +111,7 @@ extension ChatSession {
     }
 
     /// One call to our own endpoints, with the HTTP status for the caller to read (no backoff):
-    /// "Kontaktdaten an <Name> senden" tells each refusal apart.
+    /// "Kontaktdaten teilen" tells each refusal apart.
     func call(_ method: String, _ path: String, body: Data? = nil) async throws -> (Data, Int) {
         if stopped { throw URLError(.cancelled) }
         let sent = Date()
@@ -128,21 +132,73 @@ extension ChatSession {
 
 /// The backoff of the app's own calls: 1 s doubling to 60 s with jitter after an outage, ended by
 /// an answer's success only for the count, and wholly by the network coming back (ios#572).
+///
+/// **One address failing is not an outage** (ios#614). Every call waited for every failure, so a
+/// single request that failed and was asked again each time the pause ended held all the others back
+/// for longer and longer: the counts of "Für dich" never went out. So:
+/// - A failed address waits by itself, and its next failure holds back nobody else.
+/// - All wait when the server seems away: at an address's first failure, and with each further one
+///   while two addresses or more have failed and nothing was answered in between.
+/// - After a pause the addresses that have not failed go first: their answer shows who is alone.
 struct RequestPause: Equatable {
+    private struct Trouble: Equatable {
+        var failures = 0
+        var until = Date.distantPast
+        /// Another address was answered after this one failed.
+        var isAlone = false
+    }
+
+    /// Everybody's pause.
     private(set) var until = Date.distantPast
     private(set) var failures = 0
+    /// By address, until it is answered.
+    private var troubles: [String: Trouble] = [:]
+    /// Failed since the last answer from any address.
+    private var unanswered: Set<String> = []
 
+    /// How long the addresses that failed let the others go first.
+    static let headStart: TimeInterval = 1
+
+    /// What a call asks for, without the query: a page or a filter is no other address.
+    static func address(_ method: String, _ path: String) -> String { method + " " + path.prefix { $0 != "?" } }
+
+    /// Everybody waits.
     func isPaused(at now: Date = Date()) -> Bool { now < until }
 
-    mutating func failed(at now: Date = Date(), jitter: Double = .random(in: 0.8...1.2)) {
+    /// Everybody waits, or the ones that failed let the others go first: for who asks again. A try
+    /// in that second would be refused unsent, and its caller would wait twice as long for the next.
+    func isPausedForRepeats(at now: Date = Date()) -> Bool { now < until.addingTimeInterval(Self.headStart) }
+
+    /// This address waits, with everybody or by itself.
+    func isPaused(_ address: String, at now: Date = Date()) -> Bool { now < end(for: address) }
+
+    func end(for address: String) -> Date {
+        guard let trouble = troubles[address] else { return until }
+        return max(trouble.until, until.addingTimeInterval(Self.headStart))
+    }
+
+    mutating func failed(_ address: String, isServerAway: Bool = true, at now: Date = Date(), jitter: Double = .random(in: 0.8...1.2)) {
+        var trouble = troubles[address] ?? Trouble()
+        trouble.failures += 1
+        // Never longer than the doubling itself, which a caller that asks again waits too.
+        trouble.until = now.addingTimeInterval(Self.wait(trouble.failures) * min(1, jitter))
+        troubles[address] = trouble
+        guard !trouble.isAlone else { return }
+        unanswered.insert(address)
+        guard unanswered.count > 1 || isServerAway && trouble.failures == 1 else { return }
         failures += 1
-        until = now.addingTimeInterval(min(60, pow(2, Double(failures - 1))) * jitter)
+        until = now.addingTimeInterval(Self.wait(failures) * jitter)
     }
 
-    mutating func succeeded() { failures = 0 }
-
-    mutating func networkBack() {
-        until = .distantPast
+    mutating func answered(_ address: String) {
         failures = 0
+        troubles[address] = nil
+        unanswered.remove(address)
+        for other in unanswered { troubles[other]?.isAlone = true }
+        unanswered = []
     }
+
+    mutating func networkBack() { self = RequestPause() }
+
+    private static func wait(_ failures: Int) -> TimeInterval { min(60, pow(2, Double(failures - 1))) }
 }

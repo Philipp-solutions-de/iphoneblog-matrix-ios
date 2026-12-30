@@ -87,3 +87,24 @@ StartTabUITests/testRelaunchOpensTheRoomTappedInTheFoyer
 StartTabUITests/testTheFoyerOpensALastRoomTheKeptListLacks
 # "Thread mit Neuem" stands below the app's tabs in the Foyer's card (hub#221)
 RoomButtonsUITests/testThreadsWithNewsStandsBelowTheRoomBar
+# Without a connection and with no thread kept, the Threads list says why it is empty (ios#596)
+OfflineThreadUITests/testWithoutANetworkAndWithoutKnownThreadsTheListSaysSo
+
+# In the Foyer's card a swipe from its left edge leads back, and further in it still quotes (ios#662);
+# a right swipe's buttons leave the reactions free there too (hub#240)
+SwipeUITests/testSwipeRightOpensTheThread
+SwipeUITests/testSwipeRightQuotesInsideAThread
+SwipeUITests/testSwipeButtonsLeaveTheReactionsFree
+DirectMessagesUITests/testASwipeFromTheCardsEdgeLeadsBackToTheList
+
+# The green dot: at messages without moving a row, on a person's card, nothing where the server says no (hub#237)
+ActivePeopleUITests/testTheDotComesAndGoesAndNothingMoves
+ActivePeopleUITests/testOnThePersonsCard
+ActivePeopleUITests/testWhereTheServerSaysNoThereIsNothing
+
+# A member finds another by name in the search, and can leave that search (hub#206)
+SiteSearchUITests/testAMemberFindsAnotherByName
+SiteSearchUITests/testAMemberLeavesTheMemberSearch
+
+# "Neue Nachricht" under "Direkt": find someone, ask, and the conversation there is opens (hub#241)
+NewMessageUITests/testANewMessageAsksFirstAndThenOpensTheConversation

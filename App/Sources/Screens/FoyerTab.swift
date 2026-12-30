@@ -6,7 +6,7 @@ import SwiftUI
 /// it), Threads, and the Mediathek. Native, Element's views for room and thread, as in
 /// "one". A compact window has "one" instead: the room bar, the hub.
 ///
-/// The Foyer: the rooms beside the open one (WideListDetail).
+/// The Foyer: the rooms, and "Direkt" above them (hub#234), beside the open one (WideListDetail).
 struct FoyerTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
@@ -26,14 +26,15 @@ struct FoyerTab: View {
     /// The rooms the Foyer lists, in #one's order (`OneRoomList`).
     private var rooms: [ChatSession.OneRoom] { OneRoomList.rooms(session.oneRooms, in: .foyer) }
 
-    private func catchUpRow(_ summary: String) -> some View {
+    private func catchUpRow(_ wayIn: CatchUpWayIn) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "square.stack").font(.system(size: 17)).foregroundStyle(Theme.ink2).frame(width: 28)
+            Image(systemName: "square.stack").font(.system(size: 17)).foregroundStyle(wayIn.hasNews ? Theme.ink2 : Theme.ink3).frame(width: 28)
                 .accessibilityHidden(true)
             if !railOnly {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Aufholen").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text(summary).font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
+                    // The line keeps its height while there is nothing to say.
+                    Text(wayIn.line ?? " ").font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -43,7 +44,23 @@ struct FoyerTab: View {
         .background(Theme.surface, in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Aufholen, " + summary)
+        .accessibilityLabel(wayIn.spoken)
+    }
+
+    /// "Direkt" (hub#234): a row like a room's, set off from them by the space below it. With what it
+    /// opened on top, a tap leads back to its list, as a room's row leads back to the room.
+    private var directRow: some View {
+        let chosen = router.places.foyerSelection == .directs, below: CGFloat = 12
+        return Button { router.openDirects() } label: {
+            FoyerRow.direct(mark: router.directMark, iconOnly: railOnly, chosen: chosen)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: below, trailing: railOnly ? 8 : 14))
+        .listRowSeparator(.hidden)
+        .listRowBackground(FoyerRow.ground(chosen: chosen).padding(.bottom, below))
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     /// A new choice in the sidebar starts its detail from the top.
@@ -59,21 +76,26 @@ struct FoyerTab: View {
         WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly,
                        detailIsCard: false) {
             List {
-                // Aufholen (hub#202), the iPad's way in: above the rooms, only while something is new.
-                if let summary = CatchUpGroups.summary(CatchUpGroups.current(in: news, roomIDs: session.catchUpRoomIDs)) {
-                    Button { router.openCatchUp() } label: { catchUpRow(summary) }
-                        .buttonStyle(.plain)
-                        .listRowInsets(EdgeInsets(top: 6, leading: railOnly ? 8 : 14, bottom: 10, trailing: railOnly ? 8 : 14))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .accessibilityIdentifier("foyer.catchup")
+                // Aufholen (hub#202), the iPad's way in: above the rooms, always in its place (ios#639).
+                let catchUp = CatchUpGroups.wayIn(news, session.catchUpPlaces)
+                Group {
+                    if catchUp.hasNews {
+                        Button { router.openCatchUp() } label: { catchUpRow(catchUp) }.buttonStyle(.plain)
+                    } else {
+                        catchUpRow(catchUp)
+                    }
                 }
+                .listRowInsets(EdgeInsets(top: 6, leading: railOnly ? 8 : 14, bottom: 10, trailing: railOnly ? 8 : 14))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("foyer.catchup")
+                if router.hasDirects { directRow }
                 ForEach(rooms) { room in
                     let item = Router.FoyerItem.room(room.id)
                     let chosen = router.places.foyerSelection == item
                     Button { selection.wrappedValue = item } label: {
-                        FoyerRoomRow(room: room, mark: mark(room),
-                                     step: steps.room(room.id), iconOnly: railOnly, chosen: chosen)
+                        FoyerRow.room(room, mark: mark(room),
+                                      step: steps.room(room.id), iconOnly: railOnly, chosen: chosen)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -104,7 +126,7 @@ struct FoyerTab: View {
                     // hairline from the name on, as Mail draws it, but none touching the teal.
                     .listRowBackground(
                         ZStack(alignment: .bottom) {
-                            FoyerRoomRow.ground(chosen: chosen)
+                            FoyerRow.ground(chosen: chosen)
                             if !railOnly, !chosen, !nextIsChosen(room), room.id != rooms.last?.id {
                                 Rectangle().fill(Color(.separator))
                                     .frame(height: 1 / 3)
@@ -132,6 +154,7 @@ struct FoyerTab: View {
                 // button was cut off at the card's top edge (#423). The room, without a bar,
                 // goes above that edge itself (CardChat).
                 .modifier(WideCard(liftsBar: true, barLift: 0))
+                .environment(\.chatNoticeIsBeside, router.places.foyerThread != nil)
                 if let thread = router.places.foyerThread {
                     // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
                     threadColumn(thread)
@@ -161,6 +184,10 @@ struct FoyerTab: View {
         .tint(Theme.teal)
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .onChange(of: session.oneRooms, initial: true) { router.openFirstFoyerRoom(in: rooms) }
+        // "Direkt" was open and went (hub#234): a room takes its place.
+        .onChange(of: router.places.foyerSelection == nil) { _, isEmpty in
+            if isEmpty { router.openFirstFoyerRoom(in: rooms) }
+        }
     }
 
     /// The thread beside the room, with a close button where Slack has it.
@@ -190,8 +217,13 @@ struct FoyerTab: View {
             ChatScreens.element.roomScreen(roomID: id, host: session)
                 .id(id)
                 .environment(\.chatRoomHeaderHidden, true)
-                .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
+                .navigationTitle(room.map { FoyerRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
+                .modifier(CardChat(cardLift: 0))
+        case .directs?:
+            // No title here either: the sidebar's row names it.
+            DirectsScreen(session: session, router: router)
+                .contentMargins(.top, 16, for: .scrollContent)
                 .modifier(CardChat(cardLift: 0))
         case nil:
             ProgressView()
@@ -203,23 +235,35 @@ struct FoyerTab: View {
     }
 }
 
-/// A room in the Foyer's sidebar: Philip's icon, the name, and its mark.
-private struct FoyerRoomRow: View {
-    let room: ChatSession.OneRoom
+/// A row in the Foyer's sidebar: an icon, the name, and its mark. A room, or "Direkt" above them.
+private struct FoyerRow: View {
+    let title: String
+    let icon: Image
+    let id: String
+    /// VoiceOver's name and mark.
+    let spoken: String
     let mark: ChatNews.Mark
     var step: ChatStep? = nil
-    var iconOnly = false
-    var chosen = false
+    let iconOnly: Bool
+    let chosen: Bool
 
-    private var name: String { room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name }
+    /// A room, with Philip's symbol, the same in every view (OneRoomIcon).
+    static func room(_ room: ChatSession.OneRoom, mark: ChatNews.Mark, step: ChatStep? = nil, iconOnly: Bool, chosen: Bool) -> FoyerRow {
+        let name = room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name
+        return FoyerRow(title: hashName(name), icon: OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name)), id: "foyer.room.\(name)",
+                        spoken: NewsMark.spoken(hashName(name), mark), mark: mark, step: step, iconOnly: iconOnly, chosen: chosen)
+    }
+
+    /// "Direkt" (hub#234), with the symbol of #one's tile.
+    static func direct(mark: ChatNews.Mark, iconOnly: Bool, chosen: Bool) -> FoyerRow {
+        FoyerRow(title: DirectMessagesTexts.title, icon: Image(systemName: "bubble.left"), id: "foyer.direct",
+                 spoken: DirectMessagesTexts.spoken(mark), mark: mark, iconOnly: iconOnly, chosen: chosen)
+    }
 
     /// "#allgemein", as the web chat writes a room.
     static func hashName(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
 
-    /// Philip's symbol, the same in every view (OneRoomIcon).
-    private var icon: Image { OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name)) }
-
-    /// The row's ground: teal for the open room.
+    /// The row's ground: teal for the open one.
     static func ground(chosen: Bool) -> some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
             .fill(chosen ? Theme.teal : .clear)
@@ -229,7 +273,7 @@ private struct FoyerRoomRow: View {
 
     private func sign(_ size: CGFloat) -> some View { NewsMark(mark: mark, font: size, dot: 10, onTeal: chosen) }
     private var label: String {
-        [NewsMark.spoken(Self.hashName(name), mark), ChatStepSign.spoken(step)].compactMap { $0 }.joined(separator: ", ")
+        [spoken, ChatStepSign.spoken(step)].compactMap { $0 }.joined(separator: ", ")
     }
 
     var body: some View {
@@ -244,7 +288,7 @@ private struct FoyerRoomRow: View {
                     if case .mentions = mark { sign(10).offset(x: 4, y: -4) } else { sign(10) }
                 }
                 .accessibilityLabel(label)
-                .accessibilityIdentifier("foyer.room.\(name)")
+                .accessibilityIdentifier(id)
         } else {
             row
         }
@@ -255,7 +299,7 @@ private struct FoyerRoomRow: View {
     private var row: some View {
         Label {
             HStack {
-                Text(Self.hashName(name))
+                Text(title)
                     .fontWeight(.bold)
                     .foregroundStyle(chosen ? .white : step == .muted ? Theme.ink3 : Theme.ink)
                 ChatStepSign(step: step).foregroundStyle(chosen ? .white : Theme.ink3)
@@ -271,7 +315,7 @@ private struct FoyerRoomRow: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
-        .accessibilityIdentifier("foyer.room.\(name)")
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -299,12 +343,12 @@ struct FoyerMarksGallery: View {
             VStack(spacing: 0) {
                 ForEach(Array(Self.rooms.enumerated()), id: \.offset) { index, pair in
                     let chosen = index == 0
-                    FoyerRoomRow(room: pair.0, mark: pair.1, iconOnly: rail, chosen: chosen)
+                    FoyerRow.room(pair.0, mark: pair.1, iconOnly: rail, chosen: chosen)
                         .padding(.leading, rail ? 8 : 22).padding(.trailing, rail ? 8 : 14)
                         .frame(minHeight: 44)
                         .background(
                             ZStack(alignment: .bottom) {
-                                FoyerRoomRow.ground(chosen: chosen)
+                                FoyerRow.ground(chosen: chosen)
                                 if !rail, !chosen, index != Self.rooms.count - 1 {
                                     Rectangle().fill(Color(.separator)).frame(height: 1 / 3)
                                         .padding(.leading, 58).padding(.trailing, 14)

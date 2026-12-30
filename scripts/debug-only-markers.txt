@@ -12,6 +12,8 @@ iphoneblog/test-gate-beta
 beta test gate cookie set
 # TestStart.swift: the UI tests' start link
 iphoneblog-ui-test-start
+# PushCenter.swift: the UI tests' tap on a reply's notification (ios#668)
+IPHONEBLOG_OPEN_PUSH
 # MainView.swift: the UI tests' way back from Picture in Picture (hub#171)
 IPHONEBLOG_EXPOSE_RESTORE
 # MainView.swift: which messages have lit up, for the UI test (ios#551)
@@ -34,3 +36,7 @@ IPHONEBLOG_THREAD_LIST_LATE
 IPHONEBLOG_SLOW_CHAT_SCREEN
 # ChatRowTrace.swift: where a list's rows are drawn, for the UI tests (hub#203)
 IPHONEBLOG_ROW_TRACE
+# PushCenter.swift: a tap on a push, for the UI tests (ios#659)
+IPHONEBLOG_TAP_PUSH
+# ActivePeople.swift: how often the app asks who is active, for the UI tests (hub#237)
+IPHONEBLOG_ACTIVE_EVERY

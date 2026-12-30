@@ -41,7 +41,7 @@ the shards still split test by test.
 |---|---|
 | A test's second launch | It checks what survives a launch (a read state, a read position, a thread's start as in #99) |
 | Another launch environment or arguments | Another user, signed out, a fixture or failure switch, an appearance |
-| `IPHONEBLOG_PLAYBACK_RESET`, `_SEED`, `IPHONEBLOG_EPISODES_CACHE_RESET` or `IPHONEBLOG_OPEN_URL` | The app acts on them only while it starts |
+| `IPHONEBLOG_PLAYBACK_RESET`, `_SEED`, `IPHONEBLOG_EPISODES_CACHE_RESET`, `IPHONEBLOG_OPEN_URL` or `IPHONEBLOG_OPEN_PUSH` | The app acts on them only while it starts |
 | The app is not in front | Terminated, sent home (SyncResumeUITests), crashed |
 | The last test failed | Its state may be anything |
 | `fresh: true` | The posting notice and the push primer belong to the first moments after a launch |
@@ -53,6 +53,18 @@ same environment would see, calls `SharedApp.drop()` at its end. State on the se
 
 Each launch logs its reason (`SharedApp: launch, another environment: …`, key names only, never values). At the end of the run the log says how many launches there were and how many tests reused the
 running app (`SharedApp: … launches, … tests reused`).
+
+## An endpoint the test server does not have
+
+`CuttableProxy.answer(prefix) { request in … }` answers requests below a path in the test's own
+process; everything else still goes to the test homeserver. `DirectMessagesStub` plays the server's
+part in direct messages that way (hub#234): it answers `createRoom` and `join`, and makes the real rooms
+and invitations on the test homeserver. A build with
+`DIRECT_MESSAGES="off"` in `brand/` skips these tests, all but the one that nothing shows.
+
+`ActivePeopleUITests` plays the server's part in the green dot (hub#237) the same way.
+`ActivePeopleServerUITests` and `DirectMessagesServerUITests` run against the chat server's own module
+instead, on a local Synapse that loads it. They skip unless `IPHONEBLOG_TEST_DM_PASSWORD` is set.
 
 ## Quiet
 

@@ -226,6 +226,7 @@ struct OneChatTab: View {
                         RulesNoticeSlot { router.presentedURL = LegalPage.rules.url }
                     }
                 }
+                .modifier(OneHubTitleBar(page: router.places.chatPath.first, isWide: layout.isWide))
                 .modifier(OneNavigationBar())
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     destination(route)
@@ -313,6 +314,10 @@ func chatRouteScreen(_ route: Router.ChatRoute, screens: ChatScreenProviding, se
                        roomName: session.oneRooms.first { $0.id == current }?.name)
     case .discussion(let root):
         DiscussionView(route: .thread(rootEventID: root), session: session, router: router)
+    case .directs:
+        DirectsScreen(session: session, router: router)
+    case .direct(let direct):
+        DirectScreen(route: direct, session: session, router: router)
     case .chat, .videos:
         EmptyView()
     }
@@ -969,7 +974,8 @@ private struct PillSurface: ViewModifier {
     }
 }
 
-/// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material.
+/// The surface of a round button without a bar, such as the back button: Liquid Glass like the pills
+/// (iOS 26), else thin material.
 struct BackButtonSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
@@ -986,6 +992,9 @@ struct BackButtonSurface: ViewModifier {
 /// turns the system's interactive pop off with a hidden bar; this turns it back on while the
 /// room is on screen and gives the old delegate back when it leaves. It replaced a strip at the
 /// left edge that closed the room after 60 pt without following the finger (2026-12-07).
+/// In an iPad card the system's edge pan never starts: it counts from the window's edge, where the
+/// room list stands. There the system's content pop does it, for a touch at the card's own left edge
+/// only, so a swipe further in stays the message's ("Zitieren").
 struct InteractiveBackSwipe: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
@@ -993,6 +1002,12 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
     final class Controller: UIViewController, UIGestureRecognizerDelegate {
         private weak var navigation: UINavigationController?
         private weak var previousDelegate: UIGestureRecognizerDelegate?
+        /// The content pop while a card has it, and how it was before.
+        private weak var cardPop: UIGestureRecognizer?
+        private weak var previousCardDelegate: UIGestureRecognizerDelegate?
+        private var cardPopWasEnabled = false
+        /// How far from a card's left edge the swipe back may start.
+        private static let cardEdge: CGFloat = 24
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
@@ -1006,6 +1021,11 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
 
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
+            if let cardPop, cardPop.delegate === self {
+                cardPop.delegate = previousCardDelegate
+                cardPop.isEnabled = cardPopWasEnabled
+            }
+            cardPop = nil
             guard let pop = navigation?.interactivePopGestureRecognizer, pop.delegate === self else { return }
             pop.delegate = previousDelegate
         }
@@ -1018,6 +1038,25 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
             }
             pop.isEnabled = true
             self.navigation = navigation
+            if #available(iOS 26.0, *), isInCard(navigation), let content = navigation.interactiveContentPopGestureRecognizer {
+                if content.delegate !== self {
+                    previousCardDelegate = content.delegate
+                    cardPopWasEnabled = content.isEnabled
+                    content.delegate = self
+                }
+                content.isEnabled = true
+                cardPop = content
+            }
+        }
+
+        /// The stack stands away from the window's left edge.
+        private func isInCard(_ navigation: UINavigationController) -> Bool {
+            navigation.view.window != nil && navigation.view.convert(navigation.view.bounds, to: nil).minX > 1
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === cardPop, let view = navigation?.view else { return true }
+            return touch.location(in: view).x < Self.cardEdge
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1027,7 +1066,7 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
         /// The edge swipe wins over the timeline's own pans (a reply swipe starts further in).
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            gestureRecognizer === navigation?.interactivePopGestureRecognizer
+            gestureRecognizer === navigation?.interactivePopGestureRecognizer || gestureRecognizer === cardPop
         }
     }
 }

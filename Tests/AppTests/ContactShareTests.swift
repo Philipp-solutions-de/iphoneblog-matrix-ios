@@ -1,7 +1,7 @@
 import XCTest
 @testable import iphoneblog
 
-/// "Kontaktdaten an <Name> senden" against the server's contract (infra docs/matrix.md).
+/// "Kontaktdaten teilen" against the server's contract (infra docs/matrix.md).
 @MainActor
 final class ContactShareTests: XCTestCase {
     /// A member with an address, on a server that takes another one.
@@ -160,7 +160,7 @@ final class ContactShareTests: XCTestCase {
         func missing(_ fields: [ContactShare.Field], _ phone: String = "", offer: ContactShare.Offer?) -> String? {
             ContactShare.missing(offer: offer, fields: fields, phone: phone, other: nil)
         }
-        XCTAssertEqual(missing([], offer: offer), "Wähle aus, was du senden willst.")
+        XCTAssertEqual(missing([], offer: offer), "Wähle aus, was du teilen willst.")
         for empty in ["", "  ", "\u{00A0}\u{200E}"] {
             XCTAssertEqual(missing([.phone], empty, offer: offer), "Gib deine Telefonnummer ein.")
             XCTAssertEqual(missing([.email, .phone], empty, offer: offer), "Gib deine Telefonnummer ein.")
@@ -188,11 +188,11 @@ final class ContactShareTests: XCTestCase {
             XCTAssertEqual(missing("a@b.de", [.email, .phone], offer: offer), "Gib deine Telefonnummer ein.")
             XCTAssertNil(missing(" a@b.de ", offer: offer))
             XCTAssertNil(missing("tim@", [.phone], phone: "0170 1234567", offer: offer), "an address left behind a switched-off email counts")
-            XCTAssertEqual(missing("", [], offer: offer), "Wähle aus, was du senden willst.")
+            XCTAssertEqual(missing("", [], offer: offer), "Wähle aus, was du teilen willst.")
         }
         XCTAssertNil(missing("tim@", offer: oldOffer), "an address that is not offered counts")
         XCTAssertEqual(ContactShare.missing(offer: .init(member: true, fields: [], email: nil, customEmail: true), fields: [], phone: "", other: ""),
-                       "Wähle aus, was du senden willst.", "another address can still go out")
+                       "Wähle aus, was du teilen willst.", "another address can still go out")
     }
 
     func testOnlyWithAnotherPerson() {

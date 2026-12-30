@@ -20,6 +20,8 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitTheme.apply(.app)
         // The app's one layout rule (LayoutMode, ios#389), so ChatKit's iPad looks follow it.
         ChatKitLayout.isWide = { LayoutMode.of(idiom: LayoutMode.idiom, sizeClass: $0).isWide }
+        // "Keine Verbindung" above the input field of a room or a thread (ios#610).
+        ChatComposerNotice.shared.view = { AnyView(ConnectionBanner(aboveInput: true) { ConnectionStatus.shared.retryNow() }) }
         ChatOpenTrace.onFirstMessages = { Task { @MainActor in StartTrace.firstMessages() } }
         // "Link kopieren": the app's readable link (ChatLink), not matrix.to.
         ChatKitLinks.message = { roomID, alias, eventID in ChatLink.url(roomID: roomID, alias: alias, eventID: eventID) }
@@ -60,6 +62,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         // The last account's read state, on disk and in memory (ios#378, ios#412).
         ReadState.shared.forgetAll()
         ReadSender.forgetAll()
+        ChatNewsLoader.forgetJoins()
         ChatNewsStore.shared.forget()
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
@@ -70,6 +73,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitOwnProfile.set(userID: nil, displayName: nil)
         ChatErasedReplies.shared.reset()
         ChatThreadRenames.shared.reset()
+        ChatConversations.shared.reset()
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -151,6 +155,12 @@ final class ElementXChatScreens: ChatScreenProviding {
     func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {
         ChatThreadRenames.shared.set(lines.mapValues { $0.map { ChatThreadRename(eventID: $0.eventID, date: $0.date, text: $0.text) } })
     }
+    func setConversations(_ rooms: [String: ConversationInfo]) {
+        ChatConversations.shared.set(rooms.mapValues {
+            .init(name: $0.name, isWritable: $0.isWritable, theirYes: DirectMessagesTexts.notice(acceptedBy: $0.name, by: $0.name),
+                  myYes: DirectMessagesTexts.notice(acceptedBy: nil, by: $0.name), yesID: $0.yesID)
+        })
+    }
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
     }
@@ -202,6 +212,7 @@ final class HostAdapter: ChatKitHost {
     }
 
     func shareContact(userID: String) { host?.shareContact(userID: userID) }
+    func messageOffer(to userID: String) async -> ChatMessageOffer? { await host?.messageOffer(to: userID) }
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: isPrivate)
     }

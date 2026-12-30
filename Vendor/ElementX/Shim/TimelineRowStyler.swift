@@ -36,18 +36,18 @@ struct TimelineItemRowStylerView<Content: View>: View {
         return nil
     }
 
-    /// The thread's messages after the root, as the timeline holds them now (sent and sending).
-    private var threadReplies: [TimelineItemIdentifier.UniqueID] {
+    /// The thread's messages after the root, as the timeline holds them now (sent, sending and refused).
+    private var threadReplies: [RoomTimelineItemViewState] {
         guard let threadRootID else { return [] }
-        return context.viewState.timelineState.itemViewStates.compactMap { item in
-            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return nil }
-            if case .state = item.type { return nil }
-            return item.id
+        return context.viewState.timelineState.itemViewStates.filter { item in
+            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return false }
+            if case .state = item.type { return false }
+            return true
         }
     }
 
     private var isFirstThreadReply: Bool {
-        threadRootID != nil && threadReplies.first == timelineItem.id.uniqueID
+        threadRootID != nil && threadReplies.first?.id == timelineItem.id.uniqueID
     }
 
     private var isFocussed: Bool {
@@ -63,6 +63,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     private var isMessageSelectionActive: Bool { context.viewState.messageSelection.isActive }
+
+    /// Not inside a thread, and not in a conversation of two (ChatConversations).
+    private var opensThreads: Bool { context.viewState.areThreadsEnabled && !context.viewState.timelineKind.isThread }
 
     /// Pictures and videos get rounded corners and a size limit; text uses the full width.
     private var isMedia: Bool {
@@ -105,6 +108,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = ChatRowTrace.built += 1
+        #endif
         if isShownInHeader {
             if timelineItem.id.eventID.map(headerRoots.empty.contains) == true {
                 // No replies yet: the screen's empty note under the header says so (#320).
@@ -123,12 +129,14 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
     private var row: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let threadRootID {
+                ChatMissingRepliesLine(place: .init(roomID: context.viewState.roomID, root: threadRootID), eventID: timelineItem.id.eventID)
+            }
             HStack(alignment: .top, spacing: style.metrics.avatarGap) {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 4) {
                     if showsSender { header }
-                    messageWithActions
-                    supplements
+                    swipedMessage
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -154,6 +162,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // column under a follow-up message does not, so the text wobbled (Philip, 2026-11-18).
             ChatAvatar(sender: timelineItem.sender, size: style.metrics.avatar, mediaProvider: context.mediaProvider)
                 .frame(width: style.metrics.avatar, height: style.metrics.avatar)
+                .activeDot(timelineItem.sender.id, size: style.metrics.avatar, on: style.colors.background)
                 // The picture's top on the name's: the header row is as tall as the react
                 // button (24), so the name sits 3 to 4 pt lower than the row's top (Thorsten,
                 // 2026-12-06: "nicht mit dem Benutzernamen aligned").
@@ -166,7 +175,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
-    /// A long press on a name or avatar: "Kontaktdaten an <Name> senden" with that person (ChatKitContacts);
+    /// A long press on a name or avatar: "Kontaktdaten teilen" with that person (ChatKitContacts);
     /// the rest of the row keeps the message's own long press.
     private var shareContactGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.5).onEnded { _ in
@@ -189,6 +198,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .foregroundStyle(isBot ? style.colors.bot : style.colors.ink)
                 .lineLimit(1)
                 .accessibilityHidden(true) // read by the accessibility modifier below
+                .activeWord(timelineItem.sender.id, name: UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                 #if DEBUG
                 // For UI tests (ThreadHeaderUITests): where the name starts, to line the text up with it.
                 .overlay {
@@ -242,7 +252,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // Reply in thread, as the web's hover bar: next to the reaction button, on the
             // sender's first message (architecture.md, "Threads work as in Slack"). It opens the
             // thread with the keyboard up; a tap on the message opens it to read.
-            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, !context.viewState.timelineKind.isThread {
+            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, opensThreads {
                 Button {
                     if let eventID = timelineItem.id.eventID { ChatReplyRequests.shared.rootEventID = eventID }
                     context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -256,6 +266,28 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .accessibilityLabel(L10n.actionReplyInThread)
                 .accessibilityIdentifier("row-thread")
             }
+        }
+    }
+
+    /// The message with what hangs under it, its reactions and its thread's card: they move together,
+    /// so the swipe's buttons, taller than a short message, never lie over them (hub#240).
+    private var swipedMessage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            messageWithActions
+            supplements
+        }
+        // Right: open the thread or quote (swipeActions); left: the message's menu with its
+        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
+        // swipe-back.
+        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
+                      rightActions: { swipeActions },
+                      // Up to the sender's name, not over it, or into the space above a follow-up message.
+                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
+            CompoundIcon(\.reactionAdd)
+                .foregroundColor(style.colors.ink2)
+                .accessibilityHidden(true)
+        } swipedLeft: {
+            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
     }
 
@@ -316,19 +348,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
-        // Right: open the thread or quote (swipeActions); left: the message's menu with its
-        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
-        // swipe-back.
-        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      rightActions: { swipeActions },
-                      // Up to the sender's name, not over it, or into the space above a follow-up message.
-                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
-            CompoundIcon(\.reactionAdd)
-                .foregroundColor(style.colors.ink2)
-                .accessibilityHidden(true)
-        } swipedLeft: {
-            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
-        }
     }
 
     /// The right swipe's buttons and VoiceOver's actions (hub#145, Thorsten 2026-12-22); the first
@@ -337,7 +356,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
     private var swipeActions: [MessageSwipeAction] {
         guard timelineItem.canBeRepliedTo, !isMessageSelectionActive else { return [] }
         var actions: [MessageSwipeAction] = []
-        if !context.viewState.timelineKind.isThread {
+        if opensThreads {
             actions.append(MessageSwipeAction(id: "message.swipe.thread", title: ChatKitStrings.openThread, icon: \.threads,
                                               color: style.colors.accent, width: 92) {
                 context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -353,7 +372,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     private func openThreadUnlessLink() {
-        guard !context.viewState.timelineKind.isThread, !isMessageSelectionActive,
+        guard opensThreads, !isMessageSelectionActive,
               timelineItem.canBeRepliedTo else { return }
         // The text view reports a link on touch-up too; give it a moment to do so.
         let tapped = ContinuousClock.now
@@ -397,8 +416,12 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         }
 
-        // Sending, failed and read receipts on your last message, as Element X shows them.
-        if timelineItem.isOutgoing {
+        // Refused by the server: the mark and the way to send it again (ChatSendFailure).
+        // Else sending and read receipts on your last message, as Element X shows them.
+        if timelineItem.isOutgoing, ChatSendFailure.isRefused(adjustedDeliveryStatus) {
+            ChatSendFailedMark { context.send(viewAction: .itemSendInfoTapped(itemID: timelineItem.id)) }
+                .disabled(isMessageSelectionActive)
+        } else if timelineItem.isOutgoing {
             TimelineItemStatusView(timelineItem: timelineItem, adjustedDeliveryStatus: adjustedDeliveryStatus)
                 .environmentObject(context)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -416,7 +439,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(style.colors.line).frame(height: 1).padding(.top, 12)
             ThreadRootCount(roomID: context.viewState.roomID, rootEventID: threadRootID ?? "",
-                            loaded: threadReplies.count)
+                            loaded: ChatSendFailure.count(threadReplies.map(\.type)))
                 .font(style.fonts.dayDivider)
                 .foregroundStyle(style.colors.ink3)
                 .padding(.horizontal, style.metrics.page)

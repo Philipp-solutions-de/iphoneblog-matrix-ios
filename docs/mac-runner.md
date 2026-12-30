@@ -130,7 +130,9 @@ own golden simulator beside the instance's iPhone. Slots 21:47, 00:47 and 03:47 
 after nightly.yml's. `scripts/ci-ipad-due.py` skips a slot when the iPad tests passed on `main`'s
 commit or ran in the last 20 hours; the run is green then, and a notice on its page names the
 reason. It asks for the job "iPad tests" and not for the run's result, because a slot that skips
-is a green run too. Its tests: `scripts/test-ci-ipad-due.sh`. A red scheduled run opens or updates
+is a green run too, and the job counts only once its step "UI tests on the iPad" ended (passed or
+failed) or while it still runs: a job that broke off before, in the build or with a Mac that lost
+GitHub, tested nothing, and the next slot runs. Its tests: `scripts/test-ci-ipad-due.sh`. A red scheduled run opens or updates
 one issue labelled `ipad-failure`, which names the failed step or says that no Mac took the job.
 The job's summary gives its Mac time.
 
@@ -151,6 +153,21 @@ hold every test exactly once. When the split drifts, download the `logs-n` artif
 green runs and run `scripts/ui-shards.py --refresh <dir>/*/logs-*/ui.log`. The UI step stamps
 each phase of its setup (`build.sh: HH:MM:SS cloned`, `booted`, `photos imported`, `xcodebuild
 starts`, and `golden simulator built` when it had to) into the job log.
+
+**A red test shows at once and hides nothing** (#638). `build.sh` passes xcodebuild's result
+lines on with `grep --line-buffered`: macOS's grep otherwise holds back what it writes into a
+pipe, and a UI shard's results reached the log only at its end, up to 70 minutes late. Each red
+test also becomes an annotation ("Red test") on the run's page as it fails. In shard 1 the
+sign-in and UI tests run after a red unit test as well, as long as the app launched; the red
+step keeps the job, and so the run, red.
+
+**A red test runs once more, alone**, at the end of its own job ("Red tests, once more alone",
+`scripts/red-alone.sh`): a rerun of the job could start only once the whole run had ended. A test
+that went green in xcodebuild's own retry counts as unsteady and is not run again; one that stayed
+red runs alone (`UNIT_ONLY` or `UI_ONLY`, into `build/alone-<n>.log`, the first logs and
+`ui.xcresult` stay) and is then "red alone" or "unsteady (green alone)". At most five a job. The
+verdicts go into the job summary, an annotation each, and `build/red-alone.txt` in the logs
+artifact. The job stays red either way; what may pass is the release gate's decision (#638).
 
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
@@ -204,11 +221,13 @@ local sessions, which have their own limits.
 
 **CI** takes its slot in the runner's hooks: `setup.sh` installs `simulator-slot.sh` as every
 instance's `/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh` (named in each
-instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits
+instance's `.env`). Before a job with the id `test` (build.yml's shards), `test-helper`,
+`test-helper-again` (a helper's shard and its fallback) or `perf` the hook waits
 for a free slot and takes it; after the job it shuts the simulator down (with one slot every
 simulator of `ci`, with more only the instance's own) and gives the slot back. "Build" and
 every other job run beside it. The hooks live on the Mac, not in the checkout, so runs started
-from older branches wait too. The job log shows the wait under "Set up runner" ("simulator
+from older branches wait too. A change to `SLOT_JOBS` reaches a Mac only when `setup.sh` installs
+the hooks again; `test-simulator-slot.sh` checks that every job that boots a simulator is in it. The job log shows the wait under "Set up runner" ("simulator
 slot: all 1 held (mbp run … job test); waiting"). The wait counts against the job's
 `timeout-minutes`, so the `test` job's limit (240) only leaves room for it, and the steps that
 can hang carry their own limits (UI tests 90 minutes): v1.0.0-rc2's shard 4 waited 53 minutes on
@@ -263,6 +282,52 @@ copies them from the disk; a shard on the other Mac, or on GitHub, downloads the
 Macs cannot hand them to each other directly: the network wall keeps `ci` off the LAN
 (Isolation, below).
 
+### A test run that ran no test is red
+
+Every `scripts/build.sh test`, `integration` and `ui` ends with `scripts/tests-ran.py`, which reads
+the xcodebuild log. It writes "Tests run (ui): 212 tests, 211 passed, 0 failed, 1 skipped" into the
+log and the job summary, and turns the step red when no test ran or when one of the
+`-only-testing:` filters (`UI_ONLY`, `UNIT_ONLY`, every line of `UI_TESTS_FILE`) matched no test,
+naming each such filter. xcodebuild itself stays green in both cases: on 2026-12-28 four runs
+tested nothing that way (a list without the `UITests/` prefix, a test file missing from the
+project, two runs ending "passed 0 failed 0"; #638). A run that is empty on purpose says so with
+`ALLOW_NO_TESTS=1`; the smoke run's shards 2 to 4 need none, as they never call build.sh.
+A `build-for-testing` that fails leaves `build/products-incomplete`, and `TEST_WITHOUT_BUILDING=1`
+then refuses to run: the products of an older build would be tested instead, without the tests
+added since. The checks: `scripts/test-tests-ran.sh`.
+
+### A helper Mac's shard
+
+**Off for now (2026-12-29): no whole shard goes to a helper Mac**, whatever `HELPER_SHARDS` says
+(`pick-runner.sh` sends none). On the second trial a helper Mac ran a shard's tests at 3.3 times
+the MacBook Pro's time, slower as it went, and stopped at its 60 minutes after 28 of 122 tests;
+every full run would have waited an hour for the fallback. The jobs below stay, skipped, for a
+small fixed set of tests that a helper Mac may get later (ios#638). What follows describes them.
+
+With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
+idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes the
+last shard of a full run on our Macs: a pull request's, the nightly run's (its own concurrency
+group, `nightly-build-…`) or a hand run's on a branch. Never the build, a TestFlight upload, a
+smoke run, a hosted run, a fork's pull request, a push (`main`, tags, releases), the weekly run,
+or a hand run on `main` (it uploads without waiting for a helper): a helper job that hangs in
+the queue must never hold main's concurrency group. The nightly run's report counts the helper's
+shard like any other.
+
+- **Read rights only.** The shard runs in its own job, "Tests (N/4) on a helper Mac", with the
+  test shard's own steps (a YAML alias, not a copy), `permissions: contents: read`, no secrets,
+  no environment, checkout without credentials. It cannot cancel its run; a red test there is
+  simply red. `scripts/mac-runner/test-helper-jobs.py` fails the build's own check when any
+  job that can reach the label `helper` has more, and `test-pick-runner.sh` when the helper
+  label reaches the main shard matrix, whose job may cancel runs.
+- **It decides no check itself.** "Watch the helper Mac's shard" (Ubuntu, `actions: read`,
+  `helper-watch.py`) reads the job's state. Then the required check "Tests (N/4)" says green or
+  red, by the helper's step "UI tests". When no UI test ran there (no helper took the job in 15
+  minutes, it ran past 70 minutes (its own limit is 60), its runner was lost, or its simulator
+  never launched the app), "Tests (N/4)" runs the shard once on our Macs instead.
+- **Left over:** a helper job that never started stays queued until that Mac comes back or
+  GitHub drops it after a day. Its pull request is not held (the check came from our Mac), but
+  the run shows "in progress" until then; a new push replaces it.
+
 ## TestFlight
 
 On `main` the upload starts as soon as "Build" is green and does not wait for the tests. A red
@@ -278,10 +343,14 @@ on the MacBook Pro: codesign answered `errSecInternalComponent` on the first res
 because the System keychain held only the Apple WWDR certificate that expired in 2023 and no G3
 intermediate (`setup.sh` installs G3 to G6 now, #142). Build 521 then uploaded from there.
 
-**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro while any of its instances is online, busy or not;
-GitHub's Mac only when it is offline, `MAC_RUNNER` is `off`, or the runner API does not answer
-(`pick-runner.sh`, output `testflight`). Thorsten decided this on 2026-12-04: it is his Mac, and
-the Apple key may live there. GitHub's Mac took 13 to 15 minutes for the upload, building the
+**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro first; GitHub's Mac
+when no instance of the MacBook Pro is free at the moment the upload is due, when it is offline,
+or when the runner API does not answer. The job "Where the upload goes" decides right before the
+upload (`pick-runner.sh upload`) and says in the run's summary where it went and why. Until
+2026-12-28 the pick decided at the start, "online, busy or not", and the beta waited up to 90
+minutes behind a test shard that held the MacBook Pro's second instance only to wait for the
+Mac's simulator slot. Thorsten decided on 2026-12-04 that the upload runs there: it is his Mac,
+and the Apple key may live there; the Mac Studio never uploads. GitHub's Mac took 13 to 15 minutes for the upload, building the
 app from scratch. The key and certificate stay in the environment `apple`, which only `main`
 may use; fastlane writes the key to the temp folder of the user `ci` and imports the
 certificate into a keychain there, which the next upload replaces. fastlane needs Homebrew's
@@ -306,6 +375,38 @@ To prove signing on a Mac without an upload, run "Signing check" on `main` with 
 ```bash
 gh workflow run signing-check.yml -R Philipp-solutions-de/iphoneblog-matrix-ios -f runner=mbp
 ```
+
+## GitHub's Mac
+
+GitHub's hosted Mac image `xcode-27` runs the weekly full run, forks, every fallback, the
+performance run and the live upload. Its capacity for this repository varies and is not
+published: on 2026-12-28 two and four jobs ran there at once, and a third was refused beside two.
+A job that gets no runner within about 15 minutes is cancelled ("The job was not acquired by
+Runner of type hosted even after multiple attempts"). So a full run there sends at most two
+shards at once (`max-parallel`), and the weekly run has a `concurrency` group of its own, so it
+never holds a push to main, and with it the beta. There a fresh simulator takes 4 to 5 minutes to
+boot, so the step "The simulator launches the app" has 12 minutes on GitHub's Mac (6 on ours) and,
+there only, one more try after the simulator service restarts; the job summary says so. A weekly
+run that only lacked a runner, or whose simulator never launched the app, says so in its issue
+("Not tested: …"), not as a red test.
+
+**Ten shards on the weekly run** (#666): a UI test takes about 1.25 minutes there against 0.2 on
+our Macs, so a quarter of the suite ran into the 90-minute limit of "UI tests" with a third still
+to go (2026-12-28). The weekly run splits it in ten ("Tests (1/10)" …), about 46 tests and 57
+minutes each, five rounds of two, about six hours. Every other full run keeps four shards: the
+ruleset requires Tests (1/4) to (4/4).
+A shard stopped at a step's limit names the tests it never ran (`scripts/tests-not-run.py`):
+in its summary, first the one that was running, and as the annotation "Not run", which the
+weekly report puts into its issue next to "red". The launch check's first failed try stays
+visible as its own step, marked failed, beside the second.
+
+**The performance run waits for room** there (`scripts/ci-hosted-mac.py perf`, in its job "Wait
+a minute for later pushes", on the free Ubuntu runner): while two of our jobs wait for or run on
+`xcode-27`, a release run waits or runs, or an older measurement still waits. A release never
+waits. After 90 minutes the measurement is skipped, and the job summary says why; it is not red.
+Nothing is cancelled. Two is our own limit, not GitHub's: its capacity varies and the real limit
+is unknown; a live upload that gets no Mac in 15 minutes is started again (docs/releasing.md).
+The checks: `scripts/test-ci-hosted-mac.sh`.
 
 ## Priority
 
@@ -472,6 +573,25 @@ reads "on" all the time and the Studio never runs CI; it was forced on until 202
 `/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl game-mode set auto`.
 Log: `/var/log/ci-runner-studio.log`.
 
+**A Mac on pause: `MACS_PAUSED`.** A game in a window is no game to macOS: Game Mode stays off and
+the Studio's runner online (2026-12-28). Then Thorsten sets the repository variable
+`MACS_PAUSED` to the Macs that take no job now, by label (`mac-studio`, or `mbp,mac-studio`);
+only he sets and clears it:
+
+```bash
+gh variable set MACS_PAUSED --body mac-studio -R Philipp-solutions-de/iphoneblog-matrix-ios
+gh variable delete MACS_PAUSED -R Philipp-solutions-de/iphoneblog-matrix-ios
+```
+
+While it is set, `pick-runner.sh` sends no job to a paused Mac and none to the shared
+`[self-hosted, macOS]`, which reaches it too: the build and every shard go to the other Mac by
+its own label and wait there; a helper Mac still takes its shard, and the shard that runs again
+after a helper goes there too (output `ours`). With both Macs paused, the run goes to GitHub. The
+beta never leaves the MacBook Pro for the Mac Studio: with the MacBook Pro paused it goes to
+GitHub's Mac. The iPad nightly run and the isolation check leave a paused Mac out as well.
+Empty or unset: as before. A job already queued for a Mac stays there; the switch counts from the
+next run. Tests: `test-pick-runner.sh`.
+
 ## Runs that merge
 
 A run gives way to a later one (Thorsten, 2026-12-03: abort a run a minute old or younger in
@@ -491,6 +611,39 @@ runner".
   start.
 
 A cancelled or skipped later run does not count. An API error counts as "go on".
+
+## Who goes first
+
+GitHub gives a free Mac instance to whichever job is waiting, with no rank, so a release run
+(a tag `v…`, a release candidate) stood behind every run queued before it: in rc6 its first
+shard waited 65 minutes for a simulator; on 2026-12-28 the beta of main waited behind the SDK
+update's last shard (#666). The runners and labels stay as they are. Instead, runs hold back
+before they queue for a Mac, in this order (decided 2026-12-28). **Changed that day:** `main`
+used to never wait; it now waits for a release run, like every run for those before it, and like
+all of them **at most 60 minutes**:
+
+1. a release run (a tag `v…`)
+2. `main` (its beta upload)
+3. pull requests, pushes to other branches and hand runs on a branch
+4. the nightly run, hand runs on `main` and the SDK update (`sdk-bump`)
+
+`scripts/ci-release-first.py` decides; its tests, `scripts/test-ci-release-first.sh`, run in
+"Pick a runner".
+
+- **A run waits only for runs that rank before it**, while one of them waits or runs and its
+  test shards are not all on a Mac yet: the first never waits, two of a rank go as GitHub
+  sends them. It waits in "Pick a runner" and again in "Send the shards", after its build, on
+  GitHub's free Ubuntu runner, **60 minutes at most in all**; then it queues as before, so no
+  pull request stands still.
+- **Never held back, and holding no one:** the weekly run and a pull request from a fork (both
+  run on GitHub's Macs) and any other event.
+- **The nightly runs** (`nightly.yml`, `ipad-nightly.yml`) still skip while a release run waits
+  or runs, and their page says so. A night that did not test is not green.
+- **Nothing is cancelled or moved.** A run that goes first still waits for the jobs already on
+  the Macs, and a shard already queued keeps its place.
+- **In doubt it goes on:** if GitHub's API does not answer, or answers with something the script
+  does not read, the run goes on at once. The API does not show a hand run's inputs, so another
+  hand run on `main` counts as the nightly run.
 
 ## Xcode
 

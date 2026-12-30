@@ -208,6 +208,21 @@ struct TestServer {
         return result["errcode"] == nil ? result : nil
     }
 
+    /// One look at who is active, on a server with the green dot (hub#237), and what this account says of
+    /// itself with it. Each starts from nothing.
+    func activePeople(isActive: Bool = false) throws -> Set<String> {
+        let filter = #"{"room":{"rooms":[]},"account_data":{"types":[]},"presence":{"types":["m.presence"]}}"#
+        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Self.syncTimeout())&set_presence=\(isActive ? "online" : "offline")"
+            + "&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")", method: "GET", token: token, body: nil)
+        let events = (sync["presence"] as? [String: Any])?["events"] as? [[String: Any]] ?? []
+        return Set(events.filter { ($0["content"] as? [String: Any])?["presence"] as? String == "online" }.compactMap { $0["sender"] as? String })
+    }
+
+    /// This account's client is gone.
+    func leaveActive() throws {
+        _ = try Self.call(base, "/_matrix/client/v3/presence/\(Self.encode(userID))/status", method: "PUT", token: token, body: ["presence": "offline"])
+    }
+
     /// Writes one of this user's account data entries, as the web chat does.
     func setAccountData(_ type: String, _ content: [String: Any]) throws {
         _ = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/account_data/\(type)", method: "PUT",
@@ -238,8 +253,8 @@ struct TestServer {
     }
 
     /// A read receipt from this account, as another client would send it (thread "main" or a root).
-    func readReceipt(_ eventID: String, in room: String, thread: String?) throws {
-        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/receipt/m.read/\(Self.encode(eventID))",
+    func readReceipt(_ eventID: String, in room: String, thread: String?, isPrivate: Bool = false) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/receipt/\(isPrivate ? "m.read.private" : "m.read")/\(Self.encode(eventID))",
                           method: "POST", token: token, body: thread.map { ["thread_id": $0] } ?? [:])
     }
 
@@ -390,6 +405,59 @@ struct TestServer {
         return try XCTUnwrap(result["room_id"] as? String, "createRoom failed")
     }
 
+    /// Lets someone remove others in this user's room: they get the member sheet (hub#241).
+    func makeModerator(_ userID: String, in room: String) throws {
+        let path = "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.power_levels"
+        var levels = try Self.call(base, path, method: "GET", token: token, body: nil)
+        var users = levels["users"] as? [String: Any] ?? [:]
+        users[userID] = 50
+        levels["users"] = users
+        let result = try Self.call(base, path, method: "PUT", token: token, body: levels)
+        XCTAssertNotNil(result["event_id"], "no moderator: \(result)")
+    }
+
+    /// A conversation of two, as the server opens one after a yes (hub#234): marked in its creation,
+    /// without a name; first the request, then the yes. Both are in it.
+    func openConversation(with other: TestServer, request: String) throws -> String {
+        let room = try self.request(other.userID, text: request)
+        try other.accept(room)
+        return room
+    }
+
+    /// This account asks another one: a room with the server's mark, and the invitation with the sentence.
+    func request(_ other: String, text: String) throws -> String {
+        let result = try Self.call(base, "/_matrix/client/v3/createRoom", method: "POST", token: token, body: [
+            "preset": "private_chat", "creation_content": ["de.iphoneblog.dm": other],
+        ])
+        let room = try XCTUnwrap(result["room_id"] as? String, "createRoom failed")
+        let answer = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/invite", method: "POST", token: token,
+                                   body: ["user_id": other, "reason": text])
+        // One account gets only a few invitations in a row: a test asks at most three times.
+        XCTAssertNil(answer["errcode"], "the request was refused: \(answer)")
+        return room
+    }
+
+    /// Asks as the app does, for a server that makes the room itself.
+    func askOnServer(_ other: String, text: String) throws -> String {
+        let result = try Self.call(base, "/_matrix/client/v3/createRoom", method: "POST", token: token,
+                                   body: ["de.iphoneblog.dm": ["to": other, "text": text], "room_version": "none"])
+        return try XCTUnwrap(result["room_id"] as? String, "the server refused the request")
+    }
+
+    /// The server's answer to an empty request, which makes no room anywhere: whether it has direct
+    /// messages on for this account (hub#234).
+    func hasDirectMessages() throws -> Bool {
+        let answer = try Self.call(base, "/_matrix/client/v3/createRoom", method: "POST", token: token,
+                                   body: ["de.iphoneblog.dm": [String: String](), "room_version": "none"])
+        return try XCTUnwrap(answer["errcode"] as? String, "no refusal: \(answer)") == "DE.IPHONEBLOG.DM_TEXT"
+    }
+
+    /// The yes to a request, with the line the server writes for it.
+    func accept(_ room: String) throws {
+        try join(room)
+        try sendContent(["msgtype": "m.emote", "body": "hat deine Anfrage angenommen.", "de.iphoneblog.dm_accepted": true], in: room)
+    }
+
     /// Makes a room a child of a space (as the #one space lists its rooms).
     func addChild(_ room: String, toSpace space: String, order: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(space))/state/m.space.child/\(Self.encode(room))",
@@ -413,6 +481,13 @@ struct TestServer {
         _ = try Self.call(base, "/_matrix/client/v3/join/\(Self.encode(room))", method: "POST", token: token, body: [:])
     }
 
+    /// This account's join in the room, while it has the name it joined with.
+    func joinEvent(in room: String) throws -> String {
+        let event = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.member/\(Self.encode(userID))?format=event",
+                                  method: "GET", token: token, body: nil)
+        return try XCTUnwrap(event["event_id"] as? String, "not in the room")
+    }
+
     /// Leaves a room (ios#556: what a left room leaves behind).
     func leave(_ room: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/leave", method: "POST", token: token, body: [:])
@@ -421,11 +496,26 @@ struct TestServer {
     /// Reads the room up to its newest event, as a client that opened it once leaves it. Synapse
     /// counts this account's own invite as a notification of the room, a few seconds after the
     /// join (seen on 1.165): without this a mention counts 2 there.
-    func readToNewest(in room: String) throws {
+    func readToNewest(in room: String, isPrivate: Bool = false) throws {
         let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=1",
                                  method: "GET", token: token, body: nil)
         let newest = try XCTUnwrap(((page["chunk"] as? [[String: Any]])?.first)?["event_id"] as? String)
-        try readReceipt(newest, in: room, thread: nil)
+        try readReceipt(newest, in: room, thread: nil, isPrivate: isPrivate)
+    }
+
+    /// The events a person has a receipt on, as this account sees it: their public ones only,
+    /// unless it is this account itself.
+    func receipts(of person: String, in room: String) throws -> [String] {
+        let filter = #"{"room":{"rooms":["\#(room)"],"timeline":{"limit":1}},"presence":{"not_types":["*"]},"account_data":{"not_types":["*"]}}"#
+        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Self.syncTimeout())&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
+                                 method: "GET", token: token, body: nil)
+        let joined = try XCTUnwrap(((sync["rooms"] as? [String: Any])?["join"] as? [String: Any])?[room] as? [String: Any], "not in the room")
+        let events = (joined["ephemeral"] as? [String: Any])?["events"] as? [[String: Any]] ?? []
+        return events.filter { $0["type"] as? String == "m.receipt" }.flatMap { event in
+            (event["content"] as? [String: [String: Any]] ?? [:]).filter { _, types in
+                types.values.contains { ($0 as? [String: Any])?[person] != nil }
+            }.keys
+        }
     }
 
     /// Whether this account's own receipts mark the event read, as the web chat and the app judge
@@ -497,6 +587,12 @@ struct TestServer {
     func invite(_ user: String, to room: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/invite", method: "POST", token: token,
                           body: ["user_id": user])
+    }
+
+    /// What a person is in a room this account is in: "join", "invite", "leave".
+    func membership(of person: String, in room: String) throws -> String? {
+        try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.member/\(Self.encode(person))",
+                      method: "GET", token: token, body: nil)["membership"] as? String
     }
 
     /// Removes someone from a room, as the server's access sweep does.

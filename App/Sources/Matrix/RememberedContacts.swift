@@ -2,7 +2,7 @@ import Foundation
 import os
 import Security
 
-/// The phone number and the other email address of the last "Kontaktdaten senden", filled in next
+/// The phone number and the other email address of the last "Kontaktdaten teilen", filled in next
 /// time (hub#163). Per account, in this device's keychain only: never in iCloud or a backup, and
 /// deleted when the account signs out or is deleted (AppModel.forgetAccount).
 struct RememberedContacts {

@@ -48,7 +48,10 @@
 set -uo pipefail
 class="${SIMULATOR_SLOT_CLASS:-ci}"
 shared="${SIMULATOR_SLOT_SHARED:-/Users/Shared/ios-simulator-slots}"
-SLOT_JOBS=" test perf "
+# test-helper and test-helper-again run the test shard's steps (build.yml): a helper Mac's shard and
+# its fallback on our Macs, which without a slot ran beside another shard (2026-12-29).
+# test-simulator-slot.sh checks that every job booting a simulator is here.
+SLOT_JOBS=" test perf test-helper test-helper-again "
 
 if [[ -f "$shared/slots" ]]; then
     mode=shared

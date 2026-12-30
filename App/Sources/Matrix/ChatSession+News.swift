@@ -15,6 +15,7 @@ final class SessionNews {
     private let store = ChatNewsStore.shared
     let sender: ReadSender
     private let loader: ChatNewsLoader
+    private let invites: InviteReceipts
     private let elsewhere: ReadElsewhereSource
     private let hint: ReadHint
     private let told = PassthroughSubject<Void, Never>()
@@ -40,7 +41,20 @@ final class SessionNews {
         loader = ChatNewsLoader(userID: session.userID, store: store, api: { [weak session] method, path, body in
             guard let session else { throw CancellationError() }
             return try await session.api(method, path, body: body)
-        }, status: MatrixREST.status, threadFlags: { [weak session] in session?.threadMarks.take(roomID: $0, content: $1) })
+        }, status: MatrixREST.status, defaults: .standard, threadFlags: { [weak session] in session?.threadMarks.take(roomID: $0, content: $1) })
+        invites = InviteReceipts(rooms: { Array(store.rooms.values) }, wasInvited: { [weak session] join in
+            guard let session else { throw CancellationError() }
+            do {
+                let path = ChatNewsLoader.memberPath(room: join.roomID, event: join.eventID)
+                let answer = try JSONSerialization.jsonObject(with: await session.api("GET", path)) as? [String: Any]
+                return ChatNewsFeed.wasInvited(answer?["event"] as? [String: Any] ?? [:]) ?? false
+            } catch let error where [400, 403, 404].contains(MatrixREST.status(of: error)) { return false }
+        }, send: { [weak session] join, scope in
+            guard let session else { throw CancellationError() }
+            do {
+                try await session.send(.init(scope, eventID: join.eventID, time: join.date), roomID: join.roomID, isPrivate: true)
+            } catch where ChatSession.isRefusal(error) {} // and will be the next time
+        }, changed: { [weak session] in session?.countsAsk.moved() })
         let told = told
         let path = "/_matrix/client/v3/user/\(MatrixREST.segment(session.userID))/account_data/\(ReadHint.eventType)"
         hint = ReadHint(stored: { [weak session] in
@@ -60,6 +74,9 @@ final class SessionNews {
         loader.hintAnswered = { [hint] in if let ts = ReadHint.ts($0) { hint.answered(ts) } }
         told.sink { [weak self] in self?.update() }.store(in: &watches)
         sender.leftWaiting = { [weak self] in self?.tryAgainLater() }
+        // Until the next change of the room list nothing else would ask, and a thread that does not
+        // know its first new reply reads nothing (ios#626).
+        loader.leftOpen = { [weak self] in self?.tryAgainLater() }
     }
 
     /// This device's own state goes on top of the server's, and every change of it shows at once.
@@ -92,6 +109,7 @@ final class SessionNews {
                 self?.elsewhere.dotsChanged()
                 self?.showThreadsMark()
                 if let self { self.session.countsAsk.arrived(self.store.followedNews) }
+                Task { [weak self] in await self?.sender.marksChanged() }
             }
             .store(in: &watches)
         session.forYou.objectWillChange.receive(on: DispatchQueue.main)
@@ -118,6 +136,8 @@ final class SessionNews {
     /// A room (`root` nil) or a thread comes off Stumm: what came meanwhile is read, before the step
     /// shows (C61). Where older posts do not come in time, nothing is.
     func leaveStumm(_ roomID: String, root: String?) async {
+        // The counting holds only #one's rooms.
+        if session.directMessages.isConversation(roomID) { return await session.readConversation(roomID) }
         await store.completeForLeavingStumm(roomID: roomID, root: root)
         await sender.offStumm(roomID: roomID, root: root)
     }
@@ -125,9 +145,7 @@ final class SessionNews {
     /// "Threads" lists every room's threads but direct messages'. Until the server has answered:
     /// the threads you take part in, as "Für dich" knows them.
     private func showThreadsMark() {
-        // Not before the Blog room is known: a reply under an article is no thread of a room (ios#578).
-        guard !session.isBlogUnknown else { return }
-        let rooms = Set(session.rooms.rooms.filter { !$0.isDirect }.map(\.id))
+        guard let rooms = session.threadsRoomIDs else { return }
         let mark = store.threadsMark(in: rooms) ?? (session.forYou.threads.contains(where: session.forYou.isUnread) ? .dot : .none)
         if session.router.threadsMark != mark { session.router.threadsMark = mark }
     }
@@ -156,8 +174,10 @@ final class SessionNews {
     func stop() {
         isStarted = false
         watches = []
+        sender.forgetStarts()
         retry?.cancel()
         loader.stop()
+        invites.stop()
         elsewhere.setInFront(false)
         hint.setInFront(false)
     }
@@ -175,8 +195,16 @@ final class SessionNews {
                 session.countsAsk.moved()
             }
             let asked = store.timesBehind
-            if await loader.refresh(), !store.caughtUp(asked: asked) { return update() } // away meanwhile
-            guard loader.isIncomplete || isStuck else { return failures = 0 }
+            if await loader.refresh() {
+                guard store.caughtUp(asked: asked) else { return update() } // away meanwhile
+                store.answered(everything: !loader.isIncomplete)
+            }
+            guard loader.isIncomplete || isStuck else {
+                failures = 0
+                // Last: the marks' own requests are through, those of the first screen before them.
+                if isStarted { await invites.look() }
+                return
+            }
             retry?.cancel()
             retry = nil
             tryAgainLater()
@@ -191,5 +219,15 @@ final class SessionNews {
             try? await Task.sleep(for: .seconds(min(300, 5 * pow(2, Double(failures - 1)))))
             if !Task.isCancelled { self?.update() }
         }
+    }
+}
+
+extension ChatSession {
+    /// The rooms whose threads count for the mark on "Threads": all but those of two. The Blog room is
+    /// one of them, a comment under an article marks "Threads" (C49). Nil until the Blog room is known:
+    /// a reply under an article is no thread of a room (ios#578).
+    var threadsRoomIDs: Set<String>? {
+        guard !isBlogUnknown else { return nil }
+        return Set(rooms.rooms.filter { !$0.isDirect }.map(\.id)).subtracting(directMessages.conversationIDs)
     }
 }

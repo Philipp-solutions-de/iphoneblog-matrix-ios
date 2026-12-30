@@ -12,11 +12,15 @@
 // kept after the thread closes, for the threads opened last: the next opening has them at once,
 // and it hears of edits, reactions and deletions meanwhile. A reply the thread's own copy gets
 // after all stands in the same row.
+//
+// While the server refuses them the thread says so, where they are missing, with "Nochmal"
+// (ChatMissingRepliesLine, ios#640).
 
 import Combine
 import Foundation
 import os
 import MatrixRustSDK
+import SwiftUI
 import UIKit
 
 /// The rule, apart from any timeline.
@@ -79,6 +83,30 @@ public nonisolated enum ChatMissingRepliesRule {
             hasReply = hasReply || id != nil
         }
         return hasReply
+    }
+
+    /// The reply the line about missing ones stands above: the first after the gap. None when nothing
+    /// shown comes after it.
+    /// - Parameters:
+    ///   - unknownBefore: the reply before which nobody knows what is missing.
+    ///   - missing: the dates of those known to be missing.
+    public static func afterGap(_ rows: [Row], root: String, unknownBefore: String?, missing: [Date]) -> String? {
+        let oldest = missing.min()
+        for case .event(let id?, let date) in rows where id != root {
+            if id == unknownBefore || oldest.map({ $0 < date }) == true { return id }
+        }
+        return nil
+    }
+
+    /// Whether replies are missing for certain, by the server's count of them; nil when that does not say.
+    /// - Parameters:
+    ///   - shown: how many replies the thread has here, and when the newest of them was written.
+    ///   - hasRoot: the thread is here from its first message on: nothing comes by scrolling back.
+    public static func isShort(shown: Int, newest: Date?, hasRoot: Bool, counted: ChatNews.Thread.Counted?) -> Bool? {
+        guard let counted else { return nil }
+        // Counted before the newest one came, it says nothing about those that came with it.
+        if counted.replies <= shown, newest.map({ $0 <= counted.latest }) ?? true { return false }
+        return counted.isShort || hasRoot && counted.replies > shown ? true : nil
     }
 
     /// The replies the thread lacks, newest first. What is older than its oldest reply comes by
@@ -224,6 +252,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
         open = [:]
         kept = []
         spent = []
+        ChatMissingRepliesLines.shared.forget()
     }
 
     private static var open: [ChatNewsStore.Place: Open] = [:]
@@ -249,6 +278,12 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     private var isAnswered = false
     /// It gave no answer at least once.
     private var hasFailed = false
+    /// The replies were refused, and some are still missing: until none is, the thread says so.
+    private var isRefused = false
+    /// The oldest reply here, while the server refuses to say what comes before it.
+    private var gap: String?
+    /// The server is being asked to name them.
+    private var isAsking = false { didSet { showLine() } }
     /// Since when it is asked; nil while the app is away.
     private var asked: ContinuousClock.Instant?
     /// What the open thread held when the app went away, and whether it stood at its end; nil for one
@@ -277,6 +312,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
             .sink { [weak self] items, _ in
                 guard let self else { return }
                 ownChanged(items)
+                defer { showLine() }
                 guard !hasOwnItems, items.contains(where: \.isEvent) else { return }
                 hasOwnItems = true
                 load()
@@ -300,9 +336,13 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     // MARK: Before the server has named the replies
 
     private func ask() {
-        asking?.cancel()
         asked = nil
         hasFailed = false
+        askNow()
+    }
+
+    private func askNow() {
+        asking?.cancel()
         let (roomID, root) = (place.roomID, root)
         asking = Task { [weak self] in
             for round in 1... {
@@ -310,10 +350,20 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
                 while UIApplication.shared.applicationState == .background, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 guard !Task.isCancelled else { return }
                 self?.asked = self?.asked ?? .now
+                let signIn = ChatThreadActivity.shared.signIn
+                self?.isAsking = true
                 let fetched = await ChatThreadActivity.shared.fetchRepliers?(roomID, root)
-                guard let self, !isClosed, !Task.isCancelled else { return }
-                if let fetched { return await answered(fetched.log) }
-                hasFailed = true
+                // Asked anew meanwhile: that request says when it is over.
+                guard let self, !Task.isCancelled else { return }
+                // An answer for the account that has signed out meanwhile is none.
+                guard !isClosed, signIn == ChatThreadActivity.shared.signIn else { return }
+                if let fetched {
+                    await answered(fetched)
+                    if !Task.isCancelled { isAsking = false }
+                    return
+                }
+                (hasFailed, isRefused) = (true, true)
+                isAsking = false
                 try? await Task.sleep(for: min(Self.grace * round, .seconds(30)))
             }
         }
@@ -329,6 +379,59 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
         _ = ChatVisits.shared.change(place) { [isAnswered] in $0.fellBehind(mayMove: isAnswered) }
         isAnswered = false
         ask()
+    }
+
+    /// "Nochmal": asks at once, not when the next try is due; the app's own tries go on from there. What
+    /// the refusals mean for reading stays as it is until the answer.
+    func retry() {
+        guard !isClosed, !isBusy else { return }
+        if isAnswered {
+            checking?.cancel()
+            checking = nil
+            load()
+        } else {
+            askNow()
+        }
+    }
+
+    private var isBusy: Bool { isAsking || loading != nil }
+
+    /// What the thread says about the replies the server refuses, and above which one.
+    private func showLine() {
+        // Closed, and the thread opened anew: its own replies speak for it now.
+        guard Self.of(place) === self else { return }
+        var line: ChatMissingRepliesLines.Line?
+        if !isClosed, isRefused || here.failures > 0 {
+            let missing = missing
+            if isAnswered, missing.isEmpty { isRefused = false }
+            line = ChatMissingRepliesRule.afterGap(itemProxies.map(Self.row), root: root, unknownBefore: firstAfterGap(), missing: missing.map(\.date))
+                .map { .init(above: $0, isAsking: isBusy) }
+        }
+        ChatMissingRepliesLines.shared.show(line, in: place)
+    }
+
+    /// While the server has not named the replies: the oldest one here, when the thread's own copy begins
+    /// among new ones; else the oldest one filled in, when more are missing for certain. It stays so when
+    /// the reader reads on to the end: the replies before are still not here.
+    private func firstAfterGap() -> String? {
+        gap = isAnswered ? nil : findGap()
+        return gap
+    }
+
+    private func findGap() -> String? {
+        let items = own.itemProxies, ownIDs = Self.ids(items)
+        let shown = itemProxies.compactMap { item -> (id: String, date: Date)? in
+            guard case .event(let event) = item, let id = event.id.eventID, id != root else { return nil }
+            return (id, Self.date(event))
+        }
+        let counted = ChatNewsStore.shared.rooms[place.roomID]?.threads.first { $0.root == root }?.counted
+        let isShort = ChatMissingRepliesRule.isShort(shown: shown.count + here.withoutRow.count, newest: shown.map(\.date).max(),
+                                                     hasRoot: ownIDs.contains(root), counted: counted)
+        guard isShort != false else { return nil }
+        if !ownIDs.contains(root), let first = shown.first?.id, beginsAmongNew(items) || gap == first { return first }
+        // The marks knew it, not what lies before it.
+        let filled = shown.first { !ownIDs.contains($0.id) && before?.ids.contains($0.id) != true }?.id
+        return isShort == true || gap == filled ? filled : nil
     }
 
     /// The sync brought the last of many replies: a scroll from before says nothing about them.
@@ -368,13 +471,13 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     }
 
     /// The server has named them. Until the first new one is known too, the thread goes on waiting.
-    private func answered(_ replies: [ChatThreadCount.Reply]) async {
+    private func answered(_ fetched: ChatThreadActivity.Fetched) async {
         let wasIncomplete = isIncomplete
-        log = replies
+        log = fetched.log
         // Or nobody knew where the new ones begin when it opened (ios#564).
         let hasGap = wasIncomplete || !missing.isEmpty || ChatVisits.shared.visits[place]?.rule.arrival == .fallback
         if hasOwnItems { load() }
-        if hasGap { await findFirstNew() }
+        if hasGap { await findFirstNew(in: fetched) }
         guard !Task.isCancelled else { return }
         isAnswered = true
     }
@@ -382,8 +485,8 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     /// To the first new reply, as when more comes than fits (ChatVisit.go). Not when the reader has
     /// touched the list, also not while this was asked, and not away from a reply a link named: there
     /// "Zum ersten Neuen" shows the way (C23). With nothing new that goes away.
-    private func findFirstNew() async {
-        let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root)
+    private func findFirstNew(in fetched: ChatThreadActivity.Fetched) async {
+        let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root, answer: fetched)
         guard !isClosed, !Task.isCancelled, ChatVisits.shared.visits[place] != nil else { return }
         if start == .end {
             _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
@@ -395,9 +498,22 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
             return
         }
+        guard !isReadOnTo(eventID) else { return }
         if !ChatVisits.shared.goesLate(place, to: eventID, from: [.readPosition, .fallback]) {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
         }
+    }
+
+    /// The thread stands at the first new reply it opened at, untouched, and this one comes later: those
+    /// between were read here while the server was asked. The list stays; going on would take them off the
+    /// screen (ios#618). An earlier one the thread did not know of is still gone to.
+    private func isReadOnTo(_ eventID: String) -> Bool {
+        guard before == nil, let visit = ChatVisits.shared.visits[place], visit.rule.arrival == .readPosition,
+              visit.rule.isUntouched, let opened = visit.firstNew else { return false }
+        let dates = [opened, eventID].map { id in log.first { $0.eventID == id }?.date }
+        // The server names the newest replies only; one it does not name lies before those.
+        guard let first = dates[0] else { return true }
+        return dates[1].map { $0 >= first } ?? false
     }
 
     // MARK: The thread's items
@@ -489,6 +605,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     /// The thread is closed: what is loading may still arrive, for its next opening.
     func close() {
         isClosed = true
+        showLine()
         checking?.cancel()
         asking?.cancel()
     }
@@ -506,11 +623,13 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     private func load() {
         guard loading == nil, !isClosed, !missing.isEmpty else { return }
         Self.log.notice("\(self.missing.count) replies not in the thread's own copy, loading them")
+        defer { showLine() }
         loading = Task { [weak self] in
             let found = await self?.loadMissing() ?? .noAnswer
             guard let self else { return }
             loading = nil
             here.failures = found == .noAnswer ? here.failures + 1 : 0
+            defer { showLine() }
             Self.log.notice("loaded: \(String(describing: found)), still missing: \(self.missing.count), without an answer: \(self.here.failures)")
             // Without an answer again a moment later, then less and less often; on through a long
             // thread a moment later too; a new hole at once.
@@ -602,6 +721,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
         guard replies.count > taken.count else { return }
         _ = ChatVisits.shared.change(place) { [isAnswered] in isAnswered ? $0.grewLate() : $0.grew() }
         loaded.send(replies.sorted { Self.date($0) < Self.date($1) })
+        showLine()
     }
 
     // MARK: Helpers
@@ -617,5 +737,65 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
 
     private static func row(_ item: TimelineItemProxy) -> ChatMissingRepliesRule.Row {
         if case .event(let event) = item { .event(id: event.id.eventID, date: date(event)) } else { .line }
+    }
+}
+
+// MARK: - What the thread says
+
+/// Which open threads lack replies the server refuses, and at which reply it shows.
+@MainActor
+final class ChatMissingRepliesLines: ObservableObject {
+    struct Line: Equatable {
+        /// The first reply after the gap.
+        let above: String
+        /// The server is being asked: "Nochmal" waits.
+        let isAsking: Bool
+    }
+
+    static let shared = ChatMissingRepliesLines()
+    @Published private(set) var lines: [ChatNewsStore.Place: Line] = [:]
+
+    func show(_ line: Line?, in place: ChatNewsStore.Place) {
+        if lines[place] != line { lines[place] = line }
+    }
+
+    func forget() {
+        if !lines.isEmpty { lines = [:] }
+    }
+}
+
+/// "Ältere Antworten fehlen noch" and "Nochmal" above the first reply after the gap (ios#640, asked for
+/// in #bugs on 2026-12-28). Its own view: only it follows the lines, no row is built for them.
+struct ChatMissingRepliesLine: View {
+    let place: ChatNewsStore.Place
+    let eventID: String?
+    @ObservedObject private var lines = ChatMissingRepliesLines.shared
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var style: ChatKitStyle { ChatKitStyle.current }
+
+    var body: some View {
+        if let eventID, let line = lines.lines[place], line.above == eventID {
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                Text(ChatKitStrings.repliesMissing)
+                    .foregroundStyle(style.colors.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { ChatMissingReplies.of(place)?.retry() } label: {
+                    Text(ChatKitStrings.tryAgain)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(line.isAsking ? style.colors.ink3 : style.colors.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(line.isAsking)
+                .accessibilityHint(ChatKitStrings.tryAgainHint)
+                .accessibilityIdentifier("thread.missing.retry")
+            }
+            .font(style.fonts.hint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, style.metrics.page)
+            .padding(.top, 8)
+        }
     }
 }

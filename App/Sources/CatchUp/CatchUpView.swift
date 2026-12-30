@@ -20,7 +20,7 @@ struct CatchUpView: View {
     init(session: ChatSession, router: Router) {
         self.session = session
         self.router = router
-        _walk = StateObject(wrappedValue: CatchUpWalk(groups: CatchUpGroups.current(in: .shared, roomIDs: session.catchUpRoomIDs)))
+        _walk = StateObject(wrappedValue: CatchUpWalk(groups: CatchUpGroups.current(in: .shared, session.catchUpPlaces)))
         _loader = State(initialValue: session.makeCatchUpLoader())
     }
 
@@ -42,7 +42,7 @@ struct CatchUpView: View {
                 }
         }
         .onChange(of: store.rooms) { _, _ in
-            walk.update(with: CatchUpGroups.current(in: store, roomIDs: session.catchUpRoomIDs))
+            walk.update(with: CatchUpGroups.current(in: store, session.catchUpPlaces))
         }
         // The app's notices (a "Gelesen" that did not go through, C41) show over the stack too:
         // the one in MainView lies under this cover. The same words, the same 2.5 s.
@@ -63,6 +63,13 @@ struct CatchUpView: View {
             }
         }
         .animation(.default, value: router.notice)
+        // A link in a post goes the way of a link in a room; the card stays as it is.
+        .environment(\.openURL, OpenURLAction { url in
+            session.openURL(url)
+            return .handled
+        })
+        // Here, not on MainView: its sheets cannot come up over this cover.
+        .sheet(item: $router.profile) { person in ProfileSheet(person: person, session: session, router: router) }
     }
 
     @ViewBuilder private var title: some View {
@@ -94,7 +101,10 @@ struct CatchUpView: View {
                         CatchUpBackCard(card: loader.cached(next))
                             .scaleEffect(0.95, anchor: .bottom)
                             .offset(y: 10)
-                            .task(id: next.id) { _ = await loader.card(for: next) }
+                            .task(id: next.id) {
+                                guard let card = await loader.card(for: next) else { return }
+                                ChatPosts.preload((card.before + card.new).map(\.post))
+                            }
                     }
                     CatchUpStackCard(group: group, loader: loader, decide: decide, open: { open(group) })
                         .id(group.id)
@@ -119,7 +129,10 @@ struct CatchUpView: View {
 
     /// "Im Thread öffnen": over the stack, and back leads to the same card.
     private func open(_ group: CatchUpGroup) {
-        if let root = group.root {
+        if let root = group.root, group.roomID == session.blogRoomID {
+            // The article's title over its comments, as from the Threads list.
+            router.catchUpPath.append(.discussion(rootEventID: root))
+        } else if let root = group.root {
             router.catchUpPath.append(.thread(.init(roomID: group.roomID, rootEventID: root)))
         } else {
             router.catchUpPath.append(.room(group.roomID))
@@ -152,7 +165,8 @@ struct CatchUpStackCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let card {
-                CatchUpCardContent(card: card, isThread: group.root != nil, open: open)
+                // A swipe moves the card many times a second; its posts are not built again for it.
+                CatchUpCardContent(card: card, isThread: group.root != nil, open: open).equatable()
             } else if failed {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Das ließ sich gerade nicht laden.").font(.body).foregroundStyle(Theme.ink2)
@@ -167,9 +181,13 @@ struct CatchUpStackCard: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.cell, in: CardShape.shape)
+        // The card's shape has the shadow: on the whole card every letter and picture had one too,
+        // drawn anew with each move of a swipe.
+        .background {
+            CardShape.shape.fill(Theme.cell)
+                .shadow(color: .black.opacity(abs(offset) > 0 ? 0.14 : 0.06), radius: abs(offset) > 0 ? 12 : 6, y: 3)
+        }
         .overlay(CardShape.shape.stroke(Theme.line))
-        .shadow(color: .black.opacity(abs(offset) > 0 ? 0.14 : 0.06), radius: abs(offset) > 0 ? 12 : 6, y: 3)
         .offset(x: reduceMotion ? 0 : offset)
         .rotationEffect(.degrees(reduceMotion ? 0 : Double(offset / 30)))
         .opacity(reduceMotion ? 1 - min(0.5, abs(offset) / 300) : 1)
@@ -242,17 +260,18 @@ struct CatchUpBackCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.cell, in: CardShape.shape)
+        .background { CardShape.shape.fill(Theme.cell).shadow(color: .black.opacity(0.06), radius: 6, y: 2) }
         .overlay(CardShape.shape.stroke(Theme.line))
-        .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
         .accessibilityHidden(true)
     }
 }
 
-struct CatchUpCardContent: View {
+struct CatchUpCardContent: View, Equatable {
     let card: CatchUpCard
     let isThread: Bool
     let open: () -> Void
+
+    nonisolated static func == (one: Self, other: Self) -> Bool { one.card == other.card && one.isThread == other.isThread }
 
     var body: some View {
         ScrollView {
@@ -273,7 +292,7 @@ struct CatchUpCardContent: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("catchup.card.title")
                 }
-                ForEach(card.before) { line in CatchUpLineView(line: line).opacity(0.55) }
+                ForEach(CatchUpCard.rows(card.before)) { row in CatchUpRowView(row: row).opacity(0.55) }
                 if !card.before.isEmpty, !card.new.isEmpty {
                     HStack(spacing: 8) {
                         Rectangle().fill(Theme.teal).frame(height: 1)
@@ -290,7 +309,7 @@ struct CatchUpCardContent: View {
                         .foregroundStyle(Theme.ink3)
                         .accessibilityIdentifier("catchup.more")
                 }
-                ForEach(card.new) { line in CatchUpLineView(line: line) }
+                ForEach(CatchUpCard.rows(card.new)) { row in CatchUpRowView(row: row) }
                 Button(action: open) {
                     Text(isThread ? "Im Thread öffnen" : "Im Raum öffnen").font(.subheadline.weight(.semibold))
                 }
@@ -303,21 +322,32 @@ struct CatchUpCardContent: View {
     }
 }
 
-struct CatchUpLineView: View {
-    let line: CatchUpCard.Line
+/// A post under its author's name, drawn as in its room (ChatPostView).
+struct CatchUpRowView: View {
+    let row: CatchUpCard.Row
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let line = row.lines[0], time = OneRooms.time(line.date)
         HStack(alignment: .top, spacing: 10) {
-            InitialsAvatar(name: line.name, size: 32).accessibilityHidden(true)
+            InitialsAvatar(name: line.name, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(line.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text(OneRooms.time(line.date)).font(.caption).foregroundStyle(Theme.ink3)
+                    Text(time).font(.caption).foregroundStyle(Theme.ink3)
                 }
-                Text(line.text).font(.body).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                ChatPostView(posts: row.lines.map(\.post))
             }
         }
-        .accessibilityElement(children: .combine)
+        // One element for the whole post; its links are actions on it.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([line.name, time] + row.lines.map(\.post.spoken)).joined(separator: ", "))
+        .accessibilityActions {
+            ForEach(row.lines.flatMap(\.post.links), id: \.self) { link in
+                Button("Link öffnen: \(link.host() ?? link.absoluteString)") { openURL(link) }
+            }
+        }
+        .accessibilityIdentifier("catchup.post")
     }
 }
 

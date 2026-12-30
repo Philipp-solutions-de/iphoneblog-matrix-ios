@@ -73,7 +73,8 @@ struct RedDotsRig {
 
     /// Signed in as the member; `inRoom`: in the room, else where the rooms are listed.
     /// `through`: the proxy the test can cut. `extra` wins over the rest.
-    func launch(inRoom: Bool = false, through proxy: CuttableProxy? = nil, extra: [String: String] = [:]) -> XCUIApplication {
+    func launch(inRoom: Bool = false, through proxy: CuttableProxy? = nil, extra: [String: String] = [:],
+                arguments: [String] = []) -> XCUIApplication {
         var place = ["IPHONEBLOG_START_TAB": "chat"]
         if inRoom { place["IPHONEBLOG_START_ROOM"] = room } else if !Self.isPad { place["IPHONEBLOG_START_HUB"] = "1" }
         place["IPHONEBLOG_DEV_USER"] = login.name
@@ -81,7 +82,7 @@ struct RedDotsRig {
         // Tests open rooms at the end unless they ask for the read position.
         place["IPHONEBLOG_READ_START"] = "1"
         if let proxy { place["IPHONEBLOG_HOMESERVER"] = proxy.url }
-        let app = TestApp.launch(place.merging(extra) { $1 }, fresh: true)
+        let app = TestApp.launch(place.merging(extra) { $1 }, arguments: TestApp.german + arguments, fresh: true)
         if !inRoom, extra.isEmpty { showRooms(app) }
         return app
     }
@@ -103,6 +104,13 @@ struct RedDotsRig {
     }
 
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// The same account signed in anew, as a second device: only what the server has counts there.
+    func secondDevice(_ test: XCTestCase) throws -> TestServer {
+        let device = try TestServer.signIn(user: login.name, password: login.password)
+        test.addTeardownBlock { device.signOut() }
+        return device
+    }
 
     // MARK: Marks
 

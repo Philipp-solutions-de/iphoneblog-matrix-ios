@@ -133,6 +133,7 @@ final class ChatHostSpy: ChatHost {
     func openThread(roomID: String, rootEventID: String) { calls.append("openThread") }
     func openUser(userID: String) { calls.append("openUser") }
     func shareContact(userID: String) { calls.append("shareContact \(userID)") }
+    func messageOffer(to userID: String) async -> ChatMessageOffer? { nil }
     func openRoom(roomID: String) { calls.append("openRoom") }
     func openURL(_ url: URL) { calls.append("openURL") }
     func showMessage(_ text: String) { calls.append("showMessage \(text)") }

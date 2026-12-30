@@ -61,13 +61,36 @@ public nonisolated struct ChatNewsFeed {
     private var highlights: ChatHighlightRules?
     /// Rooms (`root` nil) and threads somebody opened.
     private var wanted: Set<Topic> = []
+    /// **My join behind each member event of mine**, as the server told it. That never changes, so it is
+    /// asked for once and kept on the device (`joinsInUse`).
+    public nonisolated struct Join: Codable, Equatable, Sendable {
+        public var event: String, date: Date, wasInvited: Bool
+
+        public init(event: String, date: Date, wasInvited: Bool) {
+            self.event = event
+            self.date = date
+            self.wasInvited = wasInvited
+        }
+    }
+    private var joins: [String: Join]
+    /// Per room my newest member event: the join, or a new name or picture since.
+    private var members: [String: String] = [:]
     /// Receipts whose event's time the server does not tell.
     private var timeless: Set<String> = []
     /// Up to this many threads are loaded at once: no more requests than the list of mentions, and
     /// their numbers are there.
     private static let few = 3
 
-    public init(userID: String) { account = .init(userID: userID) }
+    public init(userID: String, joins: [String: Join] = [:]) {
+        account = .init(userID: userID)
+        self.joins = joins
+    }
+
+    /// What to keep of the joins: those of the rooms as they are now.
+    public var joinsInUse: [String: Join] {
+        let events = Set(members.values)
+        return joins.filter { events.contains($0.key) }
+    }
 
     /// The start line, once it is settled (`ChatReadBase`).
     public mutating func setReadBase(_ date: Date) { account.readBase = date }
@@ -131,7 +154,7 @@ public nonisolated struct ChatNewsFeed {
     /// `/threads?include=all`.
     public mutating func threads(_ json: [String: Any], room id: String) -> [Need] {
         guard rooms[id] != nil else { return [] }
-        var listed: [(root: String, latest: Date, isWhole: Bool)] = []
+        var listed: [(root: String, latest: Date, count: Int?, isWhole: Bool)] = []
         for event in json["chunk"] as? [[String: Any]] ?? [] {
             let about = ((event["unsigned"] as? [String: Any])?["m.relations"] as? [String: Any])?["m.thread"] as? [String: Any]
             guard let root = event["event_id"] as? String, let latest = about?["latest_event"] as? [String: Any],
@@ -141,21 +164,35 @@ public nonisolated struct ChatNewsFeed {
             let isKnown = known?.isPartial == false && known?.replies.contains { $0.id == latest["event_id"] as? String } == true
                 && (holes[id] == nil || unlisted[id].map { date <= $0 } ?? true)
             add(latest, to: id, root: root)
-            listed.append((root, date, isKnown || about?["count"] as? Int == 1))
+            let count = about?["count"] as? Int
+            listed.append((root, date, count, isKnown || count == 1))
         }
         resolveTimes(id)
-        guard let room = rooms[id] else { return [] }
-        for (root, latest, isWhole) in listed {
+        guard let room = rooms[id].map(Self.beforeAnyJoin) else { return [] }
+        for (root, latest, count, isWhole) in listed {
             guard let index = room.threads.firstIndex(where: { $0.root == root }) else { continue }
             let isUnread = latest > news.readDate(root: root, in: room)
             rooms[id]?.threads[index].isPartial = !isWhole && isUnread
+            rooms[id]?.threads[index].counted = count.map { count in
+                let thread = room.threads[index]
+                guard !isWhole, isUnread, let before = thread.counted else { return .init(replies: count, latest: latest) }
+                let known = thread.replies.filter { $0.kind == .message && !$0.isDeleted && $0.date > before.latest }.count
+                return .init(replies: count, latest: latest, isShort: before.isShort || count > before.replies + known)
+            }
         }
         guard let next = json["next_batch"] as? String else { unlisted[id] = nil; return [] }
         // Nothing older can be new: read by one receipt for all, before my join, or quiet for long.
         let all = room.receipts.filter { $0.scope == .unthreaded }.compactMap(\.time)
         let quiet = account.readBase.map { $0 - ChatNews.lookBack }
         let line = (all + [room.joined, quiet].compactMap(\.self)).max() ?? .distantPast
-        if listed.last.map({ $0.latest > line }) ?? true { return [.threads(room: id, from: next)] }
+        if listed.last.map({ $0.latest > line }) ?? true {
+            // Only the join could end the list here, and it is not certain.
+            var needs = [Need.threads(room: id, from: next)]
+            if room.wasInvited == nil, let event = room.joinEvent, let joined = rooms[id]?.joined, let last = listed.last?.latest, last <= joined {
+                needs.insert(.joined(room: id, event: event), at: 0)
+            }
+            return needs
+        }
         unlisted[id] = nil
         return []
     }
@@ -176,6 +213,7 @@ public nonisolated struct ChatNewsFeed {
     private mutating func isComplete(_ id: String, _ root: String) {
         guard let index = rooms[id]?.threads.firstIndex(where: { $0.root == root }) else { return }
         rooms[id]?.threads[index].isPartial = false
+        rooms[id]?.threads[index].counted?.isShort = false
     }
 
     /// `/notifications?only=highlight`, the newest first.
@@ -218,6 +256,8 @@ public nonisolated struct ChatNewsFeed {
         case .time(_, let event):
             timeless.insert(event)
             time(nil, of: event)
+        // As good as it gets: the member event known counts as the join.
+        case .joined(let room, _): if rooms[room]?.wasInvited == nil { rooms[room]?.wasInvited = false }
         default: break
         }
     }
@@ -227,6 +267,7 @@ public nonisolated struct ChatNewsFeed {
     public func missing() -> [Need] {
         var needs: [Need] = [], unsure: [Need] = [], isRoomUnsure = false
         for room in rooms.values where room.isMember {
+            if let need = openJoin(of: room) { needs.append(need); continue }
             switch ownPosts(of: room) {
             case .nothing: break
             case .ask(let asked): needs += asked
@@ -253,8 +294,30 @@ public nonisolated struct ChatNewsFeed {
     public var unanswered: Set<String> {
         Set(rooms.values.filter { room in
             func isOpen(_ open: Open) -> Bool { if case .nothing = open { false } else { true } }
-            return room.isMember && (isOpen(ownPosts(of: room)) || room.threads.contains { isOpen(open($0, in: room)) })
+            return room.isMember && (openJoin(of: room) != nil || isOpen(ownPosts(of: room)) || room.threads.contains { isOpen(open($0, in: room)) })
         }.map(\.id))
+    }
+
+    /// **Is it my join, or a new name?** (ios#599) Of a member event older than the timeline loaded, the
+    /// server says that something was before it, not what. Until that is known it counts as the join
+    /// (`wasInvited` nil), and is asked about only where that decides something: when not everything up
+    /// to it is read anyway.
+    private func openJoin(of room: ChatNews.Room) -> Need? {
+        guard room.isMember, room.wasInvited == nil, let event = room.joinEvent, let date = room.joined else { return nil }
+        let open = Self.beforeAnyJoin(room)
+        let isOpen = news.readDate(root: nil, in: open) < date || room.threads.contains { thread in
+            news.readDate(root: thread.root, in: open) < date
+                && thread.replies.contains { (thread.isPartial || $0.date <= date) && news.state(of: $0, in: open) != .read }
+        }
+        return isOpen ? .joined(room: room.id, event: event) : nil
+    }
+
+    /// The room as if I had always been in it, while it is not certain when I joined.
+    private static func beforeAnyJoin(_ room: ChatNews.Room) -> ChatNews.Room {
+        guard room.wasInvited == nil else { return room }
+        var room = room
+        room.joined = .distantPast
+        return room
     }
 
     private enum Open { case nothing, ask([Need]), mentions }
@@ -317,12 +380,16 @@ public nonisolated struct ChatNewsFeed {
         for id in rooms.keys { resolveTimes(id) }
     }
 
-    /// My member event `Need.joined` asked for.
+    /// My member event `Need.joined` asked for, with what was before it (`/context`).
     public mutating func joined(_ json: [String: Any], room id: String) -> [Need] {
         guard rooms[id] != nil else { return [] }
-        if let before = Self.memberBefore(json) { return [.joined(room: id, event: before)] }
-        rooms[id]?.joined = Self.date(json)
-        return []
+        guard let before = Self.memberBefore(json) else {
+            note(join: json, room: id, invited: Self.wasInvited(json) ?? false)
+            return []
+        }
+        // A new name: the join is older still. That matters only while not everything up to here is read.
+        note(join: json, room: id, invited: nil)
+        return rooms[id].flatMap(openJoin) == nil ? [] : [.joined(room: id, event: before)]
     }
 
     // MARK: A room
@@ -370,21 +437,67 @@ public nonisolated struct ChatNewsFeed {
         guard (event["content"] as? [String: Any])?["membership"] as? String == "join" else {
             rooms[id]?.isMember = false
             rooms[id]?.joined = nil
+            rooms[id]?.joinEvent = nil
+            rooms[id]?.wasInvited = false
+            members[id] = nil
+            return []
+        }
+        let eventID = event["event_id"] as? String, last = members[id]
+        members[id] = eventID
+        if let known = eventID.flatMap({ joins[$0] }) { set(known, room: id); return [] }
+        // The same one again, or a new name right after it while I am here: the join stays.
+        if let room = rooms[id], let joined = room.joined, let last, let eventID, eventID == last || Self.replaced(event) == last {
+            if eventID != last, let join = room.joinEvent, let wasInvited = room.wasInvited { joins[eventID] = .init(event: join, date: joined, wasInvited: wasInvited) }
             return []
         }
         guard let before = Self.memberBefore(event) else {
-            rooms[id]?.joined = Self.date(event)
+            note(join: event, room: id, invited: Self.wasInvited(event))
             return []
         }
         return rooms[id]?.joined == nil ? [.joined(room: id, event: before)] : []
     }
 
+    /// Its time is known then for a receipt on it, too (ios#571): asked for first, everything in the
+    /// room would be unknown until the answer.
+    ///
+    /// `invited` nil: it may be a new name as well.
+    private mutating func note(join event: [String: Any], room id: String, invited: Bool?) {
+        let date = Self.date(event), eventID = event["event_id"] as? String
+        rooms[id]?.joined = date
+        rooms[id]?.joinEvent = eventID
+        rooms[id]?.wasInvited = invited
+        guard let eventID, let date else { return }
+        times[eventID] = date
+        // With nothing before it, it is the join every time.
+        guard let invited, let member = members[id], member != eventID || Self.replaced(event) != nil else { return }
+        joins[member] = .init(event: eventID, date: date, wasInvited: invited)
+    }
+
+    private mutating func set(_ join: Join, room id: String) {
+        rooms[id]?.joined = join.date
+        rooms[id]?.joinEvent = join.event
+        rooms[id]?.wasInvited = join.wasInvited
+        times[join.event] = join.date
+    }
+
+    /// Whether an invitation came before this member event. Nil: something did, but not said what.
+    public static func wasInvited(_ event: [String: Any]) -> Bool? {
+        if let before = membershipBefore(event) { return before == "invite" }
+        return replaced(event) == nil ? false : nil
+    }
+
+    private static func membershipBefore(_ event: [String: Any]) -> String? {
+        ((event["unsigned"] as? [String: Any])?["prev_content"] as? [String: Any])?["membership"] as? String
+    }
+
     /// The member event before this one, when I was in the room already: this one is a new name
     /// or picture.
     private static func memberBefore(_ event: [String: Any]) -> String? {
-        let unsigned = event["unsigned"] as? [String: Any]
-        guard (unsigned?["prev_content"] as? [String: Any])?["membership"] as? String == "join" else { return nil }
-        return unsigned?["replaces_state"] as? String
+        membershipBefore(event) == "join" ? replaced(event) : nil
+    }
+
+    private static func replaced(_ event: [String: Any]) -> String? {
+        (event["unsigned"] as? [String: Any])?["replaces_state"] as? String
     }
 
     // MARK: Receipts and account data

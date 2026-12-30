@@ -8,6 +8,10 @@
 # and scripts/homeserver.sh's profiles, all without a real simulator or Synapse.
 #   scripts/mac-runner/test-simulator-slot.sh
 set -uo pipefail
+# GitHub sets CI=true on every runner, and session_slot_take takes no slot in CI: the checks of
+# a session's slot then all failed there and passed on a Mac (2026-12-26 to 28). The one check of
+# the CI case sets CI=true itself.
+unset CI
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 pids=()
@@ -16,7 +20,7 @@ export SIMULATOR_SLOT="$tmp/slot" SIMULATOR_SLOT_NO_SHUTDOWN=1 GITHUB_JOB=test
 export SIMULATOR_SLOT_SHARED="$tmp/shared"   # none yet: own slots
 fails=0
 check() { # name, condition
-    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi
+    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); return 1; fi
 }
 # A stand-in for a job's Runner.Worker: a process that lives until it is killed.
 worker() { sleep 600 >/dev/null 2>&1 & pids+=($!); }
@@ -25,6 +29,25 @@ slot() { SLOT_WORKER_PID="$1" "$here/simulator-slot.sh" "$2"; }
 worker; a=$!; worker; b=$!; worker; c=$!
 slot "$a" take >/dev/null
 check "the first job takes the free slot" '[[ "$(cat "$SIMULATOR_SLOT/pid")" == "$a" ]]'
+
+# **Every job that boots a simulator takes a slot** (2026-12-29: the fallback of a helper's shard,
+# job test-helper-again, ran beside another shard on a Mac with one slot). A job with the test
+# shard's steps or a launch check of its own boots one.
+booting="$(python3 - "$here/../../.github/workflows" <<'PY'
+import pathlib, re, sys, yaml
+class L(yaml.SafeLoader): pass
+for f in sorted(pathlib.Path(sys.argv[1]).glob("*.yml")):
+    text = f.read_text()
+    for name, job in (yaml.load(text, L).get("jobs") or {}).items():
+        steps = " ".join(str(s.get("run", "")) for s in job.get("steps") or [] if isinstance(s, dict))
+        if re.search(r"build\.sh (launch-check|ui|test)\b|perf\.sh", steps):
+            print(name)
+PY
+)"
+slot_jobs="$(sed -n 's/^SLOT_JOBS="\(.*\)"$/\1/p' "$here/simulator-slot.sh")"
+for j in $booting; do
+    check "job $j boots a simulator and is in SLOT_JOBS" '[[ " $slot_jobs " == *" $j "* ]]'
+done
 
 out="$(GITHUB_JOB=build slot "$b" take)"
 check "a build job does not wait" '[[ "$out" == *"not needed"* && "$(cat "$SIMULATOR_SLOT/pid")" == "$a" ]]'
@@ -88,8 +111,9 @@ names="$(runs=(); for i in 1 2; do bash -c '
     session_slot_take "" "test $2" 2>/dev/null
     session_slot_device "UDID-RUN-$2"
     echo "$SESSION_SLOT_NUMBER $(cat "$3/$SESSION_SLOT_NUMBER/device")"
-    sleep 3' run "$here/../.." "$i" "$sh" 2>/dev/null & runs+=($!); done; wait "${runs[@]}")"
-check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]'
+    sleep 3' run "$here/../.." "$i" "$sh" 2>>"$tmp/two-runs.err" & runs+=($!); done; wait "${runs[@]}")"
+check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]' \
+    || { echo "     got: $(paste -sd , - <<<"$names")"; sed 's/^/     run: /' "$tmp/two-runs.err"; }
 check "two runs: both slots given back on exit" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
 session "$s1" take >/dev/null; session "$s2" take >/dev/null
 session "$s3" take 2> "$tmp/s3.err" > /dev/null & waiter=$!
