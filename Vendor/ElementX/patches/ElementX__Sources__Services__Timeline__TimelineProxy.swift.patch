@@ -19,7 +19,7 @@
      // The default values shouldn't matter here as they will be updated when calling subscribeToPagination
      // but empirically we randomly see the timeline start virtual item when we shouldn't.
      // We believe there's a race condition between the default values the status publisher
-@@ -24,15 +35,33 @@
+@@ -24,15 +35,31 @@
      private let forwardPaginationStateSubject = CurrentValueSubject<PaginationState, Never>(.endReached)
      
      private let kind: TimelineKind
@@ -40,21 +40,19 @@
 +    /// iphoneblog: a thread's replies the SDK's own copy lacks, among its items (Shim/ChatMissingReplies, hub#203).
 +    var missingReplies: ChatMissingReplies?
 +    
-+    /// iphoneblog (ios#616): whether the thread's items held a post at the last update, and their
-+    /// subscription. The SDK clears every room's cache when the ignore list changes (a block, here
-+    /// or on another device); an open thread is then left without posts and with its start still
-+    /// marked as reached, so nothing would ask for its posts again.
-+    private var hadPosts = false
-+    private var clearedCancellable: AnyCancellable?
++    /// iphoneblog: loads the posts again that the SDK forgot when the block list changed (`refill`).
++    private var refilling: Task<Void, Never>?
++    private var ownItemProvider: TimelineItemProvider? { innerTimelineItemProvider as? TimelineItemProvider }
 +    
      deinit {
          backPaginationStatusContinuation.finish()
          backPaginationStateObservationToken?.cancel()
 +        fullyReadEventIDObservationToken?.cancel()
++        refilling?.cancel()
      }
      
      /// Bridge from the SDK's synchronous callback into Swift Concurrency. Yielding is safe from any
-@@ -40,9 +69,10 @@
+@@ -40,9 +67,10 @@
      /// on the main actor in FIFO order.
      private let backPaginationStatusContinuation: AsyncStream<PaginationStatus>.Continuation
      
@@ -66,7 +64,7 @@
          
          let (backPaginationStatusStream, backPaginationStatusContinuation) = AsyncStream<PaginationStatus>.makeStream()
          self.backPaginationStatusContinuation = backPaginationStatusContinuation
-@@ -72,16 +102,39 @@
+@@ -72,16 +100,70 @@
          
          await subscribeToPagination()
          
@@ -78,27 +76,58 @@
          
          innerTimelineItemProvider = provider
          
-+        if case .thread = kind {
-+            clearedCancellable = provider.updatePublisher
-+                .map { items, _ in items.contains { if case .event = $0 { true } else { false } } }
-+                .removeDuplicates()
-+                .sink { [weak self] hasPosts in self?.postsChanged(hasPosts) }
-+        }
++        provider.onEmptied = { [weak self] in self?.refill() } // iphoneblog
 +        
          Task {
              await timeline.fetchMembers()
          }
      }
      
-+    /// iphoneblog (ios#616): a thread whose posts all went at once was cleared by the SDK; its
-+    /// start is asked for again, as on opening.
-+    private func postsChanged(_ hasPosts: Bool) {
-+        defer { hadPosts = hasPosts }
-+        guard hadPosts, !hasPosts else { return }
-+        MXLog.info("The thread's posts were cleared; asking for its start again")
++    /// iphoneblog: the SDK forgot this timeline's posts (Shim/ChatRefill). As many as the list had are asked for
++    /// again: one that ends early, or whose start and end still count as reached, would never ask itself.
++    private func refill() {
 +        falseThreadStarts = 0
-+        backPaginationStateSubject.send(.idle)
-+        Task { [weak self] in _ = await self?.paginateBackwards(requestSize: 20) }
++        if kind != .live { backPaginationStateSubject.send(.idle) }
++        if kind == .detached { forwardPaginationStateSubject.send(.idle) }
++        guard refilling == nil else { return }
++        MXLog.info("The timeline was emptied; asking for its posts again")
++        refilling = Task { [weak self] in
++            var failures = 0, emptyPages = 0
++            while let self, let provider = ownItemProvider, provider.refill.isHolding, provider.watchers > 0, !Task.isCancelled {
++                let refill = provider.refill, count = refill.loaded.count, isBack = refill.lacksOlder
++                switch await page(isBack ? .backwards : .forwards, size: UInt16(min(max(refill.count, 20), 100))) {
++                case .failure:
++                    failures += 1
++                    try? await Task.sleep(for: .seconds(min(2 * failures, 30)))
++                case .success(let isAtEnd):
++                    failures = 0
++                    // The answer is here; its rows are in a moment.
++                    for _ in 0..<25 where refill.isHolding && refill.loaded.count == count { try? await Task.sleep(for: .milliseconds(20)) }
++                    guard refill.loaded.count == count else { emptyPages = 0; continue }
++                    emptyPages += 1
++                    if isAtEnd, refill.hasPosts || emptyPages > 2 {
++                        provider.refillReached(start: isBack)
++                        emptyPages = 0
++                    } else if emptyPages > 10 {
++                        provider.refillReached(start: nil)
++                    }
++                }
++            }
++            guard let self, !Task.isCancelled else { return }
++            if let provider = ownItemProvider, provider.refill.isHolding { provider.refillReached(start: nil) }
++            refilling = nil
++        }
++    }
++    
++    /// - Returns: whether there is no more in this direction.
++    private func page(_ direction: PaginationDirection, size: UInt16) async -> Result<Bool, TimelineProxyError> {
++        if kind == .live {
++            do { return try await .success(timeline.paginateBackwards(numEvents: size)) } catch { return .failure(.sdkError(error)) }
++        }
++        let subject = direction == .backwards ? backPaginationStateSubject : forwardPaginationStateSubject
++        // The list asks too, when the reader is near its end.
++        while subject.value == .paginating, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
++        return await focussedPaginate(direction, requestSize: size).map { subject.value == .endReached }
 +    }
 +    
      func fetchDetails(for eventID: String) {
@@ -106,7 +135,7 @@
          Task {
              do {
                  MXLog.info("Fetching event details for \(eventID)")
-@@ -132,10 +185,12 @@
+@@ -132,10 +214,12 @@
      /// Paginate backwards using the subscription from Rust to drive the pagination state.
      private func paginateBackwardsOnLive(requestSize: UInt16) async -> Result<Void, TimelineProxyError> {
          MXLog.info("Paginating backwards")
@@ -119,7 +148,7 @@
              
              return .success(())
          } catch {
-@@ -167,6 +222,12 @@
+@@ -167,6 +251,12 @@
              }
              MXLog.info("Finished paginating \(direction.rawValue)")
              
@@ -132,7 +161,7 @@
              subject.send(timelineEndReached ? .endReached : .idle)
              return .success(())
          } catch {
-@@ -176,6 +237,26 @@
+@@ -176,6 +266,26 @@
          }
      }
      
@@ -147,7 +176,7 @@
 +    /// no root and asks the server from the thread's end, which brings the rest.
 +    private func isFalseThreadStart() -> Bool {
 +        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5 else { return false }
-+        let hasRoot = innerTimelineItemProvider?.itemProxies.contains { item in
++        let hasRoot = ownItemProvider?.refill.loaded.contains { item in
 +            if case .event(let event) = item { return event.id.eventID == rootEventID }
 +            return false
 +        } ?? false
@@ -159,7 +188,7 @@
      func retryDecryption(sessionIDs: [String]?) {
          let sessionIDs = sessionIDs ?? []
          
-@@ -186,6 +267,7 @@
+@@ -186,6 +296,7 @@
      }
      
      func edit(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, newContent: EditedContent) async -> Result<Void, TimelineProxyError> {
@@ -167,7 +196,7 @@
          do {
              try await timeline.edit(eventOrTransactionId: eventOrTransactionID.rustValue, newContent: newContent)
              
-@@ -199,10 +281,24 @@
+@@ -199,11 +310,25 @@
      }
      
      func redact(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, reason: String?) async -> Result<Void, TimelineProxyError> {
@@ -182,7 +211,7 @@
 +            try await ChatDeletedReplies.delete(deleted) {
 +                try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
 +            }
-+            
+             
 +            // iphoneblog: the app hears of the deleted event: a Blog thread's public file still
 +            // holds it for up to a minute (ios#476). A message still being sent has no event yet.
 +            if case .eventID(let eventID) = eventOrTransactionID {
@@ -190,10 +219,11 @@
 +                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": eventID])
 +                }
 +            }
-             
++            
              MXLog.info("Redacted timeline item: \(eventOrTransactionID)")
              
-@@ -276,15 +372,17 @@
+             return .success(())
+@@ -276,15 +401,17 @@
                     audioInfo: AudioInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -217,7 +247,7 @@
              
              requestHandle(handle)
              
-@@ -302,15 +400,17 @@
+@@ -302,15 +429,17 @@
                    fileInfo: FileInfo,
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -241,7 +271,7 @@
              
              requestHandle(handle)
              
-@@ -329,16 +429,17 @@
+@@ -329,16 +458,17 @@
                     imageInfo: ImageInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -266,7 +296,7 @@
              
              requestHandle(handle)
              
-@@ -381,16 +482,17 @@
+@@ -381,16 +511,17 @@
                     videoInfo: VideoInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -291,7 +321,7 @@
              
              requestHandle(handle)
              
-@@ -407,12 +509,14 @@
+@@ -407,12 +538,14 @@
      func sendGallery(itemInfos: [GalleryItemInfo],
                       caption: String?,
                       inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> {
@@ -309,7 +339,7 @@
                                                                  inReplyTo: inReplyToEventID),
                                                    itemInfos: itemInfos)
              try await handle.join()
-@@ -430,16 +534,17 @@
+@@ -430,16 +563,17 @@
                            waveform: [Float],
                            inReplyToEventID: String?,
                            requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -334,7 +364,7 @@
              
              requestHandle(handle)
              
-@@ -460,6 +565,8 @@
+@@ -460,6 +594,8 @@
                       html: String?,
                       inReplyToEventID: String? = nil,
                       intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> {
@@ -343,7 +373,7 @@
          if let inReplyToEventID {
              MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
          } else {
-@@ -532,6 +639,7 @@
+@@ -532,6 +668,7 @@
      }
      
      func toggleReaction(_ reaction: String, to eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID) async -> Result<Void, TimelineProxyError> {
@@ -351,7 +381,7 @@
          MXLog.info("Toggling reaction \(reaction) for event: \(eventOrTransactionID)")
          
          do {
-@@ -636,8 +744,12 @@
+@@ -636,8 +773,12 @@
              }
              content = buildEmoteMessageContentFor(emoteMessage, html: emoteHtml)
          } else {
