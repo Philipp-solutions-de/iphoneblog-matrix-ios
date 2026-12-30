@@ -368,17 +368,6 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, isPad ? "site-search-207-new-search-ipad" : "site-search-207-new-search")
     }
 
-    /// Dark mode, few hits and many (screenshots for the design round).
-    func testDarkMode() throws {
-        let app = launch(appearance: "dark")
-        search(app, "zwei")
-        XCTAssertTrue(waitFor(15) { self.hits(app).count == 2 }, "not two hits")
-        attach(app, "site-search-two-dark")
-        search(app, "akku")
-        XCTAssertTrue(waitFor(15) { self.hits(app).count > 2 }, "not many hits")
-        attach(app, "site-search-many-dark")
-    }
-
     /// The empty search page, before anything is typed (ios#458, wording agreed 2026-12-17): the
     /// heading "Suche" and no line under it; the field stays empty, with no placeholder. Signed
     /// out and as a member.

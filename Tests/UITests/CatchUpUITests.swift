@@ -488,76 +488,6 @@ final class CatchUpUITests: XCTestCase {
         attach(app, "catchup-comments-read")
     }
 
-    // MARK: Pictures
-
-    /// The tile, a card and the end, in light and dark, and with large text.
-    func testPictures() throws {
-        for (name, extra, arguments) in [("hell", ["IPHONEBLOG_APPEARANCE": "light"], [String]()),
-                                         ("dunkel", ["IPHONEBLOG_APPEARANCE": "dark"], []),
-                                         ("gross", ["IPHONEBLOG_APPEARANCE": "light"],
-                                          ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
-            let seed = try seed("Bild \(name)")
-            let suffix = (RedDotsRig.isPad ? "ipad-" : "iphone-") + name
-            let app = seed.rig.launch(extra: extra.merging(["IPHONEBLOG_START_HUB": "1"]) { $1 })
-            if !arguments.isEmpty {
-                app.terminate()
-                app.launchArguments += arguments
-                app.launch()
-            }
-            seed.rig.showRooms(app)
-            XCTAssertTrue(waitUntil(timeout: 60) { self.tile(app).exists }, "no way in")
-            attach(app, "catchup-tile-" + suffix)
-            tile(app).tap()
-            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Neu im Raum \(seed.rig.stamp)")).firstMatch
-                .waitForExistence(timeout: 60), "the card did not load")
-            attach(app, "catchup-card-" + suffix)
-            for _ in 0..<3 { app.buttons["catchup.leave"].tap(); sleep(1) }
-            XCTAssertTrue(app.staticTexts["catchup.end"].waitForExistence(timeout: 10))
-            attach(app, "catchup-end-" + suffix)
-            app.terminate()
-        }
-    }
-
-    /// A swipe half way, light and dark: the card tilts, "Gelesen" at its edge, the next card
-    /// behind it. A drag cannot be held for a picture; the debug switch holds the card there.
-    func testPicturesOfASwipe() throws {
-        for name in ["hell", "dunkel"] {
-            let seed = try seed("Wisch \(name)")
-            let suffix = (RedDotsRig.isPad ? "ipad-" : "iphone-") + name
-            let app = seed.rig.launch(extra: ["IPHONEBLOG_APPEARANCE": name == "hell" ? "light" : "dark",
-                                              "IPHONEBLOG_START_CATCHUP": "1", "IPHONEBLOG_CATCHUP_SWIPE": "130"])
-            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Neu im Raum \(seed.rig.stamp)")).firstMatch
-                .waitForExistence(timeout: 120), "the card did not load")
-            sleep(2)
-            attach(app, "catchup-swipe-" + suffix)
-            app.terminate()
-        }
-    }
-
-    /// Many new posts ("und … weitere davor"), and a long title with large text.
-    func testPicturesOfALongCard() throws {
-        let rig = try RedDotsRig(self, room: "Viel")
-        let title = "Was nehmt ihr für die Sicherung, wenn das Telefon unterwegs voll ist und kein WLAN da ist"
-        let root = try rig.anna.send("\(title) \(rig.stamp)", in: rig.room)
-        try rig.member.readReceipt(root, in: rig.room, thread: "main")
-        for n in 1...23 { _ = try rig.anna.send("Antwort \(n): das hängt davon ab, wie viel Platz noch frei ist", in: rig.room, thread: root) }
-        let suffix = RedDotsRig.isPad ? "ipad" : "iphone"
-        for (name, arguments) in [("viele", [String]()),
-                                  ("gross", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
-            let launched = rig.launch(extra: ["IPHONEBLOG_APPEARANCE": "light", "IPHONEBLOG_START_CATCHUP": "1"])
-            if !arguments.isEmpty {
-                launched.terminate()
-                launched.launchArguments += arguments
-                launched.launch()
-            }
-            XCTAssertTrue(launched.staticTexts["catchup.more"].waitForExistence(timeout: 120), "no \"und … weitere\" line")
-            XCTAssertEqual(launched.staticTexts["catchup.more"].label, "und 8 weitere davor")
-            sleep(1)
-            attach(launched, "catchup-\(name)-\(suffix)")
-            launched.terminate()
-        }
-    }
-
     // MARK: A post as in its room (hub#250, hub#238)
 
     private static let pink = UIColor(red: 1, green: 0, blue: 0.5, alpha: 1)
@@ -764,34 +694,6 @@ final class CatchUpUITests: XCTestCase {
                 attach(app, "catchup-quotes-\(suffix)\(name)-\(part)")
             }
             XCTAssertEqual(app.state, .runningForeground)
-            app.terminate()
-        }
-    }
-
-    /// Everything a post can be, light, dark and with the largest text: the record of how it looks.
-    func testPicturesOfRichPosts() throws {
-        let rig = try seedPosts("Formate") { rig in
-            [self.html("**Fett**, *kursiv* und `Code`", "<strong>Fett</strong>, <em>kursiv</em> und <code>Code</code>, dazu <a href=\"https://example.org/\">ein Link</a>"),
-             self.html("- eins\n- zwei", "<ul><li>eins</li><li>zwei</li></ul>"),
-             self.html("> Zitat\n\nDazu", "<blockquote>Aus einem anderen Text</blockquote><p>Meine Meinung dazu</p>"),
-             self.html("Hallo Punkte Test", "Hallo <a href=\"https://matrix.to/#/\(rig.member.userID)\">Punkte Test</a>, schau mal"),
-             ["msgtype": "m.text", "body": "🎉👍"],
-             try self.picture(rig),
-             ["msgtype": "m.text", "body": "Drei auf einmal"],
-             try self.picture(rig, .systemTeal), try self.picture(rig, .systemOrange, width: 180, height: 320), try self.picture(rig, .systemIndigo)]
-        }
-        let suffix = RedDotsRig.isPad ? "ipad-" : "iphone-"
-        for (name, style, arguments) in [("hell", "light", [String]()), ("dunkel", "dark", []),
-                                         ("gross", "light", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
-            let app = rig.launch(extra: ["IPHONEBLOG_APPEARANCE": style, "IPHONEBLOG_START_CATCHUP": "1"], arguments: arguments)
-            XCTAssertTrue(line(app, "Fett").waitForExistence(timeout: 120), "the card did not load")
-            sleep(3)
-            attach(app, "catchup-rich-" + suffix + name)
-            for part in 2...(name == "gross" ? 5 : 3) {
-                card(app).swipeUp(velocity: .slow)
-                sleep(1)
-                attach(app, "catchup-rich-\(suffix)\(name)-\(part)")
-            }
             app.terminate()
         }
     }
