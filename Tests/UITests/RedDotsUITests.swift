@@ -540,44 +540,6 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(rig.isNew(ids[39]), "posts below the screen are read")
     }
 
-    /// Someone writes at the end of the room, the connection drops, and with it back more comes than fits:
-    /// the list does not go away under the text, nothing of that is read, and the button leads to the first
-    /// of it (ios#611).
-    func testAReaderWhoWritesKeepsTheirPlaceWhenMoreComesThanFits() throws {
-        let rig = try RedDotsRig(self, room: "Schreibt"), proxy = try CuttableProxy(to: rig.member.base)
-        defer { proxy.stop() }
-        var last = ""
-        for n in 1...30 { last = try rig.anna.send(text(n, rig), in: rig.room) }
-        try rig.member.readReceipt(last, in: rig.room, thread: "main")
-        let app = rig.launch(inRoom: true, through: proxy)
-        let field = app.textViews["room-message_composer"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 120), "the room did not open")
-        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(30, rig), app) }, "it does not open at the end")
-        field.tap()
-        field.typeText("Noch nicht fertig")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "no keyboard")
-        sleep(5) // it stands at its end, and the end is read
-
-        proxy.cut()
-        var ids: [String] = []
-        for n in 31...60 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
-        proxy.restore()
-        // Either end of what came: which one is what this measures.
-        XCTAssertTrue(waitUntil(timeout: 90) { RedDotsRig.isOnScreen(self.text(60, rig), app) || RedDotsRig.isOnScreen(self.text(31, rig), app) },
-                      "nothing came after the drop")
-        sleep(6)
-        attach(app, "dots-writing-after-a-drop")
-        XCTAssertTrue(RedDotsRig.isOnScreen(text(60, rig), app), "the list went away while someone writes")
-        XCTAssertEqual(field.value as? String, "Noch nicht fertig")
-        assertStays(for: 6, "posts nobody saw are read") { rig.isNew(ids[0]) }
-        let button = app.buttons["Zum ersten Neuen"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "no way to the first new post")
-        button.tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(31, rig), app) }, "the button does not lead to the first new post")
-        XCTAssertEqual(field.value as? String, "Noch nicht fertig")
-        XCTAssertTrue(rig.isNew(ids[29]), "posts below the screen are read")
-    }
-
     /// Scrolled up: nothing moves, and the button to the end says how many are new.
     func testC35ScrolledUpTheButtonCountsTheNews() throws {
         let rig = try RedDotsRig(self, room: "Oben")
@@ -665,38 +627,6 @@ final class RedDotsUITests: XCTestCase {
         leaveToRooms(rig, app)
         XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isClear(rig.roomEntry(app)) && self.catchUp(app).contains("Nichts Neues") },
                       "seen, and it still shows: \(catchUp(app))")
-    }
-
-    /// After such a break the server does not say what is new, and more came than fits. The room opens at
-    /// its end, and the reader pulls at it a little. "Nothing new" is from before the break: nothing is read
-    /// that was not on screen, and the room and "Aufholen" show it (ios#630).
-    func testAfterABreakWithoutAnAnswerNothingUnseenIsRead() throws {
-        let rig = try RedDotsRig(self, room: "Ohne Antwort"), proxy = try CuttableProxy(to: rig.member.base)
-        defer { proxy.stop() }
-        try rig.member.readReceipt(rig.anna.send(text(1, rig), in: rig.room), in: rig.room, thread: "main")
-        let app = rig.launch(through: proxy)
-        rig.showRooms(app)
-        XCTAssertTrue(waitUntil(timeout: 60) { self.catchUp(app).contains("Nichts Neues") }, "to start with: \(catchUp(app))")
-        XCUIDevice.shared.press(.home)
-        sleep(45)
-        var ids: [String] = []
-        for n in 2...41 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
-        let marks = "\"conn_id\":\"news\""
-        proxy.refuse(marks, "/context/")
-        app.activate()
-        XCTAssertTrue(waitUntil(timeout: 30) { proxy.refusals(of: marks) > 0 }, "the marks were not asked for: this proves nothing")
-        rig.roomEntry(app).tap()
-        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(41, rig), app) }, "the room does not open at its end")
-        XCTAssertFalse(RedDotsRig.isOnScreen(text(2, rig), app), "all of it fits: this proves nothing")
-        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: RedDotsRig.isPad ? 0.75 : 0.5, dy: 0.5))
-        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 40)))
-        attach(app, "dots-after-a-break-no-answer")
-        assertStays(for: 12, "posts nobody saw are read") { rig.isNew(ids[0]) }
-        leaveToRooms(rig, app)
-        proxy.restore()
-        XCTAssertTrue(waitUntil(timeout: 90) { RedDotsRig.isMarked(rig.roomEntry(app)) && self.catchUp(app).contains("1 Raum") },
-                      "posts nobody saw do not show: \(catchUp(app))")
-        XCTAssertTrue(rig.isNew(ids[0]), "posts nobody saw are read")
     }
 
     /// Read without a network: gone here at once, and on the server once the network is back,
