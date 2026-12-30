@@ -98,6 +98,9 @@ public final class ChatNewsStore: ObservableObject {
     /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
     public var wants: ((Place) -> Void)?
 
+    /// The people this account has blocked, as the sync says.
+    var ignored: Set<String> { feed?.account.ignored ?? [] }
+
     private var feed: ChatNewsFeed?
     private var answered: Set<String> = []
     private var news = ChatNews(account: .init(userID: ""))

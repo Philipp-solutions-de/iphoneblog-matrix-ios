@@ -15,8 +15,8 @@ upstream could take is one we would rather not carry.
 - **No** means it is our product: our design, our German wording, features upstream does not
   have, or cuts that only make sense in our smaller copy.
 
-Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 85 patches, as of
-#681 (the lost long press). When you add, change or drop a patch, change its row here in the same pull request.
+Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 86 patches, as of
+#681 (the lost long press) and #619 (the reader's place after a block). When you add, change or drop a patch, change its row here in the same pull request.
 
 ## Summary
 
@@ -24,7 +24,7 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 85 patc
 |---|---|
 | yes | 6 |
 | maybe | 0 |
-| no | 79 |
+| no | 80 |
 
 ## When Element X is updated
 
@@ -169,9 +169,10 @@ the text applies: nothing was built or run.
 | `Services/Timeline/TimelineItems/RoomStateEventStringBuilder.swift` | State lines name people by the short ID | Short IDs (#463) | No: our ID rule |
 | `Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift` | A message the bot erased for a deleted account reads "Account wurde gelöscht"; a message deleted from this phone shows as removed; short IDs; notes which emote is the yes to a request, and shows a request's invitation as its sender's message (`Shim/ChatConversations.swift`) | Account deletion (#184); #577: the SDK can hand a deletion to the wrong thread; #463; hub#234 | No: our accounts |
 | `Services/Timeline/TimelineItemSender.swift` | A deleted account shows "Gelöschtes Konto" without a picture; an own row with no profile yet shows the account's own name | Account deletion (#184); the first comment showed a short ID while it was sent (#456, #511) | No: the missing own profile comes from how our rooms are set up; deleted accounts are ours |
+| `Services/Timeline/TimelineItemProvider.swift` | When the SDK empties a timeline, the list keeps its rows until the posts are loaded again, and each post its row (`Shim/ChatRefill.swift`) | After a block an open room or thread was empty for a second or two, and the reader's place was lost (#619, #627) | No: the SDK would have to keep what the change does not touch |
 | `Services/Timeline/TimelineItemProxy.swift` | No SDK mocks import; each local echo reports its upload progress; a message the network kept back shows as being sent | Mocks are not copied; the upload progress bar (#23); the SDK sends it later, and our rows showed nothing, as if it were sent (#606) | No: our cut and feature |
 | `Services/Timeline/TimelineController/TimelineController.swift` | Read state at once in the app's lists before the receipt comes back; GIFs sent by their mxc; the "Neu" divider placed when the read position arrives late; erased replies kept; the lines where a thread was renamed; the own name on a first comment; the fully read marker followed from the timeline, its first rebuild only after the first items; the "Neu" divider above the first new message for a whole visit (`Shim/ChatVisit.swift`, #551), and sending what was seen left to the app; a conversation of two asks for a private receipt and keeps its first message out of the folded lines, and a deletion there goes out without a reason (hub#234); no update lost while the rows of an earlier one are built (`Shim/EveryValue.swift`) | Reading position and receipts (#296, #440, #455); #78; #184; #456; hub#143; SDK 26.12 moved the marker to the timeline (#462, #508); a thread could open blank (hub#142) | No: ours |
-| `Services/Timeline/TimelineProxy.swift` | Attachments go through `sendAttachment`; the fully read marker and its updates; a thread's "start reached" without its root is taken back; room-open timing marks; the posting notice before a send, but not in a conversation of two (hub#234); caption mentions; deleted replies stay deleted; the app hears of a deleted message at once; a thread's missing replies stand among its items, and a reaction, an edit or a deletion goes to the timeline that holds them (`Shim/ChatMissingReplies.swift`); an open thread the SDK cleared asks for its start again | SDK 26.12 deprecates the five send calls and moved the marker (#508); the SDK said "start reached" from a cached chunk, so a discussion showed only its newest replies (#99); start-up timing (#60); #39; #149; a Blog thread's public file holds a deleted reply for up to a minute (#476); hub#203; the SDK clears every room's cache when the ignore list changes, and an open thread stayed blank after a block (#616) | No: not for Element X; the false thread start is a matrix-rust-sdk bug to report there |
+| `Services/Timeline/TimelineProxy.swift` | Attachments go through `sendAttachment`; the fully read marker and its updates; a thread's "start reached" without its root is taken back; room-open timing marks; the posting notice before a send, but not in a conversation of two (hub#234); caption mentions; deleted replies stay deleted; the app hears of a deleted message at once; a thread's missing replies stand among its items, and a reaction, an edit or a deletion goes to the timeline that holds them (`Shim/ChatMissingReplies.swift`); an open room or thread the SDK emptied asks for its posts again (`Shim/ChatRefill.swift`) | SDK 26.12 deprecates the five send calls and moved the marker (#508); the SDK said "start reached" from a cached chunk, so a discussion showed only its newest replies (#99); start-up timing (#60); #39; #149; a Blog thread's public file holds a deleted reply for up to a minute (#476); hub#203; the SDK forgets every room's posts when the ignore list changes, and an open thread stayed blank after a block (#616, #619, #627) | No: not for Element X; the false thread start is a matrix-rust-sdk bug to report there |
 
 ## Packages
 
