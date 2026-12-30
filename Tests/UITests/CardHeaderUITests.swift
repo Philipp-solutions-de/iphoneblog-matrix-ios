@@ -1,0 +1,158 @@
+import XCTest
+
+/// The iPad's cards have no navigation bar: what a page needs at its top stands in the page. On every
+/// card its round buttons stand in one place, whole in the card, in one size and with the same glass
+/// (hub#254): a conversation, a request, the list with "Neue Nachricht", a thread over its room and
+/// beside it.
+final class CardHeaderUITests: DirectMessagesTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's pages have a navigation bar")
+        try XCTSkipUnless(Brand.directMessages, "built without direct messages")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+    }
+
+    func testUprightInTheDark() throws { try walk(.portrait, "dark") }
+    func testSidewaysInTheDark() throws { try walk(.landscapeLeft, "dark") }
+    func testUprightInTheLight() throws { try walk(.portrait, "light") }
+    func testSidewaysInTheLight() throws { try walk(.landscapeLeft, "light") }
+    func testUprightWithTheLargestText() throws { try walk(.portrait, "dark", size: "UICTContentSizeCategoryAccessibilityXXXL") }
+    func testSidewaysWithTheLargestText() throws { try walk(.landscapeLeft, "dark", size: "UICTContentSizeCategoryAccessibilityXXXL") }
+
+    // MARK: The way through the cards
+
+    private func walk(_ side: UIDeviceOrientation, _ look: String, size: String? = nil) throws {
+        let rig = try RedDotsRig(self, room: "Direkt")
+        let root = try rig.anna.send("Wer war schon einmal dort?", in: rig.room)
+        let reply = try rig.anna.send("Ich, im Sommer.", in: rig.room, thread: root)
+        try rig.member.readToNewest(in: rig.room)
+        try rig.member.readReceipt(reply, in: rig.room, thread: root)
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        let stub = DirectMessagesStub(rig)
+        stub.attach(to: proxy)
+        MemberSearchStub(rig.member, .on).attach(to: proxy)
+        let room = try stub.haveConversation("Magst du mir von deinem Garten erzählen?")
+        try stub.ask("Und noch eine Frage?")
+        try rig.anna.send("Gern, er ist gerade voller Tomaten.", in: room)
+
+        XCUIDevice.shared.orientation = side
+        let name = "card-\(side.isLandscape ? "quer" : "hoch")-\(look == "dark" ? "dunkel" : "hell")\(size == nil ? "" : "-groesste-schrift")"
+        let place = ["IPHONEBLOG_EXPOSE_BADGES": "1", "IPHONEBLOG_APPEARANCE": look], isDark = look == "dark"
+        let arguments = size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []
+        var app = rig.launch(through: proxy, extra: place, arguments: arguments)
+        XCTAssertTrue(waitUntil(timeout: 120) { !self.badges(app).isEmpty }, "the app did not start")
+        try XCTSkipUnless(isWide(app), "this window has the iPhone's layout, with its bar")
+
+        openConversations(app)
+        XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 60), "no conversation")
+        check(app, "\(name)-liste", right: [app.buttons["directs.new"]], isDark)
+
+        find(app, "conversations.requests").tap()
+        XCTAssertTrue(app.staticTexts["request.text"].waitForExistence(timeout: 30), "the request does not open")
+        check(app, "\(name)-anfrage", left: app.buttons["direct.back"], isDark)
+        app.buttons["direct.back"].tap()
+
+        XCTAssertTrue(waitUntil(timeout: 20) { self.find(app, "conversations.row").isHittable }, "the way back does not lead to the list")
+        find(app, "conversations.row").tap()
+        XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 30), "the conversation does not open")
+        check(app, "\(name)-gespraech", left: app.buttons["direct.back"], right: [app.buttons["conversation.menu"]], isDark)
+
+        // "Für dich" has its list beside it: no way back there.
+        openForYou(app)
+        let entry = app.buttons.matching(identifier: "foryou.room").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 30), "the conversation is not in \"Für dich\"")
+        entry.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { self.find(app, "conversation.title").isHittable }, "the conversation does not open in \"Für dich\"")
+        check(app, "\(name)-fuer-dich", right: [app.buttons["conversation.menu"]], isDark)
+
+        // Its profile and "Neue Nachricht" are sheets with the system's bar; the conversation stays as it was.
+        find(app, "conversation.title").tap()
+        sleep(3)
+        attach(app, "\(name)-profil")
+        app.terminate()
+
+        // The thread over its room; where the window is wide enough, beside it, with its ✕.
+        app = rig.launch(inRoom: true, through: proxy, extra: place, arguments: arguments)
+        let way = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Antwort'")).firstMatch
+        XCTAssertTrue(way.waitForExistence(timeout: 120), "the room has no way to the thread")
+        way.tap()
+        let menu = app.buttons["thread.menu"].firstMatch, close = app.buttons["Thread schließen"], back = app.buttons["thread.back"]
+        XCTAssertTrue(waitUntil(timeout: 60) { menu.exists && (close.exists || back.exists) }, "the thread does not open")
+        if close.exists {
+            check(app, "\(name)-thread-daneben", right: [menu, close], isDark)
+        } else {
+            check(app, "\(name)-thread", left: back, right: [menu], isDark)
+        }
+    }
+
+    // MARK: The place and the glass
+
+    /// Each button: 44 by 44 points, its line in the middle 12 + 22 points below the card's top edge (the
+    /// list's card beside it has the same), the outer ones 16 points clear of the sides. At the largest
+    /// text a thread's two lines are higher than the buttons, which then stand in the middle beside them.
+    private func check(_ app: XCUIApplication, _ name: String, left: XCUIElement? = nil, right: [XCUIElement] = [], _ isDark: Bool) {
+        let buttons = [left].compactMap(\.self) + right
+        for button in buttons { XCTAssertTrue(button.waitForExistence(timeout: 20), "\(name): \(button) is missing") }
+        sleep(2) // the page has slid in
+        let shot = XCUIScreen.main.screenshot(), picture = XCTAttachment(screenshot: shot)
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+        let list = find(app, "wide.list").frame, window = app.frame
+        let card = CGRect(x: list.maxX + 16, y: list.minY, width: window.maxX - 16 - list.maxX - 16, height: list.height)
+        let frames = buttons.map(\.frame), seen = "\(name): card \(card), buttons \(frames)"
+        XCTContext.runActivity(named: "hub254 \(seen)") { _ in }
+        for frame in frames {
+            XCTAssertTrue(card.contains(frame), "a button is cut off at the card's edge; \(seen)")
+            XCTAssertEqual(frame.width, 44, accuracy: 1, seen)
+            XCTAssertEqual(frame.height, 44, accuracy: 1, seen)
+            if name.contains("groesste-schrift"), name.contains("thread") {
+                XCTAssertGreaterThanOrEqual(frame.minY - card.minY, 11, seen)
+                XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1, seen)
+            } else {
+                XCTAssertEqual(frame.minY - card.minY, 12, accuracy: 1, seen)
+            }
+        }
+        if left != nil { XCTAssertEqual(frames[0].minX - card.minX, 16, accuracy: 1, seen) }
+        if !right.isEmpty, let last = frames.last { XCTAssertEqual(card.maxX - last.maxX, 16, accuracy: 1, seen) }
+
+        // In the dark the glass is lighter than the card. Looked at between the sign and the rim, above
+        // and below, on the card itself as well.
+        guard isDark, let pixels = Pixels(shot.image, width: window.width) else { return }
+        for (button, frame) in zip(buttons, frames) {
+            let ground = pixels.light(CGPoint(x: frame.midX, y: frame.maxY + 3))
+            for y in [frame.midY - 15, frame.midY + 15] {
+                let glass = pixels.light(CGPoint(x: frame.midX, y: y))
+                XCTAssertGreaterThan(glass - ground, 0.03, "\(name): \(button.identifier) has no round glass (\(glass) on \(ground)); \(seen)")
+            }
+        }
+    }
+
+    /// A screenshot's pixels by the window's points. The picture of an iPad on its side is drawn upright first.
+    private struct Pixels {
+        private let bytes: [UInt8], columns: Int, rows: Int, scale: CGFloat
+
+        init?(_ image: UIImage, width: CGFloat) {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let size = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+            let upright = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            guard let picture = upright.cgImage else { return nil }
+            columns = picture.width
+            rows = picture.height
+            scale = CGFloat(columns) / width
+            var bytes = [UInt8](repeating: 0, count: columns * rows * 4)
+            guard let context = CGContext(data: &bytes, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+            self.bytes = bytes
+        }
+
+        /// From black, 0, to white, 1.
+        func light(_ point: CGPoint) -> Double {
+            let x = min(max(Int(point.x * scale), 0), columns - 1), y = min(max(Int(point.y * scale), 0), rows - 1), at = (y * columns + x) * 4
+            return (Double(bytes[at]) + Double(bytes[at + 1]) + Double(bytes[at + 2])) / 765
+        }
+    }
+}
