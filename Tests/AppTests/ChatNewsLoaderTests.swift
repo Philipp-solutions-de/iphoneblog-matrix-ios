@@ -126,6 +126,36 @@ final class ChatNewsLoaderTests: XCTestCase {
         XCTAssertNotEqual(server.bodies.first?["conn_id"] as? String, "room-list")
     }
 
+    /// "Nothing new" from before the app was away counts again only with an answer (ios#630), and not
+    /// with one that was asked for before.
+    func testNothingNewCountsOnlyWithAnAnswerSinceTheAppWasAway() async {
+        let read = (event: 10, thread: "main")
+        server.answers = ["POST sync": [.success(sync([event(10)], pos: "1", receipt: read, base: 1)), .failure(Server.Refusal(status: 502)),
+                                        .success(sync([], pos: "2", initial: false))], "threads": [.success(threads([]))]]
+        store = ChatNewsStore(around: .init(readUpTo: { _, _ in (Date(timeIntervalSince1970: 10), nil) }))
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertEqual(store.sureOpening(roomID: room, root: nil), .end)
+        store.isBehind = true
+        XCTAssertNil(store.sureOpening(roomID: room, root: nil), "away")
+        let asked = store.timesBehind
+        await loader.refresh()
+        XCTAssertTrue(store.caughtUp(asked: asked))
+        XCTAssertNil(store.sureOpening(roomID: room, root: nil), "asked in vain")
+        XCTAssertEqual(store.opening(roomID: room, root: nil), .end)
+
+        server.holds = true
+        let running = Task { await loader.refresh() }
+        while server.gate == nil { await Task.yield() }
+        store.isBehind = true
+        server.holds = false
+        server.gate?.resume()
+        _ = await running.value
+        XCTAssertNil(store.sureOpening(roomID: room, root: nil), "asked for before it was away again")
+        await loader.refresh()
+        XCTAssertEqual(store.sureOpening(roomID: room, root: nil), .end)
+    }
+
     /// The big rooms hold a few posts among hundreds of joins, invitations and power levels.
     func testOneNewPostBeforeManyJoinsIsFound() async {
         func join(_ n: Int) -> [String: Any] {

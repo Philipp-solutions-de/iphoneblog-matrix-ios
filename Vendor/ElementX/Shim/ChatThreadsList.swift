@@ -26,6 +26,8 @@ final class ChatThreadActivity: ObservableObject {
         var repliers: [TimelineItemSender] = []
         /// The server's reply count, from the relations call; the SDK's counts can be off.
         var serverReplies: Int?
+        /// False: that is only how many were fetched, and there are more (ios#629).
+        var isCounted = true
         /// The newest replies (at most 100), from the same relations call; the "N neu" count.
         var replyLog: [ChatThreadCount.Reply]?
     }
@@ -35,6 +37,8 @@ final class ChatThreadActivity: ObservableObject {
         var senders: [TimelineItemSender]
         var count: Int
         var log: [ChatThreadCount.Reply]
+        /// False: the server did not say how many there are; `count` is what it named.
+        var isCounted = true
     }
 
     static let shared = ChatThreadActivity()
@@ -138,6 +142,7 @@ final class ChatThreadActivity: ObservableObject {
         for (key, thread) in new {
             merged[key]?.repliers = threads[key]?.repliers ?? thread.repliers
             merged[key]?.serverReplies = threads[key]?.serverReplies
+            merged[key]?.isCounted = threads[key]?.isCounted ?? true
             merged[key]?.replyLog = threads[key]?.replyLog
         }
         // The list fills room by room: what the server said about a thread it does not hold yet stays,
@@ -145,7 +150,7 @@ final class ChatThreadActivity: ObservableObject {
         for (key, thread) in threads where merged[key] == nil {
             guard let replies = thread.serverReplies else { continue }
             merged[key] = Thread(replies: replies, lastReply: nil, latestIsOwn: false, repliers: thread.repliers,
-                                 serverReplies: replies, replyLog: thread.replyLog)
+                                 serverReplies: replies, isCounted: thread.isCounted, replyLog: thread.replyLog)
         }
         if merged != threads { threads = merged }
         if unreadInvolved != self.unreadInvolved { self.unreadInvolved = unreadInvolved }
@@ -222,12 +227,13 @@ final class ChatThreadActivity: ObservableObject {
         var thread = threads[key] ?? Thread(replies: result.count, lastReply: nil, latestIsOwn: false)
         // None left: the thread list may have named the deleted reply's sender.
         if !result.senders.isEmpty || result.count == 0 { thread.repliers = result.senders }
-        thread.serverReplies = result.count
+        thread.serverReplies = result.isCounted ? result.count : max(result.count, thread.serverReplies ?? 0)
+        thread.isCounted = result.isCounted
         thread.replyLog = result.log
         threads[key] = thread
         // For the card after the app's next start, when the SDK no longer knows the thread (hub#198).
         if let (roomID, rootEventID) = Self.split(key) {
-            ChatThreadRoots.shared.note(roomID: roomID, rootEventID: rootEventID, count: result.count,
+            ChatThreadRoots.shared.note(roomID: roomID, rootEventID: rootEventID, count: thread.serverReplies ?? result.count,
                                         last: result.log.map(\.date).max(), repliers: result.senders.map(\.id))
         }
     }
@@ -260,8 +266,7 @@ final class ChatThreadActivity: ObservableObject {
     func start(roomID: String, rootEventID: String, answer: Fetched? = nil) async -> ChatReadStart.Start {
         let asked = signIn
         _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
-        let known = ChatNewsStore.shared.opening(roomID: roomID, root: rootEventID)
-        if case .firstNew(let eventID) = known { return .at(eventID) }
+        if case .firstNew(let eventID) = ChatNewsStore.shared.opening(roomID: roomID, root: rootEventID) { return .at(eventID) }
         let key = Self.key(roomID, rootEventID)
         var log = threads[key]?.replyLog, isFresh = false, fetched = answer
         if fetched == nil, let fetchRepliers {
@@ -275,7 +280,12 @@ final class ChatThreadActivity: ObservableObject {
                 _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
             }
         }
-        guard let log, let total = threads[key].map({ $0.serverReplies ?? $0.replies }) else { return known == .end ? .end : .notFound }
+        // The marks may have heard more meanwhile. "Nothing new" from before the app was away says nothing about
+        // what came since: the end would read it (ios#630).
+        let known = ChatNewsStore.shared.sureOpening(roomID: roomID, root: rootEventID)
+        if case .firstNew(let eventID) = known { return .at(eventID) }
+        guard let log, let thread = threads[key] else { return known == .end ? .end : .notFound }
+        let total = thread.isCounted ? thread.serverReplies ?? thread.replies : nil
         let readUpTo = ChatNewsStore.shared.readDate(roomID: roomID, root: rootEventID)
             ?? ChatReads.readUpTo(roomID: roomID, root: rootEventID)
         switch ChatThreadCount.start(log, total: total, ownUserID: ownUserID, readUpTo: readUpTo) {
@@ -1082,12 +1092,12 @@ final class ChatThreadsListModel: ObservableObject {
               let body = try? JSONDecoder().decode(RelationsResponse.self, from: answer.data) else { return nil }
         // The count is the server's own (the root's bundled thread relation); the page above holds
         // at most 100 replies and only serves the repliers.
-        var count = body.chunk.count
+        var bundledCount: Int?
         if let rootRequest = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v3/rooms/\(room)/event/\(root)",
                                                 token: session.accessToken) {
             if let answer = try? await MatrixREST.send(rootRequest),
                let event = try? JSONDecoder().decode(RootEvent.self, from: answer.data) {
-                if let bundled = event.unsigned?.relations?.thread?.count { count = bundled }
+                bundledCount = event.unsigned?.relations?.thread?.count
                 if let time = event.origin_server_ts { ChatReads.noteEventTime(rootEventID, Self.date(time)) }
             }
         }
@@ -1115,7 +1125,8 @@ final class ChatThreadsListModel: ObservableObject {
                 senders.append(TimelineItemSender(id: userID, displayName: profile?.displayName, avatarURL: profile?.avatarUrl.flatMap(URL.init(string:))))
             }
         }
-        return .init(senders: senders, count: count, log: log)
+        let total = ChatThreadCount.total(bundled: bundledCount, fetched: body.chunk.count, hasMore: body.next_batch != nil)
+        return .init(senders: senders, count: total ?? body.chunk.count, log: log, isCounted: total != nil)
     }
 
     private struct RootEvent: Decodable {
@@ -1139,6 +1150,7 @@ final class ChatThreadsListModel: ObservableObject {
             let origin_server_ts: UInt64? // swiftlint:disable:this identifier_name
         }
         let chunk: [Event]
+        let next_batch: String? // swiftlint:disable:this identifier_name
     }
 
     // MARK: Helpers

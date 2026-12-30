@@ -1146,7 +1146,7 @@ struct ChatTimelineButtons: View {
             let count = news.newCount(roomID: place.roomID, root: place.root)
             VStack {
                 if visits.visits[place]?.rule.arrival == .fallback,
-                   news.opening(roomID: place.roomID, root: place.root) != .end {
+                   news.sureOpening(roomID: place.roomID, root: place.root) != .end {
                     belowDate { pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew") { goToFirstNew(place) } }
                         .disabled(isSearching)
                 } else if isAtEnd, place.root == nil, count == 0, case let threads = news.threadsWithNews(roomID: place.roomID),

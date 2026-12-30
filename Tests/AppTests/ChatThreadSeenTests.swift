@@ -196,6 +196,19 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertEqual(known, .at("$theirs"))
     }
 
+    /// My own reply is the thread's last.
+    private func nothingNew(_ room: String, _ root: String) -> ChatNewsFeed {
+        let mine: [String: Any] = ["event_id": "$mine", "type": "m.room.message", "sender": "@me:test", "origin_server_ts": 5_000,
+                                   "content": ["msgtype": "m.text", "body": "Antwort",
+                                               "m.relates_to": ["rel_type": "m.thread", "event_id": root]]]
+        let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                     "origin_server_ts": 0, "content": ["membership": "join"]]
+        var feed = ChatNewsFeed(userID: "@me:test")
+        feed.setReadBase(Date(timeIntervalSince1970: 1))
+        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [mine], "required_state": [member]]]])
+        return feed
+    }
+
     /// No network, and the marks know that nothing is new: the thread opens at its end as always.
     func testTheMarksKnowWithoutAnAnswerThatNothingIsNew() async {
         let activity = ChatThreadActivity.shared, room = "!nothing-new:test", root = "$\(UUID().uuidString)"
@@ -205,18 +218,47 @@ final class ChatThreadSeenTests: XCTestCase {
         _ = await activity.start(roomID: room, rootEventID: root)
         activity.fetchRepliers = { _, _ in nil }
 
-        let mine: [String: Any] = ["event_id": "$mine", "type": "m.room.message", "sender": "@me:test", "origin_server_ts": 5_000,
-                                   "content": ["msgtype": "m.text", "body": "Antwort",
-                                               "m.relates_to": ["rel_type": "m.thread", "event_id": root]]]
-        let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
-                                     "origin_server_ts": 0, "content": ["membership": "join"]]
-        var feed = ChatNewsFeed(userID: "@me:test")
-        feed.setReadBase(Date(timeIntervalSince1970: 1))
-        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [mine], "required_state": [member]]]])
-        ChatNewsStore.shared.show(feed, rooms: [room])
+        ChatNewsStore.shared.show(nothingNew(room, root), rooms: [room])
         XCTAssertEqual(ChatNewsStore.shared.opening(roomID: room, root: root), .end)
         let start = await activity.start(roomID: room, rootEventID: root)
         XCTAssertEqual(start, .end)
+    }
+
+    /// The same after the app was away: that "nothing new" says nothing about what came since (ios#630). It
+    /// counts again once the server has answered for the room.
+    func testWhatTheMarksKnewBeforeTheAppWasAwayDoesNotCount() async {
+        let activity = ChatThreadActivity.shared, room = "!was-away:test", root = "$\(UUID().uuidString)"
+        let before = activity.fetchRepliers, store = ChatNewsStore.shared
+        defer { activity.fetchRepliers = before; store.forget() }
+        activity.fetchRepliers = { _, _ in nil }
+        let feed = nothingNew(room, root)
+        store.show(feed, rooms: [room])
+        store.isBehind = true
+        let away = await activity.start(roomID: room, rootEventID: root)
+        XCTAssertEqual(away, .notFound)
+        XCTAssertTrue(store.caughtUp(asked: store.timesBehind))
+        let failed = await activity.start(roomID: room, rootEventID: root)
+        XCTAssertEqual(failed, .notFound, "asked, and there was no answer")
+        store.show(feed, rooms: [room])
+        let answered = await activity.start(roomID: room, rootEventID: root)
+        XCTAssertEqual(answered, .end)
+    }
+
+    /// 100 replies fetched, and the request for their total failed (ios#629): the first new one is not known,
+    /// and the card keeps the number it had.
+    func testWithoutATotalNobodyKnowsTheFirstNewReply() async {
+        let activity = ChatThreadActivity.shared, room = "!no-total:test", root = "$\(UUID().uuidString)"
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before }
+        let log = (161...260).reversed().map {
+            ChatThreadCount.Reply(senderID: "@b:test", date: Date(timeIntervalSince1970: TimeInterval($0)), eventID: "$\($0)")
+        }
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 260, log: log) }
+        _ = await activity.start(roomID: room, rootEventID: root)
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 100, log: log, isCounted: false) }
+        let start = await activity.start(roomID: room, rootEventID: root)
+        XCTAssertEqual(start, .notFound)
+        XCTAssertEqual(activity.thread(roomID: room, rootEventID: root)?.serverReplies, 260)
     }
 
     /// A thread whose only reply was deleted: the thread list can have named that reply's sender

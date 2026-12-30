@@ -129,7 +129,7 @@ public final class ChatReadStart: @unchecked Sendable {
             guard case .firstNew(let eventID) = ChatNewsStore.shared.opening(roomID: roomID, root: nil) else { return nil }
             return .at(eventID)
         }, ask: { await lookUp(client: client, roomID: roomID, ownUserID: ownUserID) })
-        return start(asked: asked ?? .notFound, known: ChatNewsStore.shared.opening(roomID: roomID, root: nil))
+        return start(asked: asked ?? .notFound, known: ChatNewsStore.shared.sureOpening(roomID: roomID, root: nil))
     }
 
     // MARK: A late answer (ios#587)
@@ -211,15 +211,18 @@ public final class ChatReadStart: @unchecked Sendable {
 
     /// Without a receipt (nothing read here yet, or only by writing) the marks alone can tell; just
     /// after a launch they are still on their way.
-    /// - Parameter hasNews: the server has named new posts. "Nothing new" from before the app was away is
-    ///   old then, and the marks are waited for.
+    /// "Nothing new" from before the app was away does not count: the marks are waited for while they ask, and
+    /// when that failed nobody knows (ios#630).
+    /// - Parameter hasNews: the server has named new posts. Then "nothing new" does not count at all.
     @MainActor
     static func known(roomID: String, root: String?, hasNews: Bool = false) async -> Start {
         while !Task.isCancelled {
-            ChatNewsStore.shared.complete(.init(roomID: roomID, root: root)) // asks once
-            switch ChatNewsStore.shared.opening(roomID: roomID, root: root) {
+            let store = ChatNewsStore.shared
+            store.complete(.init(roomID: roomID, root: root)) // asks once
+            switch store.sureOpening(roomID: roomID, root: root) {
             case .firstNew(let eventID): return .at(eventID)
-            case .end where !hasNews || !ChatNewsStore.shared.isBehind: return .end
+            case .end where !hasNews: return .end
+            case nil where !hasNews && !store.isBehind && store.opening(roomID: roomID, root: root) == .end: return .notFound
             case .endReadingNothing: return .notFound
             case .end, .loading, nil: try? await Task.sleep(for: .milliseconds(100))
             }
