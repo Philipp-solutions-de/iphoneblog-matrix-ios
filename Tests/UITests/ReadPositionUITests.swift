@@ -345,6 +345,7 @@ final class ReadPositionUITests: XCTestCase {
     /// The server refuses what the marks need to find the first new message. A tap on "Zum ersten Neuen"
     /// asks at once, however long the app's own next try is away (ios#626).
     func testATapAsksAgainAfterTheServerRefused() throws {
+        continueAfterFailure = true
         let part = "/messages?dir=b&limit=50"
         let late = try lateRoom("Nachfragen", readUpTo: nil) { $0.refuse(part) }
         let app = late.app, stamp = late.stamp
