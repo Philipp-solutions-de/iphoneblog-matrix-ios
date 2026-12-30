@@ -454,7 +454,7 @@ struct OneRoomView: View {
 /// room below, a whole timeline to build, changes only as the spring arrives (0.28 s), so building
 /// it never stalls the animation. No state is written per frame: the edge dots follow visibility
 /// changes, not frames.
-private struct RoomBar: View {
+struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
     let summary: (String) -> RoomSummary?
@@ -501,9 +501,7 @@ private struct RoomBar: View {
 
     // MARK: Widths
 
-    private static func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
-    }
+    private static func textWidth(_ text: String, _ font: UIFont) -> CGFloat { TextWidths.shared.width(of: text, font) }
 
     /// Label and padding of a room's open pill, without its count. The open pill has no icon
     /// (decided 2026-12-08): its name says which room it is.
