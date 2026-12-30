@@ -1,0 +1,156 @@
+name: Performance, two versions
+
+# Is the app slower than it was? One run of perf.yml cannot say: the same build comes out up to
+# twice as slow on another of GitHub's Macs. Here two versions are measured in turns in one job, on
+# one Mac and one simulator, opening and scrolling the long thread (docs/performance.md, "Two
+# versions side by side"). By hand:
+#
+#     gh workflow run perf-compare.yml -f old=<tag or commit> -f new=<tag or commit>
+#
+# **Both get this branch's tests**, so the app differs and nothing else: PerformanceTests.swift and
+# ScreenReport.swift are copied over each version's own. The server, its seeded history and the
+# measuring come from each version's own scripts; older than 1.2 those may differ.
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: "The version to compare with, a tag or a commit"
+        type: string
+        required: true
+      new:
+        description: "The version in question, a tag, branch or commit"
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-compare
+  cancel-in-progress: false
+
+env:
+  OLD: ${{ inputs.old }}
+  NEW: ${{ inputs.new }}
+
+jobs:
+  room:
+    name: Wait for GitHub's Mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs:
+      go: ${{ steps.hosted.outputs.go }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Test the verdict
+        run: scripts/test-perf-compare.sh
+      # As perf.yml: at most two of our jobs there, a release run and an older measurement first.
+      - id: hosted
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAX_WAIT: "18000"
+        run: scripts/ci-hosted-mac.py perf >> "$GITHUB_OUTPUT"
+
+  compare:
+    name: Old and new in turns
+    needs: room
+    if: needs.room.outputs.go != 'false'
+    runs-on: xcode-27
+    timeout-minutes: 355
+    env:
+      # One folder for both versions' Swift packages.
+      SPM_DIR: ${{ github.workspace }}/spm
+      PERF_ONLY: testOpenThread,testScrollThread
+    steps:
+      - name: Start the clock
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          path: tests
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          path: old
+          ref: ${{ env.OLD }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          path: new
+          ref: ${{ env.NEW }}
+
+      - name: Select Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)"
+          [ -n "$xcode" ] || { ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Install tools
+        run: |
+          (cd tests && scripts/install-xcodegen.sh build/tools) >> "$GITHUB_PATH"
+          brew install uv
+
+      # ScreenReport.swift goes beside the tests: 1.2's project does not name it. A version whose
+      # project does would have it twice, so it is overwritten in both places it can stand.
+      - name: The same tests for both, and the projects
+        run: |
+          for v in old new; do
+            cp tests/Tests/PerfTests/PerformanceTests.swift "$v/Tests/PerfTests/"
+            if grep -q "Tests/UITests/ScreenReport.swift" "$v/project.yml"; then
+              cp tests/Tests/UITests/ScreenReport.swift "$v/Tests/UITests/"
+            else
+              cp tests/Tests/UITests/ScreenReport.swift "$v/Tests/PerfTests/"
+            fi
+            (cd "$v" && scripts/configure.sh)
+            echo "$v: $(git -C "$v" log -1 --format='%h %s')" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Build the old version
+        run: cd old && scripts/perf.sh build
+      - name: Build the new version
+        run: cd new && scripts/perf.sh build
+
+      # Old, new, new, old …: whatever gets better or worse with time hits both alike. One round
+      # first that does not count: the simulator's first minutes are its slowest. No round starts
+      # that might not end before the job's limit.
+      # perf.sh runs its gate too, which is red here on purpose: only two tests ran.
+      - name: Measure in turns
+        run: |
+          mkdir -p rounds
+          longest=0
+          round() { # name of the log, version
+            local began; began=$(date +%s)
+            if (( began - STARTED + longest + 300 > 345 * 60 )); then echo "no time left for $1"; return 1; fi
+            echo "::group::$1"
+            (cd "$2" && rm -f build/perf.log && scripts/perf.sh run) || true
+            echo "::endgroup::"
+            cp "$2/build/perf.log" "rounds/$1.log" || true
+            local took=$(( $(date +%s) - began )); (( took > longest )) && longest=$took
+            echo "$1: $((took / 60)) min"
+          }
+          round 0-warmup old
+          for i in 1 2 3 4 5 6; do
+            if (( i % 2 )); then first=old second=new; else first=new second=old; fi
+            round "$i-$first" "$first" && round "$i-$second" "$second" || break
+          done
+
+      - name: The comparison
+        if: always()
+        run: tests/scripts/perf-compare.py rounds "$OLD" "$NEW" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-compare
+          path: |
+            rounds/*.log
+            */build/perf-env.log
+          if-no-files-found: ignore

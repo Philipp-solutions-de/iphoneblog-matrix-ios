@@ -162,6 +162,16 @@ scripts/perf.sh               # build, run, gate
 PERF_ONLY=testScrollOneChat scripts/perf.sh run
 ```
 
+## Two versions side by side
+
+One CI run cannot say whether the app got slower: the same build comes out up to twice as slow on
+another of GitHub's Macs. `perf-compare.yml` (by hand, `-f old=<tag> -f new=<tag or commit>`) builds
+two versions in one job and measures `testOpenThread` and `testScrollThread` in turns on one Mac and
+one simulator: a round that does not count, then six each, in the order old, new, new, old. Both
+get the same test files, so only the app differs. `scripts/perf-compare.py` calls a version clearly
+slower or faster when the medians differ by at least 10 % and chance alone would give that in fewer
+than 5 % of cases; with fewer than five rounds each it gives no verdict.
+
 ## On a device
 
 ```bash
