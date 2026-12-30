@@ -1,0 +1,104 @@
+name: Helper Mac
+
+# The unit tests of one run of build.yml on an idle helper Mac (docs/mac-runner.md, "A helper
+# Mac's unit tests"). build.yml's "Send the shards" starts it, with Thorsten's switch HELPER_SHARDS
+# on. **Nobody waits for it**: it is a run of its own, and shard 1 looks once, at its end, whether
+# these tests are green; otherwise it runs them itself. A red run here turns nothing red.
+# Read rights only, no secrets, no environment: scripts/mac-runner/test-helper-jobs.py checks that.
+
+# helper-run.py finds the run by this title.
+run-name: "Helper Mac: unit tests for run ${{ inputs.run }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "The run of build.yml whose products are tested"
+        type: string
+        required: true
+      sha:
+        description: "The commit that run built"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # build.yml starts one only while a helper Mac is idle: an older run still open then waits for a
+  # Mac that is gone.
+  group: helper-mac
+  cancel-in-progress: true
+
+env:
+  XCODE_MAJOR: "27"
+
+jobs:
+  test-helper:
+    name: Unit tests on a helper Mac
+    # A helper Mac carries only this label, so none of our other Mac jobs can land there.
+    runs-on: [helper]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read         # the other run's products
+    env:
+      TEST_WITHOUT_BUILDING: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      # So a slow run can be told from a busy Mac. Nothing here names the Mac or its owner.
+      - name: This Mac at the start
+        run: &this-mac |
+          echo "chip $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) >> 30 )) GB memory"
+          echo "load $(sysctl -n vm.loadavg), swap $(sysctl -n vm.swapusage)"
+
+      - name: Low priority
+        run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
+
+      - name: Xcode
+        timeout-minutes: 5
+        run: scripts/ci-xcode.sh
+
+      - name: Take the products
+        timeout-minutes: 10
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: products
+          path: build
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Unpack the products
+        run: |
+          mkdir -p build/DerivedData/Build
+          tar -xf build/products.tar -C build/DerivedData/Build
+
+      # Its first job also builds the golden simulator: 6 minutes ran out there before the app was
+      # launched (2026-12-28, the first trial run).
+      - name: The simulator launches the app
+        timeout-minutes: 12
+        run: scripts/build.sh launch-check
+
+      # Measured on a helper Mac: it slows down after about 20 minutes (2026-12-29).
+      - name: Unit tests
+        timeout-minutes: 20
+        run: UNIT_PART=helper scripts/build.sh test
+
+      - name: This Mac at the end
+        if: always()
+        run: *this-mac
+
+      - name: Shut down the simulator
+        if: always()
+        run: scripts/mac-runner/shutdown-simulator.sh
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-helper
+          path: build/*.log
+          if-no-files-found: ignore

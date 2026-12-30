@@ -46,7 +46,7 @@ concurrency:
   # A run of named tests has its own group, so it never cancels another hand run. The weekly run
   # has its own too: in main's group it held every push to main, and so the beta, for as long as
   # its four shards waited for and ran on GitHub's Mac (2026-12-28: from 14:55 on). So has the
-  # nightly run: a helper Mac's shard that hangs there must never hold main's pushes.
+  # nightly run: a shard that hangs there must never hold main's pushes.
   group: ${{ inputs.tests == 'only' && 'named-' || '' }}${{ github.event_name == 'schedule' && 'weekly-' || '' }}${{ inputs.nightly && 'nightly-' || '' }}build-${{ github.ref }}
   # A new push to a branch cancels its older run; on main a merge waits instead, or merges
   # an hour apart cancelled every 2.5-hour main build and nothing reached TestFlight
@@ -96,7 +96,7 @@ jobs:
       - name: Test the choice
         run: |
           scripts/mac-runner/test-pick-runner.sh
-          scripts/mac-runner/test-helper-watch.sh
+          scripts/mac-runner/test-helper-run.sh
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user --break-system-packages pyyaml
           scripts/mac-runner/test-helper-jobs.py
           scripts/test-tests-not-run.sh
@@ -318,11 +318,10 @@ jobs:
     timeout-minutes: 65   # the rest of those 60 minutes, then a minute of work
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
-      helper: ${{ steps.shards.outputs.helper }}
-      ours: ${{ steps.shards.outputs.ours }}
+      helper: ${{ steps.helper.outputs.started }}
     permissions:
       contents: read
-      actions: read         # ci-release-first.py reads the other runs
+      actions: write        # starts the helper Mac's run (helper.yml); ci-release-first.py reads
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -342,12 +341,12 @@ jobs:
         env:
           WHERE: ${{ needs.pick.outputs.where }}
           SHARDS: ${{ needs.pick.outputs.shards }}
-          # "on": an idle helper Mac takes the last shard of a full run (docs/mac-runner.md,
-          # "Helper Macs"); Thorsten's switch, off unless the repository variable says on.
+          TESTS: ${{ needs.pick.outputs.tests }}
+          # "on": an idle helper Mac takes unit tests off shard 1 (docs/mac-runner.md, "A helper
+          # Mac's unit tests"); Thorsten's switch, off unless the repository variable says on.
           # A pull request, the nightly run (its own concurrency group) or a hand run on a
           # branch: never a push (main, tags, releases), a tag, or a hand run on main, which
-          # uploads to TestFlight without waiting for a helper. A helper job that hangs in the
-          # queue must never hold main's concurrency group.
+          # uploads to TestFlight.
           # A pull request's ref is refs/pull/<n>/merge: only a hand run must be on a branch
           # (2026-12-28, the first trial run went past the helper; test-helper-jobs.py).
           HELPER: >-
@@ -363,6 +362,15 @@ jobs:
           scripts/mac-runner/pick-runner.sh shards >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
           cat reason.txt
           echo "Shards: $(tail -1 reason.txt)" >> "$GITHUB_STEP_SUMMARY"
+      # **A run of its own** (helper.yml), so this one never waits for a helper Mac, not even to
+      # end. If it cannot be started, shard 1 runs every unit test, as without a helper.
+      - name: Start a helper Mac's unit tests
+        id: helper
+        if: steps.shards.outputs.helper == 'yes'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/mac-runner/helper-run.py start >> "$GITHUB_OUTPUT"
 
   test:
     # Named tests must not carry the name the ruleset asks for: a run reports on the branch's
@@ -389,7 +397,7 @@ jobs:
       # about 15 minutes is cancelled ("not acquired"; 2026-12-28 two and four jobs ran there at
       # once, and one was refused beside two). docs/mac-runner.md, "GitHub's Mac".
       max-parallel: ${{ needs.pick.outputs.where == 'hosted' && 2 || 4 }}
-    env: &shard-env
+    env:
       SHARD: ${{ matrix.shard }}
       SHARDS_OF: ${{ needs.pick.outputs.of || '4' }}
       TESTS: ${{ needs.pick.outputs.tests }}
@@ -400,8 +408,7 @@ jobs:
       contents: read
       actions: write        # ci-superseded.py cancels its own run
       pull-requests: read
-    # The same steps run on a helper Mac (test-helper) and once more on ours (test-helper-again).
-    steps: &shard-steps
+    steps:
       # After the runner's hook, so the wait for the Mac's simulator slot does not count.
       - name: Start the clock
         run: echo "TESTS_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -476,12 +483,9 @@ jobs:
       # to 5.1), so 6 minutes there ran out before a single test (2026-12-28, weekly shard 1):
       # 12 there, and one more try after the simulator service is restarted, which is safe on a
       # machine of its own. The Mac Studio's instances share one service: no restart there.
-      # A helper Mac's first job also builds the golden simulator (photo import, about 4 min, and a
-      # settling boot): 6 minutes ran out there before the app was launched (2026-12-28, the first
-      # trial run). 12 there too; the second try stays GitHub's, as it restarts the service.
       - name: The simulator launches the app
         id: launch
-        timeout-minutes: ${{ (runner.environment == 'github-hosted' || matrix.where == 'helper') && 12 || 6 }}
+        timeout-minutes: ${{ runner.environment == 'github-hosted' && 12 || 6 }}
         continue-on-error: ${{ runner.environment == 'github-hosted' }}
         run: scripts/build.sh launch-check
       - name: The simulator launches the app (second try, GitHub's Mac)
@@ -501,10 +505,14 @@ jobs:
       # **A red test does not hide the others** (#638): the sign-in and UI tests run after a red
       # unit test too, as long as the simulator launched the app. The red step still makes the
       # job red, so the run stays red.
+      # With a helper Mac at work (docs/mac-runner.md, "A helper Mac's unit tests") only the unit
+      # tests that never run there come first; the others follow the UI tests, if still needed.
       - name: Unit tests
         id: unit
         if: matrix.shard == 1
         timeout-minutes: 30
+        env:
+          UNIT_PART: ${{ needs.shards.outputs.helper == 'yes' && 'ours' || '' }}
         run: scripts/build.sh test
       - name: Sign-in test
         if: ${{ matrix.shard == 1 && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
@@ -542,13 +550,28 @@ jobs:
         if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
         run: scripts/tests-not-run.py build/ui-shard.txt build/ui.log | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # One look, no waiting: only a green helper Mac spares them. Red there counts for nothing, so
+      # they run here and this run's verdict is our Mac's.
+      - name: The other unit tests, unless green on a helper Mac
+        id: unit-rest
+        if: >-
+          ${{ !cancelled() && matrix.shard == 1 && needs.shards.outputs.helper == 'yes' &&
+          (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
+        timeout-minutes: 30
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          verdict="$(scripts/mac-runner/helper-run.py verdict 2> reason.txt || true)"
+          cat reason.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$verdict" == green ]] || UNIT_PART=helper RESULT_NAME=test-rest scripts/build.sh test
+
       # **A red test runs once more, alone** (#638), here at the end of its own job: a rerun of
       # the job could start only once the whole run had ended, hours later on a full run. The
       # job summary and the run's page then say per test "red alone", "unsteady" or, for a test that
       # started and gave no result, "aborted, no result". The red
       # step above keeps the job red either way; what may pass is the release gate's decision.
       - name: Red tests, once more alone
-        if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.ui.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure') }}
         timeout-minutes: 30
         run: |
           set -a; . build/test-homeserver.env; set +a
@@ -610,7 +633,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logs-${{ matrix.shard }}${{ matrix.where && format('-{0}', matrix.where) || '' }}
+          name: logs-${{ matrix.shard }}
           path: |
             build/*.log
             build/red-alone.txt
@@ -618,93 +641,6 @@ jobs:
             build/shots
             build/crashes
           if-no-files-found: ignore
-
-  # **A helper Mac's shard** (docs/mac-runner.md, "A helper Mac's shard"): with HELPER_SHARDS on,
-  # an idle helper Mac takes the last shard of a pull request's full run. Its job runs the test
-  # shard's steps with read rights only and no secrets (scripts/mac-runner/test-helper-jobs.py
-  # checks that), so it cannot cancel its run, and it decides no check itself: test-helper-watch
-  # reads its state, then "Tests (N/4)" says green or red (test-helper-verdict) or, when no UI
-  # test ran there (never taken in 15 minutes, past its limit, gone, no simulator), runs the shard
-  # once on our Macs (test-helper-again). The matrices keep those names off a run without a
-  # helper: a skipped matrix job leaves no check.
-  test-helper:
-    name: Tests (${{ matrix.shard }}/4) on a helper Mac
-    needs: [pick, build, shards]
-    if: needs.shards.outputs.helper != ''
-    runs-on: ${{ matrix.runs-on }}
-    continue-on-error: true
-    timeout-minutes: 60
-    strategy:
-      matrix: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}') }}
-    env: *shard-env
-    permissions:
-      contents: read
-    steps: *shard-steps
-
-  test-helper-watch:
-    name: Watch the helper Mac's shard
-    needs: [shards]
-    if: needs.shards.outputs.helper != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      actions: read
-    outputs:
-      verdict: ${{ steps.watch.outputs.verdict }}
-      shard: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-      - name: Watch
-        id: watch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SHARD: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
-        run: |
-          scripts/mac-runner/helper-watch.py >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
-          cat reason.txt | tee -a "$GITHUB_STEP_SUMMARY"
-
-  test-helper-verdict:
-    name: Tests (${{ matrix.shard }}/4)
-    needs: [test-helper-watch]
-    if: >-
-      !cancelled() && (needs.test-helper-watch.outputs.verdict == 'green' ||
-      needs.test-helper-watch.outputs.verdict == 'red')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    strategy:
-      matrix:
-        shard: ['${{ needs.test-helper-watch.outputs.shard }}']
-    steps:
-      - name: Tested on a helper Mac
-        env:
-          VERDICT: ${{ needs.test-helper-watch.outputs.verdict }}
-        run: |
-          echo "Shard ${{ matrix.shard }} ran on a helper Mac: $VERDICT (job \"Tests (${{ matrix.shard }}/4) on a helper Mac\")." | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$VERDICT" = green ]
-
-  test-helper-again:
-    name: Tests (${{ matrix.shard }}/4)
-    needs: [pick, build, shards, test-helper-watch]
-    if: ${{ !cancelled() && needs.shards.outputs.helper != '' && needs.test-helper-watch.outputs.verdict != 'green' && needs.test-helper-watch.outputs.verdict != 'red' }}
-    runs-on: ${{ matrix.runs-on }}
-    timeout-minutes: 240
-    strategy:
-      matrix:
-        include:
-          - shard: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
-            # Our Macs, or the one not paused (MACS_PAUSED): never a paused Mac.
-            runs-on: ${{ fromJSON(needs.shards.outputs.ours || '["self-hosted","macOS"]') }}
-            where: again
-    env: *shard-env
-    permissions:
-      contents: read
-      actions: write        # ci-superseded.py cancels its own run
-      pull-requests: read
-    steps: *shard-steps
 
   # The ruleset "main: green CI before auto-merge" requires Tests (1/4) to (4/4). A smoke run has
   # only shard 1, so shards 2 to 4 report here, on Ubuntu, that the run did not need them.
@@ -852,7 +788,7 @@ jobs:
 
   report:
     name: Report a red scheduled build
-    needs: [pick, build, shards, test, test-helper-verdict, test-helper-again, testflight, testflight-after-tests]
+    needs: [pick, build, shards, test, testflight, testflight-after-tests]
     # Red or cancelled: a cancelled nightly or weekly run is reported too, unless a newer run of
     # this workflow on the same branch replaced it (the step checks that).
     if: (failure() || cancelled()) && (github.event_name == 'schedule' || inputs.nightly)
@@ -877,10 +813,9 @@ jobs:
           # no runner, no failed job. Then the issue says so, not "a red test".
           no_mac="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq \
             '[.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == "") and ((.labels | index("xcode-27")) != null)) | .name] | join(", ")' 2>/dev/null || true)"
-          # Jobs whose simulator never launched the app: no test ran in them. Not a helper Mac's
-          # job: its shard then runs again on our Macs, whose job reports for it.
+          # Jobs whose simulator never launched the app: no test ran in them.
           no_launch="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq \
-            '[.jobs[] | select(.name | endswith("on a helper Mac") | not) | select(any(.steps[]?; (.name | startswith("The simulator launches the app")) and .conclusion == "failure") and all(.steps[]?; .name != "UI tests" or .conclusion == "skipped")) | .name] | join(", ")' 2>/dev/null || true)"
+            '[.jobs[] | select(any(.steps[]?; (.name | startswith("The simulator launches the app")) and .conclusion == "failure") and all(.steps[]?; .name != "UI tests" or .conclusion == "skipped")) | .name] | join(", ")' 2>/dev/null || true)"
           red_tests="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq \
             '[.jobs[] | select(.conclusion == "failure") | select((any(.steps[]?; (.name | startswith("The simulator launches the app")) and .conclusion == "failure") and all(.steps[]?; .name != "UI tests" or .conclusion == "skipped")) | not) | .name] | join(", ")' 2>/dev/null || true)"
           if [ -n "$no_launch" ] && [ -z "$red_tests" ]; then
@@ -947,7 +882,7 @@ jobs:
 
   close-report:
     name: Close the red-build issue after a green scheduled run
-    needs: [pick, build, shards, test, test-helper-verdict, test-helper-again, testflight, testflight-after-tests]
+    needs: [pick, build, shards, test, testflight, testflight-after-tests]
     # Only a green nightly or weekly run closes it: a green push, pull request or tag run says
     # nothing about the full suite on main. Not success(): a nightly run skips the TestFlight
     # jobs, and success() is false after a skipped job: this one would never run.
