@@ -62,21 +62,27 @@ final class ArchivedRoomTraceUITests: XCTestCase {
         tap(name, "3 the same after one more start", app)
     }
 
-    func testARoomMadeWhileTheAppRuns() throws {
+    func testNewRoomsA() throws { try newRooms(1...3) }
+    func testNewRoomsB() throws { try newRooms(4...6) }
+    func testNewRoomsC() throws { try newRooms(7...9) }
+
+    /// Rooms made while the app runs, each thread tapped at once and again 15 s later.
+    private func newRooms(_ rounds: ClosedRange<Int>) throws {
         let rig = try RedDotsRig(self, room: "Vorraum")
         try thread("Vorfaden \(rig.stamp)", in: rig.room, rig)
-        let app = rig.launch()
-        openThreads(rig, app)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Vorfaden'")).firstMatch.waitForExistence(timeout: 90), "no list")
-        let new = try rig.anotherRoom(self, "Neuraum"), name = "Neufaden \(rig.stamp)"
-        try thread(name, in: new.id, rig)
-        say("the new room and its thread are on the server")
-        if tap(name, "4 room made while the app runs, tapped at once", app) { return }
-        sleep(15)
-        if tap(name, "5 the same, 15 s later", app) { return }
-        app.terminate()
-        let again = rig.launch()
-        openThreads(rig, again)
-        tap(name, "6 the same after a start", again)
+        for round in rounds {
+            let app = rig.launch()
+            openThreads(rig, app)
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Vorfaden'")).firstMatch.waitForExistence(timeout: 90), "no list")
+            let new = try rig.anotherRoom(self, "Neuraum\(round)"), name = "Neufaden\(round) \(rig.stamp)"
+            try thread(name, in: new.id, rig)
+            say("round \(round): the room and its thread are on the server")
+            if !tap(name, "round \(round) at once", app) {
+                sleep(15)
+                tap(name, "round \(round) 15 s later", app)
+            }
+            say("round \(round) done, app state \(app.state.rawValue)")
+            app.terminate()
+        }
     }
 }

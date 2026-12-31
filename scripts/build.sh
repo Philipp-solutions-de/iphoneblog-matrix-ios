@@ -73,9 +73,12 @@ run() {
     local name="$1" log="build/$1.log"; shift
     set +e
     lower_start "$device"
+    local watcher=""
+    if [[ "${*: -1}" == test* && "${GITHUB_ACTIONS:-}" == true ]]; then : > "$log"; "$here/scripts/watch-app.sh" "$log" & watcher=$!; fi
     lowprio xcodebuild "$@" 2>&1 | tee "$log" |
         grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) |^mini: ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
+    if [[ -n "$watcher" ]]; then kill "$watcher"; wait "$watcher"; fi
     lower_stop
     # **A test run that ran no test is red** (#638): every -only-testing: filter must have
     # matched a test that ran, and the count goes into the log and the job summary.
