@@ -68,15 +68,16 @@ final class BlockElsewhereUITests: XCTestCase {
         let root = try tester.send("Faden \(rig.stamp)", in: rig.room)
         for n in 1...8 { try tester.send("Antwort \(n) \(rig.stamp)", in: rig.room, thread: root) }
         try rig.anna.send("Von Anna im Faden \(rig.stamp)", in: rig.room, thread: root)
-        for n in 31...34 { try tester.send("Zeile \(n) \(rig.stamp)", in: rig.room) }
+        for n in 31...35 { try tester.send("Zeile \(n) \(rig.stamp)", in: rig.room) }
         try rig.member.readToNewest(in: rig.room)
         let app = rig.launch(inRoom: true)
         let hers = text(app, "Von Anna im Raum \(rig.stamp)")
         let line = text(app, "Zeile 28 \(rig.stamp)")
         XCTAssertTrue(line.waitUntilHittable(timeout: 60), "the room did not open at its end")
-        // Her post shows there already. Up from the end, and not so far that it leaves the screen.
+        // Her post shows there already. Up from the end, and not so far that it leaves the screen. Without it the
+        // room is some 100 points shorter, and within 80 of its end it stays at the newest message.
         let finger = line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        finger.press(forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        finger.press(forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: 240)), withVelocity: .slow, thenHoldForDuration: 0.3)
         XCTAssertTrue(app.buttons["room.jumpToEnd"].waitForExistence(timeout: 10), "the reader is still at the end")
         sleep(1)
         XCTAssertTrue(hers.isHittable, "her post is not on screen")
@@ -91,7 +92,7 @@ final class BlockElsewhereUITests: XCTestCase {
         XCTAssertTrue(hers.waitForExistence(timeout: 30), "her post does not come back after the unblock")
         XCTAssertEqual(line.frame.minY, before, accuracy: 4, "the reader's place moved with the unblock")
 
-        // The thread, open on her reply. Back at the end first: 200 points further down the thread's card
+        // The thread, open on her reply. Back at the end first: 240 points further down the thread's card
         // lies at the composer, where it counts as hittable while the tap lands on the field.
         app.buttons["room.jumpToEnd"].tap()
         XCTAssertTrue(waitUntil(timeout: 10) { !app.buttons["room.jumpToEnd"].exists }, "the room did not go back to its end")

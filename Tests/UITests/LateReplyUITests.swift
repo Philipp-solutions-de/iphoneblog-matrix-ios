@@ -142,6 +142,7 @@ final class LateReplyUITests: XCTestCase {
         // it the button to react.
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2), first = try TestServer.signIn(3)
         addTeardownBlock { me.signOut(); anna.signOut(); first.signOut() }
+        try me.putOnNormal(room)
         let label = "Nachzügler \(Int.random(in: 10000...99999))"
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)
@@ -158,7 +159,7 @@ final class LateReplyUITests: XCTestCase {
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
-            return (app, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+            return (app, app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", label)).firstMatch)
         }
         var (app, row) = launch()
         // Now and then a fresh sign-in never loads the threads' first messages, and the card has no

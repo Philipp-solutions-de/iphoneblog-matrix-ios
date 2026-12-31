@@ -270,6 +270,7 @@ final class DiscussionUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
+        try me.join(room) // run alone, no test before has joined
         let marker = "web\(Int.random(in: 1000...9999))"
         let event = try me.send("Vom Web gelöscht \(marker)", in: room, thread: root)
         let app = try openMemberDiscussion()

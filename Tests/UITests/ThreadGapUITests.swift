@@ -16,6 +16,7 @@ final class ThreadGapUITests: XCTestCase {
         }
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
+        try me.putOnNormal(room)
         let label = "Lücke \(Int.random(in: 10000...99999))"
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)
@@ -27,7 +28,7 @@ final class ThreadGapUITests: XCTestCase {
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
-            return (app, forYou, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+            return (app, forYou, app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", label)).firstMatch)
         }
         var (app, forYou, row) = launch(false)
         // ios#561: after a fresh sign-in (the test before used another account) the threads list can

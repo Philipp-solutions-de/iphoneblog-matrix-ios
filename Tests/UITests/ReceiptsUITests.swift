@@ -20,8 +20,10 @@ final class ReceiptsUITests: XCTestCase {
         // A teardown block, not defer: a failed assertion stops the test with an exception that
         // skips defer, and the rule would stay for every test after.
         let channel = room
-        // The app moves the old room rule to the "Alle" underride on start; both go.
-        addTeardownBlock {
+        // The app moves the old room rule to the "Alle" underride on start; both go. The app first: it may
+        // still be writing, and the room would stay on Folgen for every test after.
+        addTeardownBlock { @MainActor in
+            XCUIApplication().terminate()
             try? me.setRoomRule(channel, notify: nil); me.deleteRule("underride", "de.iphoneblog.alle.\(channel)")
             me.signOut(); other.signOut()
         }
