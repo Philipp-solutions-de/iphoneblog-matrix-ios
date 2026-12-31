@@ -27,7 +27,7 @@ final class ThreadGapUITests: XCTestCase {
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
-            return (app, forYou, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+            return (app, forYou, app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", label)).firstMatch)
         }
         var (app, forYou, row) = launch(false)
         // ios#561: after a fresh sign-in (the test before used another account) the threads list can

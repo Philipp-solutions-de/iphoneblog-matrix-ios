@@ -158,7 +158,7 @@ final class LateReplyUITests: XCTestCase {
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
-            return (app, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+            return (app, app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", label)).firstMatch)
         }
         var (app, row) = launch()
         // Now and then a fresh sign-in never loads the threads' first messages, and the card has no
