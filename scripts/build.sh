@@ -74,7 +74,7 @@ run() {
     set +e
     lower_start "$device"
     lowprio xcodebuild "$@" 2>&1 | tee "$log" |
-        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) ' | red_at_once "$name"
+        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) |^left behind: ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
     lower_stop
     # **A test run that ran no test is red** (#638): every -only-testing: filter must have

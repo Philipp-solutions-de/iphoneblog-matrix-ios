@@ -100,6 +100,7 @@ final class UnansweredListUITests: XCTestCase {
         let proxy = try newSession(through: base)
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
+        try me.putOnNormal(room)
         let label = "Liste \(Int.random(in: 10000...99999))"
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)
@@ -147,6 +148,7 @@ final class UnansweredListUITests: XCTestCase {
         let proxy = try newSession(through: base)
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
+        try me.putOnNormal(room)
         let label = "Liste \(Int.random(in: 10000...99999))", trace = RowTrace()
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         if unreadElsewhere {

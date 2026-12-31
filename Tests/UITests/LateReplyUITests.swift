@@ -142,6 +142,7 @@ final class LateReplyUITests: XCTestCase {
         // it the button to react.
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2), first = try TestServer.signIn(3)
         addTeardownBlock { me.signOut(); anna.signOut(); first.signOut() }
+        try me.putOnNormal(room)
         let label = "Nachzügler \(Int.random(in: 10000...99999))"
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)

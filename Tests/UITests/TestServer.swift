@@ -288,6 +288,20 @@ struct TestServer {
         _ = try Self.call(base, "/_matrix/client/v3/pushrules/global/room/\(id)", method: "PUT", token: token, body: ["actions": []])
     }
 
+    /// The room on Normal, whatever a test before this one left. On Folgen it has a row of its own in "Für dich",
+    /// above the threads'. What it finds goes into the job's log (scripts/build.sh shows "left behind:").
+    @MainActor func putOnNormal(_ room: String) throws {
+        // An app still open from the test before may be writing the rule right now.
+        XCUIApplication().terminate()
+        let ids = [room, "de.iphoneblog.alle.\(room)"]
+        for kind in ["override", "room", "underride"] {
+            for id in try pushRules(kind).keys where ids.contains(id) {
+                print("left behind: \(kind) rule \(id.replacingOccurrences(of: room, with: "<room>")), found at \(Date())")
+                deleteRule(kind, id)
+            }
+        }
+    }
+
     /// Removes a push rule if it is there.
     func deleteRule(_ kind: String, _ ruleID: String) {
         let id = ruleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? ruleID
