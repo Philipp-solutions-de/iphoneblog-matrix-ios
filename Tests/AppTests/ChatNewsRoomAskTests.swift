@@ -905,4 +905,71 @@ final class ChatNewsRoomAskTests: XCTestCase {
         XCTAssertEqual(cards(app.store), ["$1"])
         XCTAssertEqual(app.store.mark(roomID: Self.room), ChatNews.Mark.none)
     }
+
+    // MARK: A long thread read to its end (C28, hub#220)
+
+    /// 14 posts fill the space between the bars, the newest of them at its lower edge.
+    private func screen(endingAt newest: Int) -> [ChatVisitRule.Row] {
+        (0..<14).map { .init(id: "$\(newest - $0)", bottom: 694 - CGFloat($0) * 40) }
+    }
+
+    private let visible: ClosedRange<CGFloat> = 100...700
+
+    /// 70 new replies, more than one answer holds and five times what fits on the screen.
+    private func longThread() async -> (loader: ChatNewsLoader, sender: ReadSender, store: ChatNewsStore) {
+        readRoom()
+        let app = session()
+        await app.loader.refresh()
+        server.add((10...79).map { Self.event($0, in: 1) })
+        await app.loader.refresh()
+        assertMarks(app.store, .dot, cards: ["$1"], "before")
+        return app
+    }
+
+    /// On the thread, its room and "Threads", and what is in "Aufholen".
+    private func assertMarks(_ store: ChatNewsStore, _ mark: ChatNews.Mark, cards: [String], _ text: String, line: UInt = #line) {
+        XCTAssertEqual(store.mark(roomID: Self.room, root: "$1"), mark, "the thread, \(text)", line: line)
+        XCTAssertEqual(store.mark(roomID: Self.room), mark, "the room, \(text)", line: line)
+        XCTAssertEqual(store.threadsMark(in: [Self.room]), mark, "Threads, \(text)", line: line)
+        XCTAssertEqual(self.cards(store), cards, "Aufholen, \(text)", line: line)
+    }
+
+    private func read(_ look: ChatVisitRule.Look, _ app: (loader: ChatNewsLoader, sender: ReadSender, store: ChatNewsStore)) async {
+        guard let id = look.reads, let second = Int(id.dropFirst()) else { return }
+        await app.sender.read(.seen(id, root: "$1"), roomID: Self.room, date: Date(timeIntervalSince1970: TimeInterval(second)))
+    }
+
+    /// Opened at the first new reply and scrolled down: the marks stay until the end was on screen, then all go.
+    func testC28ALongThreadScrolledToItsEndLeavesNoMark() async {
+        let app = await longThread()
+        await app.loader.want(.init(roomID: Self.room, root: "$1"))
+        XCTAssertEqual(app.store.opening(roomID: Self.room, root: "$1"), .firstNew("$10"))
+        var visit = ChatVisitRule(target: "$10")
+        visit.landed(on: "$10")
+        await read(visit.look(rows: screen(endingAt: 23), visible: visible, newest: "$79", firstNew: "$10"), app)
+        XCTAssertEqual(app.store.opening(roomID: Self.room, root: "$1"), .firstNew("$24"))
+        assertMarks(app.store, .dot, cards: ["$1"], "at its first new replies")
+        visit.scrolled(from: screen(endingAt: 23), visible: visible)
+        await read(visit.look(rows: screen(endingAt: 79), visible: visible, newest: "$79", firstNew: "$24"), app)
+        assertMarks(app.store, .none, cards: [], "at its end")
+        await app.loader.refresh()
+        assertMarks(app.store, .none, cards: [], "after the next answer")
+    }
+
+    /// The server does not name the replies: opened at the end nothing is read, until the reader has been up and back.
+    func testC28ALongThreadWhoseRepliesAreNotAllKnownIsReadAtItsEndToo() async {
+        server.failures["replies"] = Server.Refusal(status: 500)
+        let app = await longThread()
+        var visit = ChatVisitRule(arrival: .fallback)
+        await read(visit.look(rows: screen(endingAt: 79), visible: visible, newest: "$79"), app)
+        assertMarks(app.store, .dot, cards: ["$1"], "opened at its end")
+        visit.scrolled(from: screen(endingAt: 79), visible: visible)
+        visit.touches(end: "$79", endBottom: 694, visible: visible)
+        visit.moves(endBottom: 1494, overscroll: 0, visible: visible)
+        await read(visit.look(rows: screen(endingAt: 59), visible: visible, newest: "$79"), app)
+        assertMarks(app.store, .dot, cards: ["$1"], "further up")
+        visit.scrolled(from: screen(endingAt: 59), visible: visible)
+        await read(visit.look(rows: screen(endingAt: 79), visible: visible, newest: "$79"), app)
+        assertMarks(app.store, .none, cards: [], "back at its end")
+    }
 }
