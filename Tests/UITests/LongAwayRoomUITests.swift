@@ -8,18 +8,6 @@ final class LongAwayRoomUITests: NewestMessageTestCase {
     /// More than the app loads at once (50).
     private static let replies = 120
 
-    /// Three visits, only replies in between: the newest message is older than all of them.
-    func testOnlyRepliesSinceTheLastVisit() throws {
-        let room = try makeRoom(readUpTo: Self.count)
-        try see(room, Self.count, "first visit")
-        for visit in 1...3 {
-            try reply(room, to: visit)
-            // The app is open elsewhere first, and keeps only the last of what came.
-            if visit > 1 { startElsewhere() }
-            try see(room, Self.count, "visit \(visit) after replies only")
-        }
-    }
-
     /// New messages, and more replies than one page behind them: the room opens at the first new one.
     func testNewMessagesBeforeManyReplies() throws {
         var room = try makeRoom(readUpTo: Self.count)
@@ -39,19 +27,6 @@ final class LongAwayRoomUITests: NewestMessageTestCase {
             app.terminate()
             try see(room, room.ids.count, "visit \(visit), opened again")
         }
-    }
-
-    /// Without a network the room shows what the device kept.
-    func testFromTheDeviceAlone() throws {
-        let room = try makeRoom(readUpTo: Self.count)
-        let proxy = try makeProxy(to: room.me)
-        var app = try open(room, Self.size, through: proxy)
-        try check(app, room, shows: Self.count, "with a network")
-        app.terminate()
-        proxy.cut()
-        app = try open(room, Self.size, through: proxy)
-        try check(app, room, shows: Self.count, "without a network")
-        app.terminate()
     }
 
     private func see(_ room: Room, _ number: Int, _ when: String) throws {

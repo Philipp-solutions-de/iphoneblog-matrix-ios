@@ -10,7 +10,11 @@ fails=0
 cat > "$tmp/build.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "$1 UNIT_ONLY=${UNIT_ONLY:-} UI_ONLY=${UI_ONLY:-} RESULT_NAME=${RESULT_NAME:-} UI_TESTS_FILE=${UI_TESTS_FILE:-unset}" >> "$STUB_CALLS"
-grep -qxF "${UI_ONLY:-$UNIT_ONLY}" "$STUB_GREEN" 2>/dev/null
+name="${UI_ONLY:-$UNIT_ONLY}"; target=UITests; [[ -n "${UI_ONLY:-}" ]] || target=AppTests
+[[ "${STUB_ALONE:-}" != broken ]] || exit 1
+word=failed; ! grep -qxF "$name" "$STUB_GREEN" 2>/dev/null || word="${STUB_ALONE:-passed}"
+echo "Test Case '-[$target.${name/\// }]' $word (1.000 seconds)." > "build/$RESULT_NAME.log"
+[[ "$word" != failed ]]
 STUB
 chmod +x "$tmp/build.sh"
 line() { echo "Test Case '-[$1.$2 $3]' $4 (1.000 seconds)."; }
@@ -79,6 +83,62 @@ case_ "started and skipped, or over its time limit: not aborted" "" "" \
 case_ "a red test and an aborted one" "red alone|UITests|A/testOne
 aborted, no result (red alone)|UITests|A/testTwo" "" \
     "$(started UITests A testOne)" "$(line UITests A testOne failed)" "$(started UITests A testTwo)"
+
+# **The job's verdict** (#638): green only when every red test was green alone.
+# verdict <description> <exit code> <text in the output> <RED_STEPS> <green-alone names> <files: name=content …>
+verdict() {
+    local what="$1" want="$2" text="$3" steps="$4" green="$5" got=0 f; shift 5
+    local dir="$tmp/v$RANDOM$RANDOM"; mkdir -p "$dir/build"
+    for f in "$@"; do printf '%s\n' "${f#*=}" > "$dir/build/${f%%=*}"; done
+    printf '%s\n' $green > "$dir/green"
+    (cd "$dir" && STUB_CALLS="$dir/calls" STUB_GREEN="$dir/green" RED_ALONE_BUILD="$tmp/build.sh" RED_STEPS="$steps" \
+        GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$dir/summary" "$here/red-alone.sh" > "$dir/out" 2>&1) || got=$?
+    if [[ "$got" == "$want" ]] && grep -qF -- "$text" "$dir/out"; then echo "ok    verdict: $what"
+    else echo "FAIL  verdict: $what (exit $got, wanted $want and \"$text\")"; sed 's/^/      /' "$dir/out"; fails=$((fails + 1)); fi
+}
+end="** TEST EXECUTE FAILED **"
+one="$(line UITests A testOne failed)"; unit="$(line AppTests B testTwo failed)"
+verdict "one test green alone: green, and named" 0 "::warning title=Green with unsteady tests::red in the run, green alone: UITests.A testOne." \
+    "  ui" "A/testOne" "ui.log=$one
+$end"
+verdict "a unit and a UI test, both green alone" 0 "AppTests.B testTwo, UITests.A testOne" "test  ui" "A/testOne B/testTwo" "test.log=$unit
+$end" "ui.log=$one
+$end"
+verdict "red alone" 1 "A/testOne is not green alone" "ui" "" "ui.log=$one
+$end"
+verdict "one green alone, one not" 1 "stays red" "test ui" "A/testOne" "test.log=$unit
+$end" "ui.log=$one
+$end"
+many() { local i; for i in $(seq "$1"); do line UITests A "testT$i" failed; done; echo "$end"; }
+verdict "three unsteady tests: green" 0 "Green with unsteady" "ui" "A/testT1 A/testT2 A/testT3" "ui.log=$(many 3)"
+verdict "four: red" 1 "4 unsteady tests, more than 3" "ui" "A/testT1 A/testT2 A/testT3 A/testT4" "ui.log=$(many 4)"
+verdict "a crash beside it" 1 "a crash" "ui" "A/testOne" "ui.log=$one
+Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.
+$end"
+verdict "the app crashed under the red test" 1 "a crash" "ui" "A/testOne" "ui.log=A.swift:3: error: -[UITests.A testOne] : the.app crashed in closure
+$one
+$end"
+verdict "a test over its time limit beside it" 1 "time limit" "ui" "A/testOne" "ui.log=$one
+Test Case '-[UITests.A testLong]' exceeded execution time allowance of 8 Minutes.
+$end"
+verdict "a test without a result, green alone" 1 "A/testOne was aborted" "ui" "A/testOne" "ui.log=$(started UITests A testOne)
+$end"
+verdict "the step was stopped at its limit" 1 "does not end with a finished test run" "ui" "A/testOne" "ui.log=$one"
+verdict "planned tests never ran" 1 "never ran" "ui" "A/testOne" "ui.log=$one
+$end" "ui.not-run="
+verdict "the step failed, but its tests passed in the retry" 1 "explains the failed step" "ui" "" "ui.log=$one
+$(line UITests A testOne passed)
+$end"
+verdict "one step is explained, the other is not" 1 "no build/test-rest.log" "test test-rest" "B/testTwo" "test.log=$unit
+$end"
+verdict "a failed step without a red test" 1 "without a red test" "test" "" "test.log=error: no simulator"
+verdict "a failed step without a log" 1 "no test log" "test" ""
+STUB_ALONE=skipped verdict "skipped alone" 1 "gave no result alone" "ui" "A/testOne" "ui.log=$one
+$end"
+STUB_ALONE=broken verdict "the repeat did not come about" 1 "not run again (no result alone)" "ui" "A/testOne" "ui.log=$one
+$end"
+RED_STAYS_RED=1 verdict "named tests" 1 "named tests forgives none" "ui" "A/testOne" "ui.log=$one
+$end"
 
 (( fails == 0 )) || { echo "$fails failed"; exit 1; }
 echo "all passed"

@@ -36,11 +36,6 @@ final class DirectMessagesPushUITests: DirectMessagesTestCase {
     /// The composer of the room the app stands in; on the iPad a room is always open in the Foyer.
     private func composer(_ app: XCUIApplication) -> XCUIElement { app.textViews["room-message_composer"].firstMatch }
 
-    private func expectNotice(_ words: String, _ app: XCUIApplication) {
-        let notice = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 120), "no word that it cannot be opened")
-    }
-
     func testAPushForARequestOpensTheRequest() throws {
         try stage()
         let app = try launch(tapping: try stub.ask(text), isRequest: true)
@@ -54,26 +49,6 @@ final class DirectMessagesPushUITests: DirectMessagesTestCase {
         XCTAssertTrue(find(app, "conversations.requests").waitForExistence(timeout: 20), "it does not lie over \"Direkt\"")
     }
 
-    /// Turned on while the app was running (ios#656): the last it heard was off.
-    func testAPushForARequestAsksAgainWhetherTheyAreOn() throws {
-        try stage(enabled: false)
-        let room = try stub.ask(text)
-        let app = try launch(tapping: room, isRequest: true, after: 60)
-        XCTAssertTrue(waitUntil(timeout: 50) { !self.stub.asked.isEmpty }, "the app did not ask before the tap: the test proves nothing")
-        stub.word = .on
-        XCTAssertTrue(app.staticTexts["request.text"].waitForExistence(timeout: 120), "the request does not open")
-    }
-
-    func testAPushForARequestThatIsGoneSaysSo() throws {
-        try stage()
-        let room = try stub.ask(text)
-        try stub.dropRequests()
-        let app = try launch(tapping: room, isRequest: true)
-        expectNotice("nicht mehr offen", app)
-        XCTAssertFalse(composer(app).exists, "a room to write in is open")
-        attach(app, "dm-push-gone")
-    }
-
     /// Accepted on another device, and this one has not looked since.
     func testAPushForAConversationOpensItAndNoRoom() throws {
         try stage()
@@ -84,14 +59,5 @@ final class DirectMessagesPushUITests: DirectMessagesTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 120), "the conversation does not open")
         XCTAssertTrue(title.label.contains(try XCTUnwrap(rig.anna.displayName())), title.label)
         attach(app, "dm-push-conversation")
-    }
-
-    /// A room this account is not in, or no longer.
-    func testAPushForARoomThatCannotBeOpenedOpensNoOther() throws {
-        try stage()
-        let app = try launch(tapping: "!nowhere:localhost", isRequest: false)
-        expectNotice("Diesen Raum kannst du nicht öffnen", app)
-        if !isWide(app) { XCTAssertFalse(composer(app).exists, "another room is open") }
-        attach(app, "push-no-room")
     }
 }

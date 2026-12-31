@@ -294,7 +294,8 @@ final class ChatThreadNewer {
     init(_ pages: ChatThreadPages) { self.pages = pages }
 
     /// Until all of `roots` are found, or nothing newer than `top` is left; false when a page failed.
-    func load(_ roots: Set<String>, top: Date?) async -> Bool {
+    /// Without `roots` everything down to `top`.
+    func load(_ roots: Set<String>?, top: Date?) async -> Bool {
         while let running { _ = await running.value }
         let pages = pages
         isWhole = false
@@ -302,7 +303,7 @@ final class ChatThreadNewer {
             await pages.restart()
             for _ in 0..<ChatThreadPager.pageLimit {
                 do { try await pages.next() } catch { return false }
-                if pages.isAtEnd || roots.isSubset(of: pages.roots) { break }
+                if pages.isAtEnd || roots?.isSubset(of: pages.roots) == true { break }
                 if let top, let oldest = pages.oldest, oldest <= top { break }
             }
             return true

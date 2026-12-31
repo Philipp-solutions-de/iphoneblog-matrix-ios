@@ -296,7 +296,20 @@ Every way into the chat (a link, a mention, a search hit, a push, a row) names a
 lands by origin and layout; `RouterPlacesTests` holds it. All stacks and selections are one value,
 `Router.places`, which a sign-out resets in one assignment.
 
-**Threads work as in Slack.** Under a message with replies, a row shows up to three repliers,
+**One list of blocked people** (ios#609). `BlockedPeople` holds the account's ignore list, from the
+device at the start and from the sync after it (before anything is counted the server says it once,
+asked or with the first news, for a block made elsewhere while the app was closed, ios#625; the SDK's
+listener opens with an empty list at every start, which is nobody's word), and tells
+every place each change once: the comments
+under articles (`DiscussionStore`), the conversations, "Für dich", "Aufholen", and through
+`ChatKitBlocked` the dots, the cards and "Threads". So a block or an unblock on another device
+shows here without a restart. Each place first leaves the person out of what it has. Then it asks
+the server again where the answer depends on the list: Synapse leaves ignored people out of a
+thread's replies, its count and the room's list of threads. An open card of "Aufholen" with nothing
+new left goes from the stack; nothing counts as read because of a block.
+
+**Threads work as in Slack.** Under a message with replies, a row shows up to three people who
+wrote in the thread, the newest first and who started it last (`ChatThreadFaces`, as the web chat),
 "n Antworten" in teal and when the last reply came; unread replies make it bold with a dot. A
 tap on a message opens its thread, also to start one (links, mentions and pictures keep their
 own tap), and the long-press menu offers "Im Thread antworten" first. The visible way in is the
@@ -721,7 +734,11 @@ Folgen writes this rule:
 Off deletes the rule. An underride, not an override: a user's override runs before the server's
 own overrides, so on Synapse it took the highlight off a mention in the thread; after them a
 mention keeps its highlight, and reactions, edits and notices stay quiet. A room set to "Aus"
-(an override) silences its followed threads too. The app reads the followed threads back from
+(an override) silences its followed threads too. The Blog room has a silent `room` rule of the app's
+own, which comes before every underride: there a followed discussion rings only through the two
+overrides `StepRules` adds, on the choice and at every start. The app writes that `room` rule itself
+(`StepRules.silenceBlog`), because the SDK's `setRoomNotificationMode` also deletes every other rule that names the
+room, followed discussions with them (ios#567). The app reads the followed threads back from
 the rules' conditions (`NotificationPrefs.followedThreads`), so a rule the web wrote counts.
 
 **Saved videos** ("Gespeichert", hub#153). #one videos and Wochenrückblicke kept for later, a

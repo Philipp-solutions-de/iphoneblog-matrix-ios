@@ -25,6 +25,8 @@ final class ForYouModel: ObservableObject {
     @Published private(set) var roomNames: [String: String] = [:]
     /// The other one in each conversation of two (hub#234), by room.
     @Published private(set) var partners: [String: Conversation.Person] = [:]
+    /// The newest message of each conversation "Für dich" may show as read (ios#686).
+    @Published private(set) var talks: [String: Talk] = [:]
 
     /// The badge's numbers came (ChatSession.showBadge).
     func setCounted(_ counted: [ReadPushCounts.Timeline: Int]?) {
@@ -98,6 +100,18 @@ final class ForYouModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] in self?.partners = $0 }
             .store(in: &watches)
+        // A step or a block changes which ones there are.
+        Publishers.MergeMany(session.directMessages.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+                             session.rooms.$rooms.map { _ in () }.eraseToAnyPublisher(),
+                             session.mentions.$blocked.map { _ in () }.eraseToAnyPublisher(),
+                             ChatSteps.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher())
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak session] in
+                guard let self, let session else { return }
+                let talks = session.talks(known: self.talks)
+                if talks != self.talks { self.talks = talks }
+            }
+            .store(in: &watches)
         session.rooms.$rooms
             .map { Set($0.filter(\.isMarkedUnread).map(\.id)) }
             .removeDuplicates()
@@ -155,10 +169,17 @@ final class ForYouModel: ObservableObject {
         }
     }
 
+    /// A conversation's newest message, the reader's own included.
+    struct Talk: Equatable {
+        let partner: Conversation.Person
+        let line: String
+        let date: Date
+    }
+
     /// The rows, newest first.
     func conversations(me: String) -> [Conversation] {
         Self.conversations(mentionItems, threads: threads, names: threadNames, me: me, counted: counted, roomNames: roomNames,
-                           partners: partners, dates: Self.newestDate)
+                           partners: partners, talks: talks, dates: Self.newestDate)
     }
 
     /// A timeline's newest post as the red dots know it (ChatNewsStore), nil where not loaded.
@@ -188,6 +209,12 @@ final class ForYouModel: ObservableObject {
         return notifications.filter { joined.contains($0.roomID) }
     }
 
+    /// What "Alle gelesen" reads: the unread notifications the rows show. One in a room the member has
+    /// left is on no row, and gets no receipt (ios#556).
+    func unread(of notifications: [MentionsModel.Mention]) -> [MentionsModel.Mention] {
+        Self.inJoinedRooms(notifications, counted).filter(\.unread)
+    }
+
     /// The rows for these notifications, newest first.
     /// `counted`: the tab's number per timeline (ForYouBadge.perTimeline). With it a room the
     /// server does not name, one the member has left, has no rows (ios#556), and each timeline's
@@ -195,6 +222,7 @@ final class ForYouModel: ObservableObject {
     static func conversations(_ notifications: [MentionsModel.Mention], threads: [InvolvedThread],
                               names: [String: String], me: String, counted: [ReadPushCounts.Timeline: Int]? = nil,
                               roomNames: [String: String] = [:], partners: [String: Conversation.Person] = [:],
+                              talks: [String: Talk] = [:], now: Date = .now,
                               dates: (ReadPushCounts.Timeline) -> Date? = { _ in nil }) -> [Conversation] {
         var grouped: [String: [MentionsModel.Mention]] = [:]
         for note in inJoinedRooms(notifications, counted) { grouped[key(note.roomID, note.conversationRoot), default: []].append(note) }
@@ -204,7 +232,10 @@ final class ForYouModel: ObservableObject {
             conversation(key: key, notes: notes.sorted { $0.date > $1.date }, thread: threadsBy[key], name: names[key],
                          partner: notes.first.flatMap { partners[$0.roomID] }, me: me)
         }
-        if let counted { cover(&rows, counted, names: names, roomNames: roomNames, partners: partners, dates: dates) }
+        if let counted {
+            cover(&rows, counted, names: names, roomNames: roomNames, partners: partners, dates: dates)
+            keepRead(&rows, talks, counted, now: now)
+        }
         return rows.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
     }
 
@@ -240,6 +271,21 @@ final class ForYouModel: ObservableObject {
                                    open: timeline.root.map { .thread(roomID: timeline.roomID, root: $0) } ?? .room(timeline.roomID))
             row.uncovered = missing
             rows.append(row)
+        }
+    }
+
+    /// So long a read conversation stays in "Für dich" after its newest message.
+    static let talkStays: TimeInterval = 30 * 24 * 3600
+
+    /// The server drops a notification that is no mention soon after it was read, so a read
+    /// conversation comes from the app's own list (ios#686). Also while the server still has it, so
+    /// that nothing moves when it goes. It adds to no number. Only conversations: rooms, threads and
+    /// articles are as the server lists them.
+    private static func keepRead(_ rows: inout [Conversation], _ talks: [String: Talk], _ counted: [ReadPushCounts.Timeline: Int], now: Date) {
+        for (room, talk) in talks where counted[.init(roomID: room, root: nil)] == 0 && now.timeIntervalSince(talk.date) <= talkStays {
+            let row = direct(talk.partner, roomID: room, latest: talk.line.isEmpty ? nil : ("", talk.line), date: talk.date, unread: 0)
+            guard let index = rows.firstIndex(where: { $0.id == row.id }) else { rows.append(row); continue }
+            if rows[index].unread == 0, rows[index].date <= row.date { rows[index] = row }
         }
     }
 
@@ -397,7 +443,7 @@ final class ForYouModel: ObservableObject {
         // Taken once, before the first receipt moves them. Each is read as its own "Als gelesen"
         // reads it (hub#205); the list's entries only up to the newest of them.
         let uncovered = conversations(me: session.userID).filter { $0.uncovered > 0 }
-        let isListRead = await session.mentions.markAllRead()
+        let isListRead = await session.mentions.markRead(unread(of: mentionItems))
         guard !uncovered.isEmpty else { return }
         var missed = false
         for conversation in uncovered where await !readUncovered(conversation, session: session) { missed = true }

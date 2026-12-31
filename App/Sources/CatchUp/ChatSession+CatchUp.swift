@@ -28,7 +28,7 @@ extension ChatSession {
         }, roomName: { [weak self] roomID in
             self?.oneRooms.first { $0.id == roomID }?.name ?? self?.rooms.rooms.first { $0.id == roomID }?.name ?? ""
         }, blocked: { [weak self] in
-            Set((try? await self?.client.ignoredUsers()) ?? [])
+            self?.blocked.ids ?? []
         }, me: userID)
     }
 

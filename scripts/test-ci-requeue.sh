@@ -27,6 +27,10 @@ jobs silent.json  "$(job 4 'Build' failure mbp)"
 jobs nomac.json   "$(job 9 'Wait a minute for later pushes' success hosted)" "$(job 5 'Performance tests' cancelled '')"
 jobs nomac-own.json "$(job 5 'Tests (2/10)' cancelled '')" "$(job 3 'Tests (1/10)' failure hosted)"
 jobs byhand.json  "$(job 6 'Performance tests' cancelled '')"
+jobs twice.json   "$(job 1 'Tests (2/4)' failure mac-studio)" "$(job 2 'Tests (3/4)' failure mac-studio-2)"
+jobs mbp.json     "$(job 1 'Tests (2/4)' failure mbp)"
+jobs both.json    "$(job 1 'Tests (2/4)' failure mac-studio)" "$(job 2 'Tests (3/4)' failure mbp-2)"
+jobs like.json    "$(job 1 'Tests (2/4)' failure mac-studio-old)"
 jobs none.json    "$(job 9 'Tests (1/4)' success mbp)"
 run() { printf '{"conclusion":"%s","run_attempt":%s,"run_number":10,"workflow_id":5,"head_branch":"main","event":"push"}' "$1" "$2" > "$tmp/run.json"; }
 echo '{"workflow_runs":[{"run_number":10,"conclusion":"failure"},{"run_number":9,"conclusion":"success"}]}' > "$tmp/alone.json"
@@ -47,7 +51,14 @@ check() { # want, description, conclusion, attempt, jobs file[, runs file]
 check yes "a shard the Studio dropped"         failure 1 dropped.json
 check yes "a runner that lost the server"      failure 1 lost.json
 check yes "dropped again on the rerun"         failure 2 dropped.json
-check no  "third attempt"                      failure 3 dropped.json
+check yes "somebody at the Studio a third time" failure 3 dropped.json
+check yes "and a tenth time, on two instances" failure 10 twice.json
+check no  "but not without end"                failure 20 dropped.json
+check no  "a real red test on a late attempt"  failure 5 mixed.json
+check yes "a job the MacBook Pro dropped"      failure 2 mbp.json
+check no  "the MacBook Pro a third time"       failure 3 mbp.json
+check no  "a third time, not only the Studio"  failure 3 both.json
+check no  "a name that only starts like it"    failure 3 like.json
 check no  "a dropped and a real red test"      failure 1 mixed.json
 check no  "a real red test"                    failure 1 own.json
 check no  "a failure without annotation"       failure 1 silent.json

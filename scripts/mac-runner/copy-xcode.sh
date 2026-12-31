@@ -12,7 +12,7 @@
 # launch and starts the runners (through the power switch on a laptop).
 #
 # Every step checks first, so a run with both Macs in step only reads. It waits, and exits 0,
-# while the target is not reachable (away from home), Game Mode is on here, the target has a
+# while the target is not reachable (away from home), somebody uses this Mac, the target has a
 # newer Xcode than this Mac (this Mac's App Store catches up), or a job runs there (Xcode is
 # replaced only between jobs; an older 27.x keeps working meanwhile).
 set -euo pipefail
@@ -21,10 +21,10 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 log() { echo "$(date '+%F %T') $host: $*"; }
 remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"; }
 
-# Game Mode here: studio-switch.sh leaves this file while it holds the runners. A copy reads
+# This Mac in use: studio-switch.sh leaves this file while it holds the runners. A copy reads
 # Xcode and an 8 GB runtime image from disk, which a game should not share.
 if [[ -f "/Library/Application Support/ci-runner/game-stopped" ]]; then
-    log "Game Mode on here, later"; exit 0
+    log "this Mac is in use, later"; exit 0
 fi
 
 version="$(defaults read /Applications/Xcode.app/Contents/version.plist CFBundleShortVersionString)"

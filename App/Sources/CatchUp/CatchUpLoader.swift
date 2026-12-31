@@ -14,7 +14,10 @@ struct CatchUpCard: Equatable {
         let senderID: String
         var name: String
         let date: Date
-        let post: ChatPost
+        var post: ChatPost
+        /// The post it answers: whose it is, and this one without it.
+        var quoted: Quoted?
+        struct Quoted: Equatable { let senderID: String, without: ChatPost }
     }
 
     /// What stands under one name: a post, or pictures sent together with the text before them, by
@@ -58,6 +61,25 @@ struct CatchUpCard: Equatable {
     var newest: Line? { new.last }
     /// A mention of me among the new ones: its count, as the pill on the dots.
     var mentions: Int?
+
+    /// Nothing of these people: what the card shows from the moment they are blocked until it is
+    /// loaded again (ios#609).
+    func without(_ blocked: Set<String>) -> CatchUpCard {
+        guard !blocked.isEmpty else { return self }
+        func rest(_ lines: [Line]) -> [Line] {
+            lines.filter { !blocked.contains($0.senderID) }.map { line in
+                guard let quoted = line.quoted, blocked.contains(quoted.senderID) else { return line }
+                var line = line
+                line.post = quoted.without
+                line.quoted = nil
+                return line
+            }
+        }
+        var card = self
+        card.before = rest(before)
+        card.new = rest(new)
+        return card
+    }
 }
 
 @MainActor
@@ -72,14 +94,17 @@ final class CatchUpLoader {
     private let title: @MainActor (_ roomID: String, _ root: String?) -> String?
     private let roomName: @MainActor (String) -> String
     /// The people this account blocked: their posts are not on a card, as in the timelines.
-    private let blocked: @MainActor () async -> Set<String>
+    /// A card made with another list than now is made again, so a block from another device counts on
+    /// every card, one waiting behind the current one too (ios#609).
+    private let blocked: @MainActor () -> Set<String>
     private let me: String
-    private var blockedNow: Set<String>?
     private var cards: [ChatNewsStore.Place: CatchUpCard] = [:]
+    /// Who was blocked when each card was made.
+    private var madeWithout: [ChatNewsStore.Place: Set<String>] = [:]
 
     init(api: @escaping API, store: ChatNewsStore, name: @escaping @MainActor (String) async -> String,
          title: @escaping @MainActor (String, String?) -> String?, roomName: @escaping @MainActor (String) -> String,
-         blocked: @escaping @MainActor () async -> Set<String> = { [] }, me: String = "") {
+         blocked: @escaping @MainActor () -> Set<String> = { [] }, me: String = "") {
         self.blocked = blocked
         self.me = me
         self.api = api
@@ -89,12 +114,14 @@ final class CatchUpLoader {
         self.roomName = roomName
     }
 
-    func cached(_ group: CatchUpGroup) -> CatchUpCard? { cards[group.id] }
+    func cached(_ group: CatchUpGroup) -> CatchUpCard? { cards[group.id]?.without(blocked()) }
 
     /// Nil: the server did not answer; the card says so and its buttons still work.
     func card(for group: CatchUpGroup, again: Bool = false) async -> CatchUpCard? {
-        if !again, let known = cards[group.id] { return known }
+        if !again, let known = cards[group.id], madeWithout[group.id] == blocked() { return known }
         let room = "/rooms/\(MatrixREST.segment(group.roomID))"
+        // Before the requests: the server answers by the list as it is now.
+        let hidden = blocked()
         do {
             var events: [[String: Any]]
             var rootEvent: [String: Any]?
@@ -107,13 +134,14 @@ final class CatchUpLoader {
                 events = Self.chunk(try await api("GET", "/_matrix/client/v3\(room)/messages?dir=b&limit=40&filter=\(filter)"))
                     .filter { PushText.threadRoot(ofContent: $0["content"] as? [String: Any] ?? [:]) == nil }
             }
-            if blockedNow == nil { blockedNow = await blocked() }
-            let hidden = blockedNow ?? []
             if let sender = rootEvent?["sender"] as? String, hidden.contains(sender) { rootEvent = nil }
             var card = await build(group, newestFirst: events.filter { Self.isShown($0) && !hidden.contains($0["sender"] as? String ?? "") },
-                                   root: rootEvent)
+                                   root: rootEvent, hidden: hidden)
+            // Blocked or unblocked while it was made: what was asked for is the answer to another list.
+            guard hidden == blocked() else { return await self.card(for: group, again: true) }
             if let fresh = cards[group.id], fresh == card { card = fresh }
             cards[group.id] = card
+            madeWithout[group.id] = hidden
             return card
         } catch {
             return nil
@@ -139,7 +167,7 @@ final class CatchUpLoader {
         return (new, before)
     }
 
-    private func build(_ group: CatchUpGroup, newestFirst events: [[String: Any]], root: [String: Any]?) async -> CatchUpCard {
+    private func build(_ group: CatchUpGroup, newestFirst events: [[String: Any]], root: [String: Any]?, hidden: Set<String>) async -> CatchUpCard {
         let selected = Self.select(newestFirst: events, mineOnly: group.mineOnly) { event in
             let post = ChatNews.Post(id: event["event_id"] as? String ?? "", sender: event["sender"] as? String ?? "",
                                      date: Self.date(event), root: group.root)
@@ -160,14 +188,15 @@ final class CatchUpLoader {
         return CatchUpCard(
             title: name ?? root.map { Self.articleTitle($0) ?? Self.text($0) } ?? roomName(group.roomID),
             roomName: group.root == nil ? nil : roomName(group.roomID),
-            before: await lines(Array(before.prefix(2).reversed()), of: group, known: known),
-            new: await lines(shown, of: group, known: known),
+            before: await lines(Array(before.prefix(2).reversed()), of: group, known: known, hidden: hidden),
+            new: await lines(shown, of: group, known: known, hidden: hidden),
             more: max(0, total - shown.count),
             mentions: mentions)
     }
 
     /// Every name on the card is known before it is drawn, so nothing on it moves later.
-    private func lines(_ events: [[String: Any]], of group: CatchUpGroup, known: [String: [String: Any]]) async -> [CatchUpCard.Line] {
+    private func lines(_ events: [[String: Any]], of group: CatchUpGroup, known: [String: [String: Any]],
+                       hidden: Set<String>) async -> [CatchUpCard.Line] {
         // The answered posts that are not here yet, all asked at once.
         let asked = Set(events.compactMap(ChatPost.quotedID)).subtracting(known.keys).map { id in
             (id, Task { try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(group.roomID))/event/\(MatrixREST.segment(id))") })
@@ -179,12 +208,14 @@ final class CatchUpLoader {
         var lines: [CatchUpCard.Line] = []
         for event in events {
             guard var post = await post(event) else { continue }
+            var quotedLine: CatchUpCard.Line.Quoted?
             // Without the post it answers when that is gone, or its author is blocked.
-            if let quoted = ChatPost.quotedID(event).flatMap({ known[$0] }), !(blockedNow ?? []).contains(quoted["sender"] as? String ?? ""),
+            if let quoted = ChatPost.quotedID(event).flatMap({ known[$0] }), !hidden.contains(quoted["sender"] as? String ?? ""),
                let answered = await self.post(quoted) {
+                quotedLine = .init(senderID: answered.senderID, without: post)
                 post.setQuote(answered, senderName: await name(answered.senderID))
             }
-            lines.append(.init(id: post.id, senderID: post.senderID, name: await name(post.senderID), date: post.date, post: post))
+            lines.append(.init(id: post.id, senderID: post.senderID, name: await name(post.senderID), date: post.date, post: post, quoted: quotedLine))
         }
         return lines
     }

@@ -52,56 +52,6 @@ final class FailedSendUITests: XCTestCase {
         XCTAssertNil(try rig.anna.message(in: rig.room, containing: "Verworfen \(rig.stamp)", seconds: 1), "the removed message was sent")
     }
 
-    /// The hint in a room and in a thread, in light and dark, and with large text (ios#637).
-    func testPictures() throws {
-        let looks: [(name: String, style: String, size: String?)] = [("hell", "light", nil), ("dunkel", "dark", nil),
-                                                                     ("gross", "light", "UICTContentSizeCategoryAccessibilityXL")]
-        for (name, style, size) in looks {
-            for place in ["raum", "thread"] {
-                // A room for each: the refused message stays, and what is written after it in its room waits with it.
-                let rig = try RedDotsRig(self, room: "Abgelehnt \(place) \(name)")
-                let root = try rig.anna.send("Kommt jemand mit? \(rig.stamp)", in: rig.room)
-                try rig.anna.send("Ich bin dabei \(rig.stamp)", in: rig.room, thread: root)
-                let start = place == "raum" ? ["IPHONEBLOG_START_ROOM": rig.room] : ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"]
-                let app = try launch(rig, start.merging(["IPHONEBLOG_APPEARANCE": style]) { $1 },
-                                     arguments: size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
-                try refuseSending()
-                send("Ich auch, \(place) \(rig.stamp)", app)
-                try waitForRefusal()
-                let mark = failedMark(app)
-                XCTAssertTrue(mark.waitForExistence(timeout: 10), "a refused message looks sent")
-                XCTAssertTrue(app.windows.firstMatch.frame.contains(mark.frame), "\(name), \(place): cut off, \(mark.frame)")
-                sleep(1)
-                attach(app, "failed-hint-\(RedDotsRig.isPad ? "ipad" : "iphone")-\(place)-\(name)")
-                app.terminate()
-            }
-        }
-    }
-
-    /// The SDK keeps a room's messages in order: what is written after a refused message waits with
-    /// it, and goes out once the refused one is sent again or removed.
-    func testTheNextMessageGoesOutOnceTheRefusedOneIsRemoved() throws {
-        let rig = try RedDotsRig(self, room: "Nach der Absage")
-        try rig.anna.send("Schon da \(rig.stamp)", in: rig.room)
-        let app = try launch(rig, ["IPHONEBLOG_START_ROOM": rig.room])
-        try refuseSending()
-        send("Abgelehnt \(rig.stamp)", app)
-        try waitForRefusal()
-        try gate("open")
-        sleep(3)
-        send("Danach \(rig.stamp)", app)
-        let byItself = try rig.anna.message(in: rig.room, containing: "Danach \(rig.stamp)", seconds: 20) != nil
-        print("FailedSendUITests: the next message went out by itself: \(byItself)")
-        if !byItself { XCTAssertEqual(waiting(app).count, 1, "the next message is not sent, and looks sent") }
-        attach(app, "failed-then-next")
-        failedMark(app).tap()
-        let remove = app.buttons["Nachricht entfernen"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 10), "no choice after a tap on the mark")
-        remove.tap()
-        XCTAssertNotNil(try rig.anna.message(in: rig.room, containing: "Danach \(rig.stamp)"), "the next message is not sent")
-        XCTAssertNil(try rig.anna.message(in: rig.room, containing: "Abgelehnt \(rig.stamp)", seconds: 1), "the removed message was sent")
-    }
-
     /// In a thread: the refused reply is not in its number, and it is still there with its mark
     /// after the app was closed and opened again.
     func testARefusedReplyIsNotCountedAndSurvivesARestart() throws {

@@ -18,9 +18,10 @@
 # only a free instance**: each Mac has one for CI (docs/mac-runner.md, "Simulator slots"), so a
 # shard sent to the MacBook Pro's second instance beside a busy one waited there for up to 33
 # minutes while the Mac Studio was idle (2026-12-23). So one shard goes to the MacBook Pro while
-# none of its instances is busy, one to the Mac Studio while that is free, the rest to the first
-# free instance on either. The Mac Studio's runners are offline while Game Mode is on (studio-switch.sh,
-# Thorsten 2026-12-03); then a job for `[self-hosted, macOS]` waits for the MacBook Pro.
+# none of its instances is busy, the rest to the first free instance on either Mac. **No job is
+# sent to the Mac Studio by its own label** (2026-12-30): its runners go offline whenever somebody
+# uses it (studio-switch.sh), and a job that names it would wait there for hours. For
+# `[self-hosted, macOS]` the Studio helps while it is free, and the MacBook Pro takes the rest.
 # The TestFlight jobs go to the MacBook Pro while any of its instances is online, busy or not,
 # and to GitHub's Mac otherwise (Thorsten, 2026-12-04: his Mac, the Apple key may live there).
 # Outputs go to stdout for $GITHUB_OUTPUT, the reason to stderr.
@@ -32,7 +33,6 @@
 #   MAC_RUNNER     the repository variable: "off" sends every job to GitHub
 #   FIRST          the Mac that comes first (default mbp); its label and name prefix
 #   MACS           every Mac's label and name prefix (default "mbp mac-studio")
-#   SECOND         shards only: the Mac that takes the next shard (default mac-studio)
 #   WHERE          shards only: what "Pick a runner" answered (mac or hosted)
 #   SHARDS         shards only: their numbers as a JSON list, or how many (default 4)
 #   HELPER         shards only: "on" (the repository variable HELPER_SHARDS) lets an idle helper
@@ -52,12 +52,11 @@ set -euo pipefail
 hosted='"xcode-27"'
 mac='["self-hosted","macOS"]'
 first="${FIRST:-mbp}"
-second="${SECOND:-mac-studio}"
 read -r -a macs <<<"${MACS:-mbp mac-studio}"
 uploader="$first"   # the TestFlight upload's Mac: a pause never moves it to another one
 
-# A paused Mac drops out of the list; the first and second Macs are taken from what is left, and
-# the shared label names the one Mac left, or GitHub when none is.
+# A paused Mac drops out of the list; the first Mac is taken from what is left, and the
+# shared label names the one Mac left, or GitHub when none is.
 paused=" $(tr ',' ' ' <<<"${MACS_PAUSED:-}") "
 is_paused() { [[ "$paused" == *" $1 "* ]]; }
 left=()
@@ -65,10 +64,6 @@ for m in "${macs[@]}"; do is_paused "$m" || left+=("$m"); done
 if (( ${#left[@]} < ${#macs[@]} )); then
     macs=(${left[@]+"${left[@]}"})
     is_paused "$first" && first="${macs[0]:-}"
-    if is_paused "$second" || [[ "$second" == "$first" ]]; then
-        second=""
-        for m in ${macs[@]+"${macs[@]}"}; do [[ "$m" == "$first" ]] || { second="$m"; break; }; done
-    fi
     case "${#macs[@]}" in
     0) mac="$hosted" ;;
     1) mac="[\"self-hosted\",\"${macs[0]}\"]" ;;
@@ -76,7 +71,6 @@ if (( ${#left[@]} < ${#macs[@]} )); then
     echo "paused (MACS_PAUSED):$paused; jobs for our Macs go to ${mac}" >&2
 fi
 first_on="[\"self-hosted\",\"$first\"]"
-second_on="[\"self-hosted\",\"$second\"]"
 
 title() { # label → what the reason calls it
     case "$1" in mbp) echo "the MacBook Pro" ;; mac-studio) echo "the Mac Studio" ;; *) echo "the Mac $1" ;; esac
@@ -145,12 +139,11 @@ if [[ "${1:-}" == shards ]]; then
         helper="$(jq -r 'if any(.runners[]; (.name | test("^helper-[0-9a-f]{6}$")) and .status == "online" and (.busy | not)) then "yes" else "" end' <<<"$json")"
         [[ -z "$helper" ]] || echo "mac: a helper Mac is idle and takes unit tests off shard 1" >&2
     fi
-    here="$(slot_of "$first" "$json")" there="$(slot_of "$second" "$json")"
+    here="$(slot_of "$first" "$json")"
     (( here <= n )) || here=$n
-    (( here + there <= n )) || there=$((n - here))
-    echo "mac: simulator slot free: $(title "$first") $here, $(title "$second") $there; $((n - here - there)) shard(s) to the first free instance on either Mac" >&2
+    echo "mac: simulator slot free on $(title "$first"): $here; $((n - here)) shard(s) to the first free instance on any of our Macs" >&2
     matrix $(for i in $(seq 1 "$n"); do
-        if (( i <= here )); then echo "$first_on"; elif (( i <= here + there )); then echo "$second_on"; else echo "$mac"; fi
+        if (( i <= here )); then echo "$first_on"; else echo "$mac"; fi
     done)
     exit 0
 fi

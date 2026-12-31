@@ -686,20 +686,35 @@ final class ReaderPlaceTests: XCTestCase {
         try await read(at: .middle)
         let end = -table.adjustedContentInset.top, start = table.contentOffset.y
         XCTAssertGreaterThan(start, end + 500, "the list is too near its end")
-        store.state.timelineState.scrollToBottomPublisher.send(())
-        for _ in 0..<200 where table.contentOffset.y == start { try await wait(0.005) }
-        store.show(Array(101...181), lines: short(101...181), block: 101)
-        var came = false, onItsWay = false
-        for _ in 0..<200 where !came {
-            came = table.numberOfRows(inSection: 1) == 81
-            onItsWay = came && table.isScrollAnimating && table.contentOffset.y > end + 80
-            if !came { try await wait(0.002) }
+        // The message goes off with the glide's first step. On a busy Mac the glide can be over before the table has
+        // taken it: that round proves nothing, and the next one follows, six at most.
+        var onItsWay = false
+        for number in 181...186 {
+            let lines = short(101...number)
+            var isSent = false
+            let moves = table.observe(\.contentOffset) { [store] table, _ in
+                MainActor.assumeIsolated {
+                    guard table.isScrollAnimating else { return }
+                    if !isSent {
+                        isSent = true
+                        store?.show(Array(101...number), lines: lines, block: 101)
+                    } else if table.contentOffset.y > end + 80, table.numberOfRows(inSection: 1) == number - 100 {
+                        onItsWay = true
+                    }
+                }
+            }
+            defer { moves.invalidate() }
+            store.state.timelineState.scrollToBottomPublisher.send(())
+            try await until("the list is on its way") { isSent }
+            try await arrived(number - 100)
+            try await wait(2)
+            XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "round \(number - 180)")
+            XCTAssertNotNil(top(of: number), "round \(number - 180): the new message is not on screen: \(shown())")
+            guard !onItsWay else { break }
+            table.contentOffset.y = start
+            try await wait(0.2)
         }
-        XCTAssertTrue(came, "the message did not come")
-        XCTAssertTrue(onItsWay, "the message did not come during the scroll, so this proves nothing: \(table.contentOffset.y) from \(start)")
-        try await wait(2)
-        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
-        XCTAssertNotNil(top(of: 181), "the new message is not on screen: \(shown())")
+        XCTAssertTrue(onItsWay, "in no round did the message come during the scroll, so this proves nothing")
     }
 
     // MARK: A row changes its height

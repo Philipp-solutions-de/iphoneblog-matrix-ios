@@ -115,6 +115,9 @@ final class ChatKitHostTests: XCTestCase {
         let found = await adapter.erasedReplies(roomID: "!one", rootEventID: "$t")
         XCTAssertEqual(found, [ChatErasedReply(eventID: "$gone", date: Date(timeIntervalSince1970: 1000))])
         XCTAssertEqual(app.calls, ["erasedReplies !one $t"])
+        // What a card or the Threads list asks again waits as the app's own requests do (ios#608).
+        await adapter.waitToAskAgain(.seconds(2))
+        XCTAssertEqual(app.calls.last, "waitToAskAgain \(Duration.seconds(2))")
 
         var gone: ChatHostSpy? = ChatHostSpy()
         let orphan = HostAdapter(gone!)
@@ -170,4 +173,5 @@ final class ChatHostSpy: ChatHost {
         calls.append("erasedReplies \(roomID) \(rootEventID)")
         return [.init(eventID: "$gone", date: Date(timeIntervalSince1970: 1000))]
     }
+    func waitToAskAgain(_ pause: Duration) async { calls.append("waitToAskAgain \(pause)") }
 }

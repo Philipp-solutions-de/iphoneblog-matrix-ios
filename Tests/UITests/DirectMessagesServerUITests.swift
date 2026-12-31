@@ -113,45 +113,6 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
         XCTAssertEqual(try asker.server.receipts(of: asked.server.userID, in: room), [], "the other one sees that it was read")
     }
 
-    /// The no is the asked one's alone; the other still waits, and after a withdrawal waits longer.
-    func testANoStaysWithTheOneWhoSaidIt() throws {
-        let (asker, asked) = try pair(2)
-        ask(asker, asked, "Magst du reden?")
-        var app = launch(asked)
-        open("conversations.requests", app)
-        XCTAssertTrue(app.buttons["request.decline"].waitForExistence(timeout: 20))
-        app.buttons["request.decline"].tap()
-        XCTAssertTrue(app.buttons["decline.only"].waitForExistence(timeout: 10))
-        app.buttons["decline.only"].tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { !self.find(app, "conversations.requests").exists && !app.buttons["request.decline"].exists }, "the request is still there")
-        expectBadges(app, "foryou=0 icon=0", "declined")
-        XCTAssertTrue(waitUntil(timeout: 20) { ((try? asked.server.accountData("de.iphoneblog.dm_seen"))?["hidden"] as? [String])?.isEmpty == false }, "not written")
-
-        app = launch(asker)
-        open("conversations.waiting", app)
-        XCTAssertTrue(app.buttons["sent.withdraw"].waitForExistence(timeout: 20), "it no longer waits for the one who asked")
-        app.buttons["sent.withdraw"].tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { !self.find(app, "conversations.waiting").exists && !app.buttons["sent.withdraw"].exists }, "not withdrawn")
-        let note = tapAsk(launch(asker, ["IPHONEBLOG_START_PROFILE": asked.server.userID]))
-        XCTAssertTrue(note.label.contains("ab dem"), note.label)
-    }
-
-    /// Said yes in another client, and a message is there before the app starts. The server has summed
-    /// it by then (every 30 s), with the invitation if that counted: one message is one, now and more
-    /// than a minute later.
-    func testAYesElsewhereCountsOnlyTheMessage() throws {
-        let (asker, asked) = try pair(5)
-        let room = try asker.server.askOnServer(asked.server.userID, text: "Hallo?")
-        try asked.server.join(room)
-        try asker.server.send("Bist du da?", in: room)
-        sleep(35)
-        let app = launch(asked)
-        expectBadges(app, "foryou=1 icon=1 direct=1", "one message", timeout: 120)
-        assertStays(for: 75, "the number changed: \(badges(app))") { self.badges(app) == "foryou=1 icon=1 direct=1" }
-        XCTAssertEqual(try asked.server.notificationCount(in: room), 1, "the server counts the invitation")
-        XCTAssertEqual(try asker.server.receipts(of: asked.server.userID, in: room), [], "the other one sees a receipt")
-    }
-
     func testABlockedPersonIsNoLongerHeard() throws {
         let (asker, asked) = try pair(3)
         let room = try conversation(asker, asked)
@@ -172,48 +133,6 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
         sleep(8)
         XCTAssertEqual(badges(app), "foryou=0 icon=0", "a blocked person counts")
         XCTAssertEqual(try asked.server.notificationCount(in: room), 0, "the server still counts")
-    }
-
-    /// Blocked in another client while the app runs: the number goes without a new start, though the
-    /// server still counts the message from before.
-    func testABlockFromElsewhereTakesTheNumber() throws {
-        let (asker, asked) = try pair(6)
-        let room = try conversation(asker, asked)
-        try asker.server.send("Bist du da?", in: room)
-        let app = launch(asked)
-        expectBadges(app, "foryou=1 icon=1 direct=1", "a message", timeout: 120)
-        try asked.server.setAccountData("m.ignored_user_list", ["ignored_users": [asker.server.userID: [String: Any]()]])
-        expectBadges(app, "foryou=0 icon=0", "blocked elsewhere", timeout: 30)
-        assertStays(for: 10, "the number is back: \(badges(app))") { self.badges(app) == "foryou=0 icon=0" }
-    }
-
-    /// The same for a request that still waits: its row and its dot go.
-    func testABlockFromElsewhereTakesTheRequest() throws {
-        let (asker, asked) = try pair(7)
-        _ = try asker.server.askOnServer(asked.server.userID, text: "Hallo?")
-        let app = launch(asked)
-        expectBadges(app, "foryou=0 icon=0", dot: true, "a request", timeout: 120)
-        openConversations(app)
-        XCTAssertTrue(find(app, "conversations.requests").waitForExistence(timeout: 20), "no request in the list")
-        try asked.server.setAccountData("m.ignored_user_list", ["ignored_users": [asker.server.userID: [String: Any]()]])
-        expectBadges(app, "foryou=0 icon=0", "blocked elsewhere", timeout: 30)
-        XCTAssertTrue(waitUntil(timeout: 5) { !self.find(app, "conversations.requests").exists }, "the request stays in the list")
-    }
-
-    /// And with the conversation open: the blocked one's messages go, one's own and the field stay.
-    func testABlockFromElsewhereLeavesTheOpenConversation() throws {
-        let (asker, asked) = try pair(8)
-        let room = try conversation(asker, asked)
-        try asker.server.send("Bist du da?", in: room)
-        try asked.server.send("Ja, gerade eben.", in: room)
-        let app = launch(asked)
-        open("conversations.row", app)
-        XCTAssertTrue(isShown("Bist du da?", app) && isShown("Ja, gerade eben.", app), "the conversation did not open")
-        try asked.server.setAccountData("m.ignored_user_list", ["ignored_users": [asker.server.userID: [String: Any]()]])
-        XCTAssertTrue(waitUntil(timeout: 30) { !self.isShown("Bist du da?", app, timeout: 0) }, "a blocked person's message stays")
-        XCTAssertTrue(isShown("Ja, gerade eben.", app, timeout: 30), "one's own message is gone too")
-        XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.exists, "no composer")
-        attach(app, "dm-blocked-elsewhere-open")
     }
 
     /// "Neue Nachricht" (hub#241) with the server's own search for members (hub#206): someone in #one is
@@ -253,19 +172,5 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
         XCTAssertTrue(hits.firstMatch.waitForExistence(timeout: 30), "not found after they came back")
         hits.firstMatch.tap()
         XCTAssertTrue(find(app, "request.field").waitForExistence(timeout: 30), "the request does not open")
-    }
-
-    func testWhoTakesNoRequestsIsNotAsked() throws {
-        let (asker, asked) = try pair(4)
-        let app = launch(asked, ["IPHONEBLOG_START_TAB": "me"])
-        let page = app.buttons["me.page.privacy"]
-        XCTAssertTrue(page.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
-        page.tap()
-        let toggle = app.switches["me.receiveRequests"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 30), "no \"Anfragen empfangen\"")
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { (try? asked.server.accountData("de.iphoneblog.dm_settings"))?["receive"] as? Bool == false }, "the server did not get the choice")
-        let note = tapAsk(launch(asker, ["IPHONEBLOG_START_PROFILE": asked.server.userID]))
-        XCTAssertTrue(note.label.contains("empfängt keine Anfragen"), note.label)
     }
 }

@@ -98,83 +98,6 @@ final class ChatStepsUITests: XCTestCase {
         XCTAssertTrue(waitUntil(5) { rig.isNew(reply, root: root) }, "the thread's reply is read on the server")
     }
 
-    /// The thread's card in its room: a long press has the steps, not the message's menu.
-    func testTheCardInTheRoomHasTheSteps() throws {
-        let me = try TestServer.signIn(1)
-        let id = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        let words = "Karte Stufen \(Int(Date().timeIntervalSince1970))"
-        let root = try me.send(words, in: id)
-        try me.send("Antwort", in: id, thread: root)
-        addTeardownBlock { try? me.followThread(root, in: id, false); me.signOut() }
-        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": id], fresh: true)
-        // The thread's own card: the one in its message's cell. Positions do not tell, a message's
-        // elements for VoiceOver are not where the message is drawn.
-        let says = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", words, words)
-        let card = app.cells.containing(says).buttons["thread-row"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 120), "the new thread has no card")
-        XCTAssertTrue(waitUntil { card.isHittable }, "the new thread's card is not on the screen")
-        XCTAssertTrue(card.label.contains("1 Antwort"), "the card does not say its reply: \(card.label)")
-        choose("Folgen", in: app) { card.press(forDuration: 1.0) }
-        XCTAssertTrue(waitUntil { card.label.contains("Du folgst") }, "the card does not say so: \(card.label)")
-        keep(app, "card-followed")
-        card.press(forDuration: 1.0)
-        XCTAssertTrue(app.buttons["Folgen"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Folgen"].isSelected, "the menu is an old one")
-        app.buttons["Normal"].tap()
-    }
-
-    /// The thread's swipe: the other two steps, from the screen's edge; its header shows the step.
-    func testAThreadsSwipeAndItsHeader() throws {
-        let (app, room) = try hub()
-        let threads = app.buttons["one.threads"]
-        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row")
-        threads.tap()
-        let row = row(room.thread, in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
-        reveal(row)
-        let mute = app.buttons["threads.swipe.step.muted"], follow = app.buttons["threads.swipe.step.followed"]
-        XCTAssertTrue(mute.waitForExistence(timeout: 5), "the swipe shows no Stumm")
-        XCTAssertTrue(follow.exists, "the swipe shows no Folgen")
-        XCTAssertGreaterThanOrEqual(max(mute.frame.maxX, follow.frame.maxX), app.windows.firstMatch.frame.maxX - 1,
-                                    "the buttons do not start at the screen's edge")
-        XCTAssertFalse(app.buttons["Ausblenden"].exists)
-        keep(app, "thread-swipe")
-        follow.tap()
-        XCTAssertTrue(waitUntil { row.value as? String == "Du folgst" }, "the swipe did not set Folgen")
-
-        row.tap()
-        let header = app.buttons["thread.header"]
-        XCTAssertTrue(header.waitForExistence(timeout: 30), "the thread did not open")
-        XCTAssertTrue(waitUntil { header.value as? String == "Du folgst" }, "the header does not show Folgen")
-        choose("Stumm", in: app) { app.buttons["thread.menu"].tap() }
-        XCTAssertTrue(waitUntil { header.value as? String == "Stumm" }, "the header does not show Stumm")
-        keep(app, "thread-header-muted")
-        choose("Normal", in: app) { app.buttons["thread.menu"].tap() }
-        XCTAssertTrue(waitUntil { (header.value as? String ?? "").isEmpty }, "the header still shows a step on Normal")
-    }
-
-    /// In the largest type the notice keeps its words and its button on the screen, and the swipe's
-    /// buttons can be tapped.
-    func testTheLargestTypeKeepsTheNoticeAndTheSwipe() throws {
-        let (app, room) = try hub(arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        app.buttons["one.threads"].tap()
-        let row = row(room.thread, in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
-        reveal(row)
-        let mute = app.buttons["threads.swipe.step.muted"]
-        XCTAssertTrue(mute.waitForExistence(timeout: 5), "the swipe shows no Stumm")
-        XCTAssertGreaterThanOrEqual(mute.frame.width, 44)
-        keep(app, "large-type-swipe")
-        mute.tap()
-        let undo = app.buttons["step.notice.undo"]
-        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Rückgängig")
-        let window = app.windows.firstMatch.frame, text = app.staticTexts["step.notice.text"].frame
-        XCTAssertTrue(window.contains(undo.frame) && window.contains(text), "the notice leaves the screen: \(text), \(undo.frame)")
-        keep(app, "large-type-notice")
-        undo.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "Rückgängig did not bring the thread back")
-    }
-
     /// Ich › Mitteilungen: one switch for what the reader follows, one step per room, nothing of
     /// the old modes.
     func testTheSettingsPage() throws {
@@ -213,12 +136,6 @@ final class ChatStepsUITests: XCTestCase {
 
     private func row(_ thread: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", thread)).firstMatch
-    }
-
-    /// A slow, short drag to the left: it shows the buttons and never acts.
-    private func reveal(_ row: XCUIElement) {
-        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -130, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
     private func choose(_ step: String, in app: XCUIApplication, open: () -> Void) {

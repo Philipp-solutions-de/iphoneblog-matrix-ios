@@ -24,6 +24,8 @@ final class ChatNewsLoader {
     private let threadFlags: (_ roomID: String, _ content: [String: Any]) -> Void
     /// An answer brought the account's hint (ReadHint).
     var hintAnswered: ((_ content: [String: Any]) -> Void)?
+    /// An answer brought the account's list of blocked people. Told before the marks show.
+    var blockedAnswered: ((Set<String>) -> Void)?
     /// A room or thread opened and not all it needs could be asked for (`want`).
     var leftOpen: () -> Void = { }
 
@@ -215,6 +217,9 @@ final class ChatNewsLoader {
         let data = (answer["extensions"] as? [String: Any])?["account_data"] as? [String: Any]
         for item in data?["global"] as? [[String: Any]] ?? [] where item["type"] as? String == "de.iphoneblog.read_hint" {
             hintAnswered?(item["content"] as? [String: Any] ?? [:])
+        }
+        if (data?["global"] as? [[String: Any]])?.contains(where: { $0["type"] as? String == "m.ignored_user_list" }) == true {
+            blockedAnswered?(feed.account.ignored)
         }
         for (room, items) in data?["rooms"] as? [String: [[String: Any]]] ?? [:] {
             for item in items where item["type"] as? String == "de.iphoneblog.marked_unread_threads" {

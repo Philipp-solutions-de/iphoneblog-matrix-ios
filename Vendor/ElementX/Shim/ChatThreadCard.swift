@@ -132,7 +132,9 @@ struct ChatThreadCard<Avatars: View>: View {
     private func footer(icon: Bool, time: String?, room: String?, avatars showAvatars: Bool = true) -> some View {
         HStack(spacing: 8) {
             if icon { ChatThreadCardIcon(size: 15) }
-            if showAvatars { HStack(spacing: -6) { avatars() } }
+            // One size at every text size: a picture would grow with it (`LoadableAvatarImage`), the letters
+            // beside it and `faceHeight` do not, and the card got taller as the picture's face came (ios#608).
+            if showAvatars { HStack(spacing: -6) { avatars() }.dynamicTypeSize(.large) }
             Text(countText ?? ChatKitStrings.replies(count))
                 .font(.system(size: density == .compact ? 13 : 14, weight: .bold))
                 .foregroundStyle(style.colors.accent)
@@ -166,7 +168,12 @@ struct ChatThreadCard<Avatars: View>: View {
         }
         .font(.system(size: 13))
         .foregroundStyle(style.colors.ink3)
+        // As tall with no face yet as with three, so a face that loads late moves nothing (ios#608).
+        .frame(minHeight: showAvatars ? Self.faceHeight : nil)
     }
+
+    /// The faces' height (ChatKitStyle.Metrics.summaryAvatar), kept from the first drawing on.
+    static var faceHeight: CGFloat { ChatKitStyle.current.metrics.summaryAvatar }
 }
 
 /// The two-bubble mark of a thread, in teal.

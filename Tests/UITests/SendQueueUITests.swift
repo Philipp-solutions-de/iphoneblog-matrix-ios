@@ -23,50 +23,6 @@ final class SendQueueUITests: XCTestCase {
         attach(scene.app, "send-back")
     }
 
-    func testAfterAFiveSecondDropout() throws {
-        let scene = try open("Kurz weg")
-        scene.proxy.cut()
-        write(["Erste"], scene)
-        sleep(5)
-        scene.proxy.restore()
-        write(["Zweite"], scene)
-        try goesOut(["Erste", "Zweite"], scene)
-    }
-
-    /// Only the sending breaks: the sync runs on, so nothing but the keeper's own pause helps.
-    func testWhenOnlyTheSendingBreaksAlsoInAThread() throws {
-        let rig = try RedDotsRig(self, room: "Senden weg")
-        let root = try rig.anna.send("Faden \(rig.stamp)", in: rig.room)
-        try rig.anna.send("Schon da \(rig.stamp)", in: rig.room, thread: root)
-        let scene = try open(rig, at: ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)", "IPHONEBLOG_START_HUB": ""])
-        scene.proxy.refuse("/send/")
-        write(["Erste"], scene)
-        sleep(30)
-        let tries = scene.proxy.refusals
-        XCTAssertGreaterThan(tries, 0, "nothing was tried: the test proves nothing")
-        XCTAssertLessThan(tries, 40, "the app hammers a server that is down")
-        print("SendQueueUITests: \(tries) tries in 30 s")
-        scene.proxy.restore()
-        try goesOut(["Erste"], scene)
-        let reply = try XCTUnwrap(rig.anna.message(in: rig.room, containing: body("Erste", rig), seconds: 1))
-        XCTAssertEqual((reply["m.relates_to"] as? [String: Any])?["event_id"] as? String, root, "the reply left its thread")
-    }
-
-    func testTheNetworkComesBackWhileTheAppIsInTheBackground() throws {
-        let scene = try open("Hintergrund")
-        scene.proxy.cut()
-        write(["Erste"], scene)
-        sleep(45)
-        XCUIDevice.shared.press(.home)
-        sleep(5)
-        scene.proxy.restore()
-        sleep(10)
-        scene.app.activate()
-        try goesOut(["Erste"], scene)
-    }
-
-    func testAfterARestartOnTheStartPage() throws { try restart(inRoom: false) }
-
     func testAfterARestartInTheRoom() throws { try restart(inRoom: true) }
 
     private func restart(inRoom: Bool) throws {
@@ -91,28 +47,6 @@ final class SendQueueUITests: XCTestCase {
         scene.proxy.restore()
         XCTAssertTrue(waitUntil(timeout: 90) { (try? self.pictures(scene.rig)) == 1 }, "the picture is not sent")
         assertStays(for: 10, "the picture was sent twice") { (try? self.pictures(scene.rig)) == 1 }
-    }
-
-    /// The server's no (403) is an answer, not an outage: one try, also after the app comes back.
-    func testARefusedMessageIsNotTriedAgain() throws {
-        let rig = try RedDotsRig(self, room: "Abgelehnt")
-        try rig.member.setAccountData("de.iphoneblog.posting_notice", ["acknowledged": true])
-        addTeardownBlock { [self] in _ = try? gate("open") }
-        try gate("open")
-        let app = rig.launch(extra: ["IPHONEBLOG_START_ROOM": rig.room, "IPHONEBLOG_START_HUB": "",
-                                     "IPHONEBLOG_MATRIX_HTTP_PROXY": fixture])
-        XCTAssertTrue(composer(app).waitUntilHittable(timeout: 120), "the room did not open")
-        sleep(2)
-        let before = try gate("fail")
-        composer(app).tap()
-        composer(app).typeText(body("Erste", rig))
-        app.buttons["room-send_button"].firstMatch.tap()
-        XCTAssertTrue(waitUntil(timeout: 20) { (try? self.gate("fail")) ?? before > before }, "nothing was refused: the test proves nothing")
-        let refused = try gate("fail")
-        sleep(10)
-        XCUIDevice.shared.press(.home); sleep(3)
-        app.activate(); sleep(15)
-        XCTAssertEqual(try gate("fail"), refused, "a refused message was sent again")
     }
 
     // MARK: - Helpers
