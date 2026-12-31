@@ -23,6 +23,8 @@ final class ChatNewsRoomAskTests: XCTestCase {
         var ignored: [String] = []
         var muted: [String] = []
         var failures: [String: Error] = [:]
+        /// Events no page and no answer holds, by their time.
+        var known: [String: Int] = [:]
         var log: [String] = []
         /// Called before each answer.
         var watch: ((String) -> Void)?
@@ -82,6 +84,7 @@ final class ChatNewsRoomAskTests: XCTestCase {
                 answer = ["notifications": all.map { ["room_id": $0.0, "ts": time($0.1), "event": served($0.1, in: $0.0), "actions": ["notify"], "read": false] as [String: Any] }]
             case "event":
                 let wanted = path.components(separatedBy: "/event/").last?.removingPercentEncoding
+                if let time = wanted.flatMap({ known[$0] }) { answer = ["event_id": wanted ?? "", "origin_server_ts": time]; break }
                 guard let event = events.first(where: { self.id($0) == wanted }) else { throw Refusal(status: 404) }
                 answer = served(event, in: id)
             default: throw Refusal(status: 404)
@@ -785,5 +788,151 @@ final class ChatNewsRoomAskTests: XCTestCase {
         for thread in room.threads.indices {
             for index in room.threads[thread].replies.indices where room.threads[thread].replies[index].id == id { room.threads[thread].replies[index].isDeleted = true }
         }
+    }
+
+    // MARK: A new post nobody has answered (C1, hub#257)
+
+    /// The account's own state on top, as the app has it.
+    private func session(_ settings: ChatSteps.Settings = .init()) -> (loader: ChatNewsLoader, sender: ReadSender, store: ChatNewsStore) {
+        let defaults = UserDefaults(suiteName: "NewPost")! // swiftlint:disable:this force_unwrapping
+        defaults.removePersistentDomain(forName: "NewPost")
+        let state = ReadState(defaults: defaults)
+        state.signIn(userID: Self.me, receipts: { _, _ in [] }, eventTime: { _, _ in nil })
+        let store = ChatNewsStore(around: .init(readUpTo: { state.readUpTo(roomID: $0, scope: $1) }, steps: { settings }))
+        let loader = ChatNewsLoader(userID: Self.me, store: store, api: { [server] in try await server.api($0, $1, $2) },
+                                    status: { ($0 as? Server.Refusal)?.status }, clock: { Date(timeIntervalSince1970: 999) }, threadFlags: { _, _ in })
+        let sender = ReadSender(userID: Self.me, store: store, state: state, defaults: defaults, send: { _, _, _ in }, isRefused: { _ in true },
+                                clearRoomMark: { _ in }, clearThreadMark: { _, _ in })
+        return (loader, sender, store)
+    }
+
+    /// The cards in "Aufholen": "room", or a thread's root.
+    private func cards(_ store: ChatNewsStore) -> [String] {
+        CatchUpGroups.current(in: store, .init(rooms: [Self.room])).map { $0.root ?? "room" }.sorted()
+    }
+
+    /// Everything is read: two posts, and three replies to the first.
+    private func readRoom() {
+        server.add([Self.event(1), Self.event(2)] + (3...5).map { Self.event($0, in: 1) })
+        server.receipts[Self.room] = [(2, "main"), (5, "$1")]
+    }
+
+    func testC1ANewPostWithoutAReplyIsNewInItsRoom() async {
+        readRoom()
+        let app = session()
+        await app.loader.refresh()
+        XCTAssertEqual(app.store.mark(roomID: Self.room), ChatNews.Mark.none)
+        XCTAssertEqual(cards(app.store), [])
+        server.add([Self.event(10)])
+        await app.loader.refresh()
+        XCTAssertEqual(app.store.mark(roomID: Self.room), .dot)
+        XCTAssertEqual(cards(app.store), ["room"])
+    }
+
+    func testC1ANewPostWithAReplyAtOnceIsNewInItsRoomToo() async {
+        readRoom()
+        let app = session()
+        await app.loader.refresh()
+        server.add([Self.event(10), Self.event(11, by: Self.bert, in: 10)])
+        await app.loader.refresh()
+        XCTAssertEqual(cards(app.store), ["$10", "room"])
+        // "Gelesen" on the thread's card reads its replies, not the post in the room.
+        await app.sender.read(.marked("$11", root: "$10"), roomID: Self.room, date: Date(timeIntervalSince1970: 11))
+        XCTAssertEqual(app.store.mark(roomID: Self.room), .dot)
+        XCTAssertEqual(cards(app.store), ["room"])
+    }
+
+    func testC1ReadingAndAnsweringInAnotherThreadLeavesTheNewPostNew() async {
+        readRoom()
+        let app = session()
+        await app.loader.refresh()
+        server.add([Self.event(10), Self.event(11, in: 1)])
+        await app.loader.refresh()
+        XCTAssertEqual(cards(app.store), ["$1", "room"])
+        for id in ["$11", "$1"] { await app.sender.read(.seen(id, root: "$1"), roomID: Self.room, date: Date(timeIntervalSince1970: id == "$1" ? 1 : 11)) }
+        server.add([Self.event(12, by: Self.me, in: 1), Self.reaction(13, to: 10)])
+        await app.loader.refresh()
+        XCTAssertEqual(app.store.mark(roomID: Self.room), .dot)
+        XCTAssertEqual(cards(app.store), ["room"])
+    }
+
+    /// Away or started anew, with more replies since than one answer holds: the post is in no answer, only further back.
+    func testC1ANewPostBehindManyRepliesIsNewAfterAGapAndAfterAStart() async {
+        readRoom()
+        let app = session()
+        await app.loader.refresh()
+        server.add([Self.event(10)] + (11...80).map { Self.event($0, in: 1) })
+        await app.loader.refresh()
+        XCTAssertEqual(app.store.mark(roomID: Self.room), .dot)
+        XCTAssertEqual(cards(app.store), ["$1", "room"], "after a gap")
+        await app.sender.read(.thread("$1"), roomID: Self.room)
+        XCTAssertEqual(cards(app.store), ["room"], "and still once the thread is read")
+
+        let all = server.rooms
+        server = Server()
+        server.rooms = all
+        server.receipts[Self.room] = [(2, "main"), (80, "$1")]
+        let started = session()
+        await started.loader.refresh()
+        XCTAssertEqual(started.store.mark(roomID: Self.room), .dot, "after a start")
+        XCTAssertEqual(cards(started.store), ["room"])
+    }
+
+    /// Read on another device up to an event this one does not have, and the server does not say when that
+    /// was: a post from after that reading is new all the same, not only a reply in a thread. One from
+    /// before it may be read, and shows once the server has answered.
+    func testC1ANewPostIsNewThoughTheTimeOfTheLastReceiptIsNotKnown() async {
+        for thread in ["main", nil] {
+            server = Server()
+            readRoom()
+            let app = session()
+            await app.loader.refresh()
+            // Receipts here are sent at second 9000.
+            server.failures["event"] = Server.Refusal(status: 500)
+            server.receipts[Self.room] = [(500, thread)]
+            server.add([Self.event(800)])
+            await app.loader.refresh()
+            XCTAssertEqual(cards(app.store), [], "read or not, nobody knows")
+            server.add([Self.event(9001), Self.event(9002, in: 1)])
+            await app.loader.refresh()
+            XCTAssertEqual(cards(app.store), ["$1", "room"], thread ?? "all")
+            XCTAssertEqual(app.store.newCount(roomID: Self.room, root: nil), 1)
+            // The answer comes: read up to second 500.
+            server.failures = [:]
+            server.known["$500"] = 500_000
+            await app.loader.refresh()
+            XCTAssertEqual(app.store.newCount(roomID: Self.room, root: nil), 2)
+        }
+    }
+
+    /// What does take it away, as the rules have it.
+    func testC1WhatEndsANewPost() async {
+        for (name, change) in [
+            ("my own later post (C4)", { (server: Server) in server.add([Self.event(12, by: Self.me)]) }),
+            ("read on another device (C42)", { $0.receipts[Self.room] = [(10, "main")] }),
+            ("everything read on another device (C46)", { $0.receipts[Self.room] = [(11, nil)] }),
+        ] as [(String, (Server) -> Void)] {
+            server = Server()
+            readRoom()
+            let app = session()
+            await app.loader.refresh()
+            server.add([Self.event(10), Self.event(11, in: 1)])
+            await app.loader.refresh()
+            XCTAssertEqual(cards(app.store), ["$1", "room"], name)
+            change(server)
+            await app.loader.refresh()
+            XCTAssertFalse(cards(app.store).contains("room"), name)
+        }
+    }
+
+    /// The one setting that shows a thread's replies and not a new post: the room on Stumm, the thread let back in (C57, C100).
+    func testC57InAMutedRoomOnlyAThreadLetBackInIsThere() async {
+        readRoom()
+        let app = session(.init(rooms: [Self.room: .muted], lifted: [ChatSteps.key(Self.room, "$1")]))
+        await app.loader.refresh()
+        server.add([Self.event(10), Self.event(11, in: 1)])
+        await app.loader.refresh()
+        XCTAssertEqual(cards(app.store), ["$1"])
+        XCTAssertEqual(app.store.mark(roomID: Self.room), ChatNews.Mark.none)
     }
 }
