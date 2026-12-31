@@ -526,7 +526,8 @@ public final class ChatVisits: ObservableObject {
     }
 
     private var isTelling = false
-    /// The "Neu" line belongs somewhere else now: the timeline places it again.
+    /// The "Neu" line belongs somewhere else now, or a message was deleted (`ChatDeletedReplies`): the
+    /// timeline builds its rows again.
     let lineMoved = PassthroughSubject<ChatNewsStore.Place, Never>()
     /// How an open screen goes to one of its posts.
     var ways: [ChatNewsStore.Place: @MainActor (String) -> Void] = [:]

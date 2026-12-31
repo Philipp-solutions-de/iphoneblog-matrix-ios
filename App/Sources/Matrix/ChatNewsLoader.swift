@@ -112,6 +112,7 @@ final class ChatNewsLoader {
         guard let answer else { return store.isCurrent([]) }
         self.asked = asked
         let needs = feed.sync(answer)
+        ChatDeletedReplies.heard(feed.deleted)
         open.removeAll { ChatNewsFeed.replaces(needs, $0) }
         for need in needs where !open.contains(need) { open.append(need) }
         handOverFlags(answer)
@@ -128,6 +129,7 @@ final class ChatNewsLoader {
             if open.isEmpty { open = feed.missing() }
             if isFirst, !decided.subtracting(answered).isEmpty { show() }
             guard let need = open.first, let more = await fetch(need) else { break }
+            ChatDeletedReplies.heard(feed.deleted)
             open.removeAll { $0 == need }
             for need in more where !open.contains(need) { open.append(need) }
         }
