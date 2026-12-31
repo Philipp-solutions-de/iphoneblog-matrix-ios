@@ -336,8 +336,10 @@ final class RedDotsUITests: XCTestCase {
     /// A room's news read to the end with the server cut off, and back where the rooms are listed.
     /// `last`: the newest post read.
     private func readOffline(_ rig: RedDotsRig) throws -> (app: XCUIApplication, proxy: CuttableProxy, last: String) {
+        // More than an iPad shows at once: 27 new ones fit on its screen, and are read as the room opens (C31).
+        let count = 60
         var ids: [String] = []
-        for n in 1...30 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        for n in 1...count { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
         try rig.member.readReceipt(ids[2], in: rig.room, thread: "main")
         let proxy = try CuttableProxy(to: rig.member.base)
         addTeardownBlock { proxy.stop() }
@@ -348,15 +350,15 @@ final class RedDotsUITests: XCTestCase {
         room.tap()
         XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(4, rig), app) }, "it does not open at the first new post")
         // The page after it loads; opening the room must not read it.
-        assertStays(for: 3, "opening the room read its newest post") { rig.isNew(ids[29]) }
+        assertStays(for: 3, "opening the room read its newest post") { rig.isNew(ids[count - 1]) }
         proxy.cut()
-        for _ in 0..<10 where !RedDotsRig.isOnScreen(text(30, rig), app) { app.swipeUp() }
-        XCTAssertTrue(RedDotsRig.isOnScreen(text(30, rig), app), "the last post does not show")
+        for _ in 0..<20 where !RedDotsRig.isOnScreen(text(count, rig), app) { app.swipeUp() }
+        XCTAssertTrue(RedDotsRig.isOnScreen(text(count, rig), app), "the last post does not show")
         sleep(3)
-        XCTAssertTrue(rig.isNew(ids[29]), "the network was not cut")
+        XCTAssertTrue(rig.isNew(ids[count - 1]), "the network was not cut")
         leaveToRooms(rig, app)
         XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "read without a network, still marked here: \(room.label)")
-        return (app, proxy, ids[29])
+        return (app, proxy, ids[count - 1])
     }
 
     // MARK: Marking
