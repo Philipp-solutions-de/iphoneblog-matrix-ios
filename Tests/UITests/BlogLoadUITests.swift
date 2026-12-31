@@ -117,7 +117,7 @@ final class BlogLoadUITests: XCTestCase {
                                  "the last card ends at \(lowest), under the mini player from \(mini.frame.minY)")
 
         // A thread: its reply field sits above the mini player.
-        // One of #Allgemein's: earlier tests took their rooms out of #one, and those do not open.
+        // One of #Allgemein's: rooms of earlier tests stay in the list after they left #one.
         try XCTUnwrap(cards.allElementsBoundByIndex.last {
             $0.isHittable && $0.frame.maxY <= mini.frame.minY && $0.label.hasPrefix("#Allgemein")
         }, "no card to tap").tap()
