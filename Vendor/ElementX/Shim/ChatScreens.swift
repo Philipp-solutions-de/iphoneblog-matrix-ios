@@ -376,6 +376,9 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         ChatVisits.shared.ways[.init(roomID: roomProxy.id, root: nil)] = { [weak self] eventID in
             self?.timelineViewModel.context.send(viewAction: .focusOnEventID(eventID))
         }
+        ChatVisits.shared.writes[.init(roomID: roomProxy.id, root: nil)] = { [weak self] in
+            self.map { ChatWritingReport.isWriting($0.composerViewModel.context) } ?? false
+        }
         if case .at(let eventID) = opensAt { watchPlace(eventID) }
         if opensAt == .notFound { lookLate() }
     }
@@ -397,7 +400,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
             let answer = await ChatReadStart.late(client: client.client, roomID: place.roomID, ownUserID: client.userID,
                                                   within: ChatReadStart.lateLimit - ChatReadStart.patience)
             guard let self, !Task.isCancelled else { return }
-            let late = ChatReadStart.late(answer: answer, known: ChatNewsStore.shared.opening(roomID: place.roomID, root: nil),
+            let late = ChatReadStart.late(answer: answer, known: ChatNewsStore.shared.sureOpening(roomID: place.roomID, root: nil),
                                           mayMove: mayMoveLate, isShown: { ChatVisits.shared.shows[place]?($0) == true })
             switch late {
             case .stays: break
@@ -748,6 +751,9 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         coordinator.start()
         let place = ChatNewsStore.Place(roomID: roomID, root: rootEventID)
         if let readPosition { ChatThreadPlace.load(readPosition, of: place, in: sheets.timelineController) }
+        ChatVisits.shared.writes[place] = { [weak self] in
+            self.map { ChatWritingReport.isWriting($0.coordinator.composerContext) } ?? false
+        }
         // Not on a timeline of its own: that would be the room's, not the thread's.
         ChatVisits.shared.ways[place] = { [weak self] eventID in
             guard let self else { return }
@@ -888,6 +894,11 @@ enum ChatKitStrings {
     /// The buttons of a message's right swipe (hub#145).
     static let quote = "Zitieren"
     static let openThread = "Thread öffnen"
+    static let playVideo = "Video abspielen"
+    static let playsVideo = "Zeigt das Video im Chat"
+    static let videoFails = "Das Video lässt sich gerade nicht laden."
+    static let videoRefused = "Dieses Video lässt sich hier nicht abspielen."
+    static let openVideoPage = "Auf YouTube öffnen"
     /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"
     static let unpin = "Lösen"

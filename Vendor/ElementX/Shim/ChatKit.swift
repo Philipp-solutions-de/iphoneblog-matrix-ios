@@ -362,6 +362,16 @@ public enum ChatKitLinks {
     /// Whether the app opens this link nowhere (a way to buy #one, App Review 3.1.3(f)).
     @MainActor public static var opensNothing: (@MainActor (URL) -> Bool)?
 
+    /// A video starts in the chat (ChatVideoPlayer): the app's own players make way.
+    @MainActor public static var videoStarts: (@MainActor () -> Void)?
+    /// One of the app's own players starts: the chat's videos make way.
+    @MainActor public static func pauseVideos() { ChatVideoWebView.pauseAll() }
+    /// A chat video opens in full screen or leaves it; whether it is taller than wide.
+    @MainActor public static var videoFullScreen: (@MainActor (_ isFull: Bool, _ isTall: Bool) -> Void)?
+
+    /// Whether a link leads to a room or a message of this chat (ChatLink).
+    @MainActor public static var isHere: (@MainActor (URL) -> Bool)?
+
     /// For our views in a hosting controller of their own, which do not inherit the app's
     /// `openURL`: a picture's caption, the notice before the first post (hub#190).
     @MainActor static var openURLAction: OpenURLAction {
@@ -450,16 +460,22 @@ public enum ChatThreadCount {
             .min { $0.date < $1.date }?.eventID
     }
 
-    /// Where a thread opens by the newest replies fetched, `total` of them in all.
+    /// How many replies a thread has: what the server says of its first message (`bundled`), else those
+    /// fetched, when they are all. Nil: more than those, and nobody knows how many (ios#629).
+    public static func total(bundled: Int?, fetched: Int, hasMore: Bool) -> Int? {
+        bundled ?? (hasMore ? nil : fetched)
+    }
+
+    /// Where a thread opens by the newest replies fetched, `total` of them in all (nil: not known).
     public nonisolated enum Start: Equatable { case at(String), end, unknown }
 
-    public static func start(_ replies: [Reply], total: Int, ownUserID: String, readUpTo: Date?) -> Start {
+    public static func start(_ replies: [Reply], total: Int?, ownUserID: String, readUpTo: Date?) -> Start {
         guard let first = firstNew(replies, ownUserID: ownUserID, readUpTo: readUpTo, followed: true) else { return .end }
         // New from the oldest one fetched on: older ones, not fetched, can be new too.
         let lastOwn = replies.filter { $0.senderID == ownUserID }.map(\.date).max()
         let read = [readUpTo, lastOwn].compactMap { $0 }.max()
         let reachesRead = read.map { read in replies.contains { $0.date <= read } } ?? false
-        return replies.count < total && !reachesRead ? .unknown : .at(first)
+        return total.map { replies.count >= $0 } != true && !reachesRead ? .unknown : .at(first)
     }
 
     private static func new(_ replies: [Reply], ownUserID: String, readUpTo: Date?, followed: Bool) -> [Reply] {

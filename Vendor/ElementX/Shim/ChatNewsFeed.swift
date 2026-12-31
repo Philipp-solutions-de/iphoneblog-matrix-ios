@@ -45,6 +45,9 @@ public nonisolated struct ChatNewsFeed {
         public let date: Date
     }
     public private(set) var edits: [String: Edit] = [:]
+    /// Per room what the server said is deleted, by whomever, whether it is known here or not: the SDK
+    /// can lose a deletion in a thread (`ChatDeletedReplies`, ios#577).
+    public private(set) var deleted: [String: Set<String>] = [:]
 
     /// Server times fetched for receipts (`time`), and what the receipts say themselves.
     private var times: [String: Date] = [:]
@@ -524,11 +527,11 @@ public nonisolated struct ChatNewsFeed {
                 guard rooms[id]?.receipts.contains(where: { $0.scope == scope && $0.eventID == eventID }) == false else { continue }
                 let time = time(of: eventID, room: id)
                 var receipt = ChatNews.Receipt(scope, eventID: eventID, time: time)
-                if case .thread = scope {
-                    // Mostly it does not matter when its event was: `missing` says where it does.
-                    if time == nil { receipt.sent = sent[eventID] }
-                } else if time == nil {
-                    needs.append(.time(room: id, event: eventID))
+                if time == nil {
+                    // What was written after it was sent is new all the same (hub#257).
+                    receipt.sent = sent[eventID]
+                    // For a thread it mostly does not matter when its event was: `missing` says where it does.
+                    if case .thread = scope {} else { needs.append(.time(room: id, event: eventID)) }
                 }
                 rooms[id]?.receipts.append(receipt)
             }
@@ -622,11 +625,13 @@ public nonisolated struct ChatNewsFeed {
         newestEvent = max(newestEvent ?? date, date)
         let content = event["content"] as? [String: Any] ?? [:]
         let isDeleted = (event["unsigned"] as? [String: Any])?["redacted_because"] != nil
+        if isDeleted { deleted[id, default: []].insert(eventID) }
         if place(of: eventID, in: room) != nil {
             if isDeleted { delete(eventID, in: id) }
             return
         }
         if event["type"] as? String == "m.room.redaction", let target = content["redacts"] as? String ?? event["redacts"] as? String {
+            deleted[id, default: []].insert(target)
             delete(target, in: id)
         }
 

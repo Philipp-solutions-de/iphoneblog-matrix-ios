@@ -66,6 +66,24 @@ and invitations on the test homeserver. A build with
 `DirectMessagesServerUITests` run against the chat server's own module
 instead, on a local Synapse that loads it. They skip unless `IPHONEBLOG_TEST_DM_PASSWORD` is set.
 
+## The browser sign-in
+
+Members sign in in the browser, on the account service's page. The test homeserver takes passwords
+only, so `BrowserSignInUITests` (#653) has a server of its own: `scripts/homeserver.sh oauth`, a
+Synapse that takes no passwords and leaves the sign-in to `scripts/test-account-service.py`, a
+stand-in for the account service (MAS) in Python's standard library. `scripts/build.sh ui` starts
+both, in about 8 seconds, when the run has one of these tests, and stops them at its end. The ports are the
+test homeserver's + 1000 and the one after it; `OAUTH_HOMESERVER_PORT` sets another. If it does not
+start, only this test is red, and the last lines of its logs stand in the job's log.
+
+The test uses the system's own sign-in sheet, as the App Store app does. On a Mac with beta's gate
+token the debug build opens a web view of its own instead (`TestGate`), but not for a server on
+127.0.0.1. It covers the app's part: the way
+to the page, a wrong password there, and the answer back into the app. The stand-in checks
+what the app sends as strictly as the real service (redirect address, PKCE, one use per code), but it is
+not the real service: MAS itself, its version beside Synapse's and the blog's sign-in page
+need the check by hand before a submission (releasing.md).
+
 ## Quiet
 
 A UI test that plays a video or an episode would play it through the speakers of the Mac it

@@ -72,6 +72,7 @@ public final class ChatNewsStore: ObservableObject {
         didSet {
             guard isBehind else { return }
             timesBehind += 1
+            isCurrent([])
             answered(everything: false)
             fellBehind.send()
         }
@@ -97,6 +98,15 @@ public final class ChatNewsStore: ObservableObject {
         if knowsAll != everything { knowsAll = everything }
     }
 
+    /// The rooms the server has answered for since the app was last away. In the others, or after a request
+    /// that failed, "nothing new" can be old (ios#630).
+    @Published private var current: Set<String> = []
+
+    /// The server could be asked for these rooms, and for no others.
+    public func isCurrent(_ rooms: Set<String>) {
+        if current != rooms { current = rooms }
+    }
+
     /// For an open thread, which then asks for its replies again (ChatMissingReplies).
     let fellBehind = PassthroughSubject<Void, Never>()
 
@@ -116,11 +126,12 @@ public final class ChatNewsStore: ObservableObject {
     // MARK: What came in
 
     /// The server's side after an answer. `rooms`: those loaded far enough to say what is new; for
-    /// the others there is no answer yet.
-    public func show(_ feed: ChatNewsFeed, rooms: Set<String>) {
+    /// the others there is no answer yet. `current`: those the last answer was in time for; nil: all of them.
+    public func show(_ feed: ChatNewsFeed, rooms: Set<String>, current: Set<String>? = nil) {
         self.feed = feed
         answered = rooms
         if edits != feed.edits { edits = feed.edits }
+        isCurrent(current ?? rooms)
         refresh()
     }
 
@@ -147,6 +158,7 @@ public final class ChatNewsStore: ObservableObject {
     public func forget() {
         feed = nil
         isBehind = false
+        isCurrent([])
         answered(everything: false)
         wants = nil
         answered = []
@@ -245,6 +257,13 @@ public final class ChatNewsStore: ObservableObject {
     /// Where the room or thread opens.
     public func opening(roomID: String, root: String?, loaded: ChatNews.Loaded = .toReadPosition) -> ChatNews.Opening? {
         rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
+    }
+
+    /// The same, for whoever reads by it: "nothing new" counts only while it is up to date (ios#630). A first
+    /// new post stays the first, whatever came after it.
+    public func sureOpening(roomID: String, root: String?) -> ChatNews.Opening? {
+        let opening = opening(roomID: roomID, root: root)
+        return opening == .end && !current.contains(roomID) ? nil : opening
     }
 
     /// The room or thread is about to open: its new posts are needed now, or as soon as there is an

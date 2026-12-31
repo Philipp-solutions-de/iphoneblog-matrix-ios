@@ -407,7 +407,8 @@ final class ChatVisitTests: XCTestCase {
     /// The marks hear of a reading a moment later: until then they still name what was just read.
     func testReachingTheEndIsNotUndoneByMarksThatLagBehind() {
         var visit = ChatVisitRule()
-        visit.scrolled()
+        touch(&visit, end: "$100")
+        leaveEnd(&visit)
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
         XCTAssertEqual(visit.readAtEnd, "$100")
@@ -630,6 +631,110 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "a tug at the end")
         leaveEnd(&visit)
         XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "C23")
+    }
+
+    /// The same before the first look, and the place counts as known: the marks said "nothing new" (ios#628).
+    func testAScrollBeforeTheFirstLookReadsNothingFilledInAfterIt() {
+        var visit = ChatVisitRule()
+        touch(&visit, end: "$1")
+        visit.grew()
+        let look = visit.look(rows: rows(newest: 80), visible: screen, newest: "$80", firstNew: "$2")
+        XCTAssertNil(look.reads, "replies nobody has seen")
+        XCTAssertNil(look.goesTo, "the list is the reader's")
+        XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen shows")
+        touch(&visit, end: "$80")
+        leaveEnd(&visit)
+        XCTAssertEqual(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80", firstNew: "$2").reads, "$80", "C31")
+    }
+
+    /// Those filled in fit on the screen: they are seen, as always.
+    func testAScrollBeforeTheFirstLookReadsWhatFits() {
+        var visit = ChatVisitRule()
+        touch(&visit, end: "$1")
+        visit.grew()
+        XCTAssertEqual(visit.look(rows: rows(newest: 4, count: 4), visible: screen, newest: "$4", firstNew: "$2").reads, "$4")
+    }
+
+    /// Nothing was filled in: the list opened at its end, a tug came before the first look, and the marks say
+    /// only now what is new above the screen. The end was never left, so nothing above it was seen (A5). A
+    /// room and a thread go by the same rule; a room has no `grew`.
+    func testATugBeforeTheFirstLookDoesNotReadWhatIsAboveTheScreen() {
+        for isThread in [false, true] {
+            var visit = ChatVisitRule()
+            touch(&visit, end: "$80")
+            if isThread { visit.grew(); touch(&visit, end: "$80") }
+            let look = visit.look(rows: rows(newest: 80), visible: screen, newest: "$80", firstNew: "$41")
+            XCTAssertNil(look.reads, "posts nobody has seen, thread: \(isThread)")
+            XCTAssertNil(look.goesTo, "the list is the reader's")
+            XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen shows")
+            touch(&visit, end: "$80")
+            leaveEnd(&visit)
+            XCTAssertEqual(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80", firstNew: "$41").reads, "$80", "C31")
+        }
+    }
+
+    /// The same, and the reader pulled up a little and stays there: what lies above was not on screen either.
+    func testAPullUpBeforeTheFirstLookDoesNotReadWhatIsAboveTheScreen() {
+        var visit = ChatVisitRule()
+        touch(&visit, end: "$80")
+        visit.moves(endBottom: screen.upperBound + 150, overscroll: -500, visible: screen)
+        let look = visit.look(rows: rows(newest: 78, end: 650), visible: screen, newest: "$80", firstNew: "$41")
+        XCTAssertNil(look.reads, "posts nobody has seen")
+        XCTAssertNil(look.goesTo, "the list is the reader's")
+        XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen shows")
+    }
+
+    /// Landed at the first new post and scrolled on before the first look: that is read as always.
+    func testAScrollOnFromTheFirstNewPostBeforeTheFirstLookReads() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$41")
+        visit.landed(on: "$41")
+        touch(&visit, end: "$80")
+        XCTAssertEqual(visit.look(rows: rows(newest: 50), visible: screen, newest: "$80", firstNew: "$41").reads, "$50")
+    }
+
+    /// A place of about the screen's height: any drag reads it, also when the first new post is just above.
+    func testATugBeforeTheFirstLookReadsAShortPlace() {
+        var visit = ChatVisitRule()
+        touch(&visit, end: "$7")
+        XCTAssertEqual(visit.look(rows: rows(newest: 7), visible: screen, newest: "$7", firstNew: "$1", isWhole: true).reads, "$7")
+    }
+
+    /// A move after the replies were filled in is the reader's own way, as before.
+    func testAScrollAfterTheRepliesCameReadsAtTheEnd() {
+        var visit = ChatVisitRule()
+        touch(&visit, end: "$1")
+        visit.grew()
+        touch(&visit, end: "$80")
+        leaveEnd(&visit)
+        XCTAssertEqual(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80", firstNew: "$2").reads, "$80")
+    }
+
+    // MARK: Someone writes (ios#611)
+
+    /// The list stood at its end and more came than fits: it stays under the text, and what came stays new.
+    func testMoreThanFitsWhileSomeoneWritesMovesNothing() {
+        var visit = ChatVisitRule()
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40")
+        let look = visit.look(rows: rows(newest: 70), visible: screen, newest: "$70", firstNew: "$41", isWriting: true)
+        XCTAssertNil(look.goesTo)
+        XCTAssertNil(look.reads, "posts nobody has seen")
+        XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen shows")
+    }
+
+    /// The same where the marks say so before the first look.
+    func testAListThatPassedNewPostsBeforeTheFirstLookStaysWhileSomeoneWrites() {
+        var visit = ChatVisitRule()
+        let look = visit.look(rows: rows(newest: 70), visible: screen, newest: "$70", firstNew: "$41", isWriting: true)
+        XCTAssertNil(look.goesTo)
+        XCTAssertNil(look.reads)
+        XCTAssertEqual(visit.arrival, .fallback)
+    }
+
+    /// What fits is read while someone writes, as always.
+    func testWhatFitsIsReadWhileSomeoneWrites() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        XCTAssertEqual(visit.look(rows: rows(newest: 42), visible: screen, newest: "$42", firstNew: "$41", isWriting: true).reads, "$42")
     }
 
     // MARK: A tug at the end is no way to it (C23, hub#203)

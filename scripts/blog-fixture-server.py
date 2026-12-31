@@ -14,6 +14,9 @@
                 with one, the first call for article 1 makes its thread, later calls return
                 the same root with created=false. <root-event-id> is that thread's root, the
                 test server's article root when the member test runs.
+/issuer/.well-known/openid-configuration
+                the sign-in service answers (SessionUITests: the app asks it before it ends a
+                session the server refuses); counted in /calls ("issuer_asks")
 /calls          how many article-thread calls made a thread and how many found one, how often the
                 blog page loaded, and the staff-gate counts below
 /video/fx1/      an article video for article 2's card: manifest.json, h264.mp4 (the app's
@@ -386,6 +389,9 @@ class Handler(BaseHTTPRequestHandler):
                                    "tags": known["tags"] if known else [], "needs_tag": not (known and known["tags"])})
         if path == "/gifs-state":
             return self.send(200, gif_library)
+        if path == "/issuer/.well-known/openid-configuration":
+            calls["issuer_asks"] = calls.get("issuer_asks", 0) + 1
+            return self.send(200, {})
         if path == "/calls":
             return self.send(200, calls)
         self.send(404, {})

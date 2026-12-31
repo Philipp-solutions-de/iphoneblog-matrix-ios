@@ -32,7 +32,7 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
         
         switch eventItemProxy.content {
         case .msgLike(let messageLikeContent):
-            // iphoneblog: deleted from this phone, whatever the SDK still has (ios#577).
+            // iphoneblog: deleted here or elsewhere, whatever the SDK still has (ios#577).
             if ChatDeletedReplies.contains(eventItemProxy.id.eventID) {
                 return buildRedactedTimelineItem(eventItemProxy, messageLikeContent, isOutgoing)
             }
@@ -97,6 +97,8 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
             let replyContent: TimelineEventContent
             
             switch timelineItem {
+            case .msgLike where ChatDeletedReplies.contains(details.eventId()): // iphoneblog: as in its own row (ios#577)
+                replyContent = .redacted
             case .msgLike(let messageLikeContent):
                 switch messageLikeContent.kind {
                 case .message(let messageContent):

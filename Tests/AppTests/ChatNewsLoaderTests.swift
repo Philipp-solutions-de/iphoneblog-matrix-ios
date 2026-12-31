@@ -126,6 +126,57 @@ final class ChatNewsLoaderTests: XCTestCase {
         XCTAssertNotEqual(server.bodies.first?["conn_id"] as? String, "room-list")
     }
 
+    /// "Nothing new" from before the app was away counts again only with an answer (ios#630), and not
+    /// with one that was asked for before.
+    func testNothingNewCountsOnlyWithAnAnswerSinceTheAppWasAway() async {
+        let read = (event: 10, thread: "main")
+        server.answers = ["POST sync": [.success(sync([event(10)], pos: "1", receipt: read, base: 1)), .failure(Server.Refusal(status: 502)),
+                                        .success(sync([], pos: "2", initial: false))], "threads": [.success(threads([]))]]
+        store = ChatNewsStore(around: .init(readUpTo: { _, _ in (Date(timeIntervalSince1970: 10), nil) }))
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertEqual(store.sureOpening(roomID: room, root: nil), .end)
+        store.isBehind = true
+        XCTAssertNil(store.sureOpening(roomID: room, root: nil), "away")
+        let asked = store.timesBehind
+        await loader.refresh()
+        XCTAssertTrue(store.caughtUp(asked: asked))
+        XCTAssertNil(store.sureOpening(roomID: room, root: nil), "asked in vain")
+        XCTAssertEqual(store.opening(roomID: room, root: nil), .end)
+
+        server.holds = true
+        let running = Task { await loader.refresh() }
+        while server.gate == nil { await Task.yield() }
+        store.isBehind = true
+        server.holds = false
+        server.gate?.resume()
+        _ = await running.value
+        XCTAssertNil(store.sureOpening(roomID: room, root: nil), "asked for before it was away again")
+        await loader.refresh()
+        XCTAssertEqual(store.sureOpening(roomID: room, root: nil), .end)
+    }
+
+    /// Deleted elsewhere while its thread was closed: the SDK can keep the text, so the thread shows
+    /// what this sync says (ios#577).
+    func testAReplyDeletedElsewhereIsRemembered() async {
+        let gone = "$\(UUID().uuidString)"
+        let redaction: [String: Any] = ["event_id": "$41", "sender": anna, "type": "m.room.redaction", "origin_server_ts": 41_000,
+                                        "content": ["redacts": gone]]
+        server.answers = ["POST sync": [.success(sync([event(10), event(40)], pos: "1", base: 5)), .success(sync([redaction], pos: "2", initial: false))],
+                          "threads": [.success(threads([]))]]
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertFalse(ChatDeletedReplies.contains(gone))
+        await loader.refresh()
+        XCTAssertTrue(ChatDeletedReplies.contains(gone))
+        // Its thread opens only now, and what loads for it changes nothing.
+        server.answers["replies"] = [.success(["chunk": [event(20, in: 10)]])]
+        await loader.want(.init(roomID: room, root: "$10"))
+        await loader.refresh()
+        XCTAssertTrue(ChatDeletedReplies.contains(gone))
+        XCTAssertFalse(ChatDeletedReplies.contains("$10") || ChatDeletedReplies.contains("$20"))
+    }
+
     /// The big rooms hold a few posts among hundreds of joins, invitations and power levels.
     func testOneNewPostBeforeManyJoinsIsFound() async {
         func join(_ n: Int) -> [String: Any] {

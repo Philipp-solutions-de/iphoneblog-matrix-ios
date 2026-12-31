@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineItemProvider.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineItemProvider.swift
-@@ -35,9 +35,24 @@
+@@ -35,9 +35,26 @@
      var updatePublisher: AnyPublisher<([TimelineItemProxy], TimelinePaginationState), Never> {
          itemProxiesSubject
              .combineLatest(paginationStateSubject)
@@ -13,6 +13,8 @@
 +    let refill = ChatRefill()
 +    /// Asked to load them.
 +    var onEmptied: (() -> Void)?
++    /// Told after each change of what is loaded.
++    var onChanged: (() -> Void)?
 +    /// How many have the timeline open.
 +    private(set) var watchers = 0
 +    
@@ -25,7 +27,7 @@
      let kind: TimelineKind
      
      private let membershipChangeSubject = PassthroughSubject<Void, Never>()
-@@ -86,9 +101,14 @@
+@@ -86,9 +103,15 @@
          
          // Building the item proxies and computing/applying the CollectionDifference can be
          // expensive, so run it off the main actor and only hop back to publish the result.
@@ -39,10 +41,11 @@
 +                                  isAroundAPost: kind == .detached)
 +        itemProxies = refill.shown
 +        if asks { onEmptied?() }
++        onChanged?() // iphoneblog
          
          if result.hasMembershipChange {
              membershipChangeSubject.send(())
-@@ -185,6 +205,16 @@
+@@ -185,6 +208,16 @@
      }
  }
  

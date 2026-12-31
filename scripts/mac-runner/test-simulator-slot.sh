@@ -226,8 +226,21 @@ echo "$t" > "$tmp/hs/build/synapse/homeserver.pid"; echo "$q" > "$tmp/hs/build/p
 check "homeserver.sh perf stop: perf's server only" '[[ "$status" == 0 ]] && ! kill -0 "$q" 2>/dev/null && kill -0 "$t" 2>/dev/null'
 "$tmp/hs/scripts/homeserver.sh" test stop; status=$?; sleep 1
 check "homeserver.sh test stop: the test server" '[[ "$status" == 0 ]] && ! kill -0 "$t" 2>/dev/null'
+mkdir -p "$tmp/hs/build/oauth-synapse"; worker; t=$!; worker; q=$!
+echo "$t" > "$tmp/hs/build/oauth-synapse/homeserver.pid"; echo "$q" > "$tmp/hs/build/oauth-synapse/account-service.pid"
+"$tmp/hs/scripts/homeserver.sh" oauth stop; status=$?; sleep 1
+check "homeserver.sh oauth stop: its Synapse and its account service" '[[ "$status" == 0 ]] && ! kill -0 "$t" 2>/dev/null && ! kill -0 "$q" 2>/dev/null'
 "$tmp/hs/scripts/homeserver.sh" store stop; status=$?
 check "homeserver.sh store stop with nothing running" '[[ "$status" == 0 ]]'
+# homeserver.sh oauth with a Synapse that ends at once, and a nohup as on a CI runner, which has no
+# window session (2026-12-31): the last lines of its log show, without the secret, and it fails.
+mkdir -p "$tmp/hs/bin"; cp "$repo/scripts/test-account-service.py" "$tmp/hs/scripts/"
+printf '#!/bin/sh\necho "nohup: can'"'"'t detach from console" >&2; exit 127\n' > "$tmp/hs/bin/nohup"
+printf '#!/bin/sh\ncase "$*" in *--generate-config*) echo "port: 8008" > homeserver.yaml ;; *) echo "boom"; grep -o "secret: .*" homeserver.yaml; exit 1 ;; esac\n' > "$tmp/hs/bin/uv"
+chmod +x "$tmp/hs/bin/nohup" "$tmp/hs/bin/uv"
+out="$(PATH="$tmp/hs/bin:$PATH" OAUTH_HOMESERVER_PORT=59418 "$tmp/hs/scripts/homeserver.sh" oauth start 2>&1)"; status=$?
+"$tmp/hs/scripts/homeserver.sh" oauth stop
+check "homeserver.sh oauth: a server that does not start shows its log, without the secret" '[[ "$status" == 1 && "$out" == *"the last lines of homeserver.out"*boom*"(secret)"* && "$out" != *nohup* ]] && ! grep -qE "[0-9a-f]{64}" <<<"$out"'
 check "homeserver.sh: the old names call it with their profile" 'grep -q "homeserver.sh\" test" "$repo/scripts/test-homeserver.sh" && grep -q "homeserver.sh\" store" "$repo/scripts/store-homeserver.sh"'
 
 (( fails == 0 )) && echo "all simulator-slot tests passed" || { echo "$fails failed"; exit 1; }

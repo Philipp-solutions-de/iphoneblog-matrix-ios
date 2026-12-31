@@ -5,6 +5,10 @@ import XCTest
 /// A page on this Mac whose link preview a test brings about: it answers only once the test lets it, so the
 /// preview is first a bar and then a title with a picture.
 final class PreviewPage {
+    /// What the page says of itself; nil: it has no title.
+    private let title: String?
+    private let colour: UIColor
+    private let content: String
     private(set) var url = ""
     private let queue = DispatchQueue(label: "preview-page")
     private let listener: NWListener
@@ -13,9 +17,12 @@ final class PreviewPage {
     private var asked = 0
     private let picture: Data
 
-    init() throws {
+    init(title: String? = "Eine Seite", colour: UIColor = .systemTeal, content: String = "Text") throws {
+        self.title = title
+        self.content = content
+        self.colour = colour
         picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).pngData { context in
-            UIColor.systemTeal.setFill()
+            colour.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
             // Apple's loader leaves out a picture of one colour only.
             UIColor.white.setFill()
@@ -46,14 +53,17 @@ final class PreviewPage {
         connection.start(queue: queue)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
             guard let self, let data else { return connection.cancel() }
-            let path = String(decoding: data, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? ""
-            let reply = { [picture, url] in
+            let path = String(decoding: data, as: UTF8.self).split(separator: " ").dropFirst().first?.split(separator: "?").first.map(String.init) ?? ""
+            let reply = { [picture, url, title, content] in
+                let base = url.replacingOccurrences(of: "/seite", with: "")
+                let named = title.map { "<title>\($0)</title><meta property=\"og:title\" content=\"\($0)\">" } ?? ""
                 let html = """
-                <html><head><title>Eine Seite</title><meta property="og:title" content="Eine Seite">
-                <meta property="og:image" content="\(url.replacingOccurrences(of: "/seite", with: "/bild.png"))"></head><body>Text</body></html>
+                <html><head>\(named)
+                <meta property="og:image" content="\(base)/bild.png"></head><body>\(content)</body></html>
                 """
                 let (status, type, body) = path == "/seite" ? ("200 OK", "text/html; charset=utf-8", Data(html.utf8))
-                    : path == "/bild.png" ? ("200 OK", "image/png", picture) : ("404 Not Found", "text/plain", Data())
+                    : path == "/bild.png" ? ("200 OK", "image/png", picture)
+                    : ("404 Not Found", "text/plain", Data())
                 let head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
                 connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
             }

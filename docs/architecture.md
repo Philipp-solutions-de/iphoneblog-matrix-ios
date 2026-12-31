@@ -330,7 +330,9 @@ forgotten at sign-out. Cards that come late leave the reader's top message where
 every other row that changes its height, comes or goes (`Shim/ChatPlace.swift`): the timeline's
 table looks after each layout whether the message has moved, and puts the list back before a frame
 shows it, at most four times per layout. It holds nothing at the newest messages, while the list
-moves, and while a jump holds its own message. Every change of the rows goes through
+moves, and while a jump holds its own message. One message counts at the newest ones too: the first
+new one, where the room opened on it. Cards that come late push it up to its place under the bar and
+no further, then the list leaves its end; a new message may push it out (ios#632). Every change of the rows goes through
 `ChatPlace.rowsChange`; a change made past it is taken for a move by the reader. A new message slides
 in only at the newest messages: while a place is held the table would slide rows that come on screen
 over the ones that stand (ios#566). One case is left
@@ -903,6 +905,21 @@ small steps, by machine, and a person only looks when something breaks.
 
 Expected effort: most weeks nothing; a red bump an hour of agent time. Weekly steps keep each
 API change small, which costs less than a monthly jump over eight releases.
+
+### The test server's Synapse
+
+The UI, sign-in and performance tests run against a throwaway Synapse, one exact version in
+`scripts/homeserver.sh` (`synapse_version`). Newer releases can count unread messages, sort threads
+or apply push rules in another way, and an old test server would hide that. So **within a week of
+each stable release** the session that works on the app then raises the number, never to a release
+candidate:
+
+1. Change `synapse_version` in a pull request with the label `full-tests`, so the whole UI suite and
+   the sign-in test run against it.
+2. A test that turns red shows a real difference. It gets its own issue; the test is not bent to
+   pass.
+3. Compare that pull request's performance table with the last one on `main`. If the numbers moved,
+   write new baselines from runs after the change ([performance.md](performance.md)).
 
 ## Build and CI
 

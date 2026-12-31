@@ -49,6 +49,18 @@ final class ChatJumpTests: XCTestCase {
         XCTAssertEqual(ChatJump.glideStart(from: 5_000, to: 100, height: height), 500)
     }
 
+    /// A video opened in its message (hub#252): the list moves only as far as it takes to show all of it.
+    func testWhatOpenedShowsWhole() {
+        func revealed(_ part: ClosedRange<CGFloat>, limits: ClosedRange<CGFloat>? = nil) -> CGFloat {
+            ChatJump.revealed(part, from: 1_000, height: height, top: top, bottom: bottom, limits: limits ?? self.limits)
+        }
+        XCTAssertEqual(revealed(1_200...1_400), 1_000, "it shows, and the list moved")
+        XCTAssertEqual(onScreen(1_050...1_250, at: revealed(1_050...1_250)).bottom, height - bottom - 8)
+        XCTAssertEqual(onScreen(1_600...1_800, at: revealed(1_600...1_800)).top, top + 8)
+        XCTAssertEqual(onScreen(1_000...2_000, at: revealed(1_000...2_000)).top, top + 8, "a taller one shows its top")
+        XCTAssertEqual(revealed(1_050...1_250, limits: 950...2_000), 950, "the end of the list")
+    }
+
     // MARK: The light
 
     /// Two lists, as a room and its thread side by side.

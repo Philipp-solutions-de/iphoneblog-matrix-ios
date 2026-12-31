@@ -187,6 +187,11 @@ and one that is there twice within 7 days is repaired or deleted. The job stays 
 three such tests, a red sign-in test, a crash, a test over its time limit, a step stopped at its
 limit, a test that never ran, or a repeat that gave no result. A run of named tests forgives none.
 
+**Crash reports.** `scripts/crash-reports.sh` keeps every crash report written since the job started
+in the logs artifact (`crashes`), whether the job is red or green, and a crash of the app is a
+warning on the run's page. Until 2026-12-31 only a red job kept them, and only the last hour's: a
+crash 80 minutes before its shard ended was lost.
+
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
 `build.sh` builds it the first time, on a new runtime, and when the recipe or a fixture photo
@@ -229,6 +234,18 @@ shows who holds which.
 **The MacBook Pro: 1 slot, CI only.** It has no shared directory; its runner `.env`'s
 `SIMULATOR_SLOTS` (`setup.sh --slots`, 1) counts slots under `~ci/.ci-simulator-slot` (slot n:
 `…-n`). Local runs there take no slot.
+
+**One memory block for the simulators of both users.** Every iOS 27 simulator on a Mac keeps its
+settings' counters in one shared memory block, `apple.sim.cfprefs.user.daemonv`. After a restart it
+belongs to the user who starts the first simulator, and nobody else can write to it: the other
+user's simulators then ran UI tests at about half speed or did not start (December 2026). On the
+Mac Studio, where CI and the local sessions are two users, the LaunchDaemon
+`de.iphoneblog.sim-prefs-shmem` creates the block at every start, for root and the group
+`_developer`, which both users are in. `sudo scripts/mac-runner/sim-prefs-shmem.sh` installs it
+(`remove` undoes it) and changes nothing while a simulator runs; `setup.sh` does not call it, so a
+Mac that is set up again needs it by hand. `/var/log/de.iphoneblog.sim-prefs-shmem.log` has one line per start,
+which must say "created" or "already right" with "gid 204 mode 660". If one user's UI tests are slow
+after a restart and the other's are not, look there first.
 
 **A quiet Mac.** The slots limit the simulators, not the load. Before its simulator boots, a test
 shard waits while the Mac's 1-minute load is 300 or more, for 15 minutes at most, and then starts
@@ -289,7 +306,7 @@ service and holding the lock through it kept a second Build job on the same Mac 
 the Mac sat idle.
 
 Each instance's `.env` gives it its own ports (`180n8` for the homeserver, `180n9` for the blog
-fixture) and its own simulator (`iPhone 17 Pro (CI n)`), so shards never meet each other or
+fixture, `190n8` and `190n9` for the browser sign-in's server) and its own simulator (`iPhone 17 Pro (CI n)`), so shards never meet each other or
 Thorsten's own test runs on 8008 and 8793.
 
 **The products travel two ways.** "Build" copies them to its Mac's disk
@@ -317,12 +334,15 @@ added since. The checks: `scripts/test-tests-ran.sh`.
 
 With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
 idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes unit
-tests off shard 1: on a pull request's full run, the nightly run, and hand runs on a branch, runs
-of named tests included. Never the build, a TestFlight upload, a smoke run (over before a helper
-Mac is), a hosted run, a fork's pull request, a push (`main`, tags, releases), the weekly run, or a
-hand run on `main`. No whole shard either: on the second trial one ran a shard's tests at 3.3 times
-the MacBook Pro's time, slower as it went, and was past its 60 minutes after 28 of 122 tests
-(2026-12-29).
+tests off shard 1: on every full run on our Macs (a pull request's, the nightly run, hand runs,
+release tags, `main` included; decided 2026-12-31) and on runs of named tests. Never the build, a
+TestFlight upload, a smoke run (over before a helper Mac is; a push to `main` is one), a fork's
+pull request or the weekly run, which are on GitHub's Mac. No whole shard either: on the second
+trial one ran a shard's tests at 3.3 times the MacBook Pro's time, slower as it went, and was past
+its 60 minutes after 28 of 122 tests (2026-12-29).
+Nor single UI tests: of 20 short ones on a helper Mac nobody was using, 19 were green at 3.3 times
+the MacBook Pro's time, and one hung until its limit that was green in all 17 recent runs there
+(2026-12-31).
 
 - **Nobody waits for it.** "Send the shards" starts `helper.yml`, a run of its own, so a helper Mac
   that is slow, asleep or gone holds no run open. Shard 1 runs the unit tests of

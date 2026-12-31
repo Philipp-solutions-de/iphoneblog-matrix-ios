@@ -105,22 +105,27 @@ final class ThreadCardsUITests: XCTestCase {
 
     /// Late cards make the rows taller while the room stands at its first new message (C19): that
     /// one stays on screen, with many new messages below it and with few, where the list is at
-    /// its end and every card pushes it up.
+    /// its end and every card pushes it up. The iPad shows more rows at once: more read messages stand
+    /// above, so the list is longer than its screen too, and the space ends at the input field.
     func testC19LateCardsLeaveTheFirstNewMessageInPlace() throws {
+        let isPad = RedDotsRig.isPad, old = isPad ? 40 : 10
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
         let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
-        for news in [8, 18] {
+        // On the iPhone 12 new ones just fit before their cards come, and no longer with them (#632).
+        for news in isPad ? [8, 18] : [8, 18, 12] {
             let stamp = Int.random(in: 10000...99999)
             let room = try me.createRoom("Karten Anfang \(stamp)")
             try me.addChild(room, toSpace: space, order: "zz\(stamp)")
-            addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
+            // Left again: its new threads would stand above every read one in Für dich, in the tests after this.
+            addTeardownBlock { try? me.removeChild(room, fromSpace: space); try? me.leave(room) }
             try anna.join(room)
             var read = ""
-            for n in 1...10 { read = try anna.send("Zeile \(n) \(stamp)", in: room) }
-            for n in 11...(10 + news) {
+            for n in 1...old { read = try anna.send("Zeile \(n) \(stamp)", in: room) }
+            var threads: [(root: String, reply: String)] = []
+            for n in (old + 1)...(old + news) {
                 let root = try anna.send("Zeile \(n) \(stamp)", in: room)
-                try anna.send("Antwort", in: room, thread: root)
+                threads.append((root, try anna.send("Antwort", in: room, thread: root)))
             }
             try me.readReceipt(read, in: room, thread: nil)
 
@@ -134,18 +139,34 @@ final class ThreadCardsUITests: XCTestCase {
             app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room, "IPHONEBLOG_READ_START": "1",
                                   "IPHONEBLOG_READ_START_WAIT": "40", "IPHONEBLOG_THREAD_LIST_LATE": list.path], fresh: true)
             XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the channel did not open")
-            let first = "Zeile 11 \(stamp)"
+            let first = "Zeile \(old + 1) \(stamp)"
+            let field = app.buttons["room-send_button"].frame.minY
+            let lowest: CGFloat = isPad ? field : 600, area: ClosedRange<CGFloat> = 100...(isPad ? field : 700)
             var before: CGFloat?
-            XCTAssertTrue(waitUntil(timeout: 40) { before = try? self.lines(app, stamp)[first]; return before.map { $0 > 100 && $0 < 600 } ?? false },
-                          "\(news) new: the room does not open at the first one: \((try? lines(app, stamp)) ?? [:])")
-            XCTAssertEqual(cards(app, in: 100...700), [], "\(news) new: the list came before the test looked")
+            XCTAssertTrue(waitUntil(timeout: 40) {
+                let last = before
+                before = try? self.lines(app, stamp)[first]
+                // The iPad: twice at the same place, so it is not on its way there any more.
+                return before.map { $0 > 100 && $0 < lowest && (!isPad || $0 == last) } ?? false
+            }, "\(news) new: the room does not open at the first one: \((try? lines(app, stamp)) ?? [:])")
+            XCTAssertEqual(cards(app, in: area), [], "\(news) new: the list came before the test looked")
             attach(app, "late-cards-start-\(news)-before")
             list.give()
-            XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 100...700).count > 1 }, "the late cards did not come")
+            XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: area).count > 1 }, "the late cards did not come")
             sleep(2)
             attach(app, "late-cards-start-\(news)-after")
+            // Nobody opened a thread: every one is still new, also where the cards moved the list (#632).
+            let shown = cards(app)
+            XCTAssertFalse(shown.isEmpty, "\(news) new: no cards on screen")
+            XCTAssertEqual(shown.filter { !$0.contains(", neu,") }, [], "\(news) new: not all threads are still new")
+            for (n, thread) in threads.enumerated() {
+                XCTAssertFalse(try me.receiptsCover(thread.reply, in: room, thread: thread.root),
+                               "\(news) new: the reply to line \(old + 1 + n) counts as read, nobody opened it")
+            }
             let after = try XCTUnwrap(try lines(app, stamp)[first], "\(news) new: the first new message has left the screen")
-            XCTAssertTrue(after > 90 && after < 300, "\(news) new: the first new message went from \(before ?? 0) to \(after)")
+            // The iPad's room begins at 110; its first new message stands lower, and cards only push it up.
+            let inPlace = isPad ? after > 110 && after < field && after <= (before ?? 0) + 1 : after > 90 && after < 300
+            XCTAssertTrue(inPlace, "\(news) new: the first new message went from \(before ?? 0) to \(after)")
             app.terminate()
         }
     }

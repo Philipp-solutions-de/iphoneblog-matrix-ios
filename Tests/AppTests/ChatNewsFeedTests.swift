@@ -154,6 +154,28 @@ final class ChatNewsFeedTests: XCTestCase {
         XCTAssertFalse(posts(feed).contains("$2"), "still the thread's")
     }
 
+    /// Whatever the server says is deleted is named, also where the message itself is not known here
+    /// (ios#577): live, already deleted, and on an older page.
+    func testWhatIsDeletedIsNamedPerRoom() {
+        var feed = started([event(1), event(2, in: 1)], limited: true)
+        XCTAssertEqual(feed.deleted, [:])
+        _ = feed.sync(answer([event(4, type: "m.room.redaction", content: ["redacts": "$2"]),
+                              event(5, type: "m.room.redaction", content: [:], more: ["redacts": "$99"]),
+                              event(6, content: [:], more: ["unsigned": ["redacted_because": ["event_id": "$7"]]])], limited: true))
+        XCTAssertEqual(feed.deleted, [room: ["$2", "$99", "$6"]])
+        _ = feed.older(["chunk": [event(3, type: "m.room.redaction", content: ["redacts": "$98"])]], room: room)
+        XCTAssertEqual(feed.deleted[room]?.contains("$98"), true)
+    }
+
+    /// An edit takes nothing away, and one that was deleted takes only itself: the message stays.
+    func testAnEditedMessageIsNotDeleted() {
+        var feed = started([event(1), event(2, in: 1), about(3, 1, "m.replace"), about(4, 2, "m.replace"), about(5, 2)])
+        XCTAssertEqual(feed.deleted, [:])
+        _ = feed.sync(answer([about(6, 99, "m.replace"), event(7, type: "m.room.redaction", content: ["redacts": "$4"])]))
+        XCTAssertEqual(feed.deleted, [room: ["$4"]])
+        XCTAssertEqual(replies(feed, 1).first { $0.id == "$2" }?.isDeleted, false)
+    }
+
     // MARK: Receipts
 
     func testOnlyMyReceiptsCountInEveryScope() {
@@ -171,7 +193,7 @@ final class ChatNewsFeedTests: XCTestCase {
         var feed = ChatNewsFeed(userID: me)
         let needs = feed.sync(answer([event(50)], initial: true, receipts: [(20, "main", 40)]))
         XCTAssertTrue(needs.contains(.time(room: room, event: "$20")), "\(needs)")
-        XCTAssertEqual(feed.rooms[room]?.receipts, [.init(.main, eventID: "$20", time: nil)], "unknown until then")
+        XCTAssertEqual(feed.rooms[room]?.receipts, [.init(.main, eventID: "$20", time: nil, sent: at(40))], "unknown until then")
         var gone = feed
         feed.time(at(20), of: "$20")
         XCTAssertEqual(feed.rooms[room]?.receipts.first?.time, at(20))
