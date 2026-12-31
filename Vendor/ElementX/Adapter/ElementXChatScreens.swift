@@ -26,6 +26,19 @@ final class ElementXChatScreens: ChatScreenProviding {
         // "Link kopieren": the app's readable link (ChatLink), not matrix.to.
         ChatKitLinks.message = { roomID, alias, eventID in ChatLink.url(roomID: roomID, alias: alias, eventID: eventID) }
         ChatKitLinks.opensNothing = { LinkOpener.route($0, browser: .stored()) == .nothing }
+        ChatKitLinks.videoStarts = {
+            EpisodePlayer.pauseAll()
+            BlogMedia.pauseEveryPage()
+        }
+        EpisodePlayer.pauseChatVideos = { ChatKitLinks.pauseVideos() }
+        ChatKitLinks.videoFullScreen = { isFull, isTall in
+            if isFull {
+                OrientationGate.beginFullScreen(videoSize: isTall ? CGSize(width: 9, height: 16) : CGSize(width: 16, height: 9))
+            } else {
+                OrientationGate.endFullScreen()
+            }
+        }
+        ChatKitLinks.isHere = { ChatLink.parse($0) != nil }
         ChatKitLinks.openOutside = { url in
             guard ChatLink.userID(url) == nil, ChatLink.parse(url) == nil else { return false }
             LinkOpener.open(url)

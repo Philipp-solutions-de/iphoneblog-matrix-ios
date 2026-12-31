@@ -362,6 +362,16 @@ public enum ChatKitLinks {
     /// Whether the app opens this link nowhere (a way to buy #one, App Review 3.1.3(f)).
     @MainActor public static var opensNothing: (@MainActor (URL) -> Bool)?
 
+    /// A video starts in the chat (ChatVideoPlayer): the app's own players make way.
+    @MainActor public static var videoStarts: (@MainActor () -> Void)?
+    /// One of the app's own players starts: the chat's videos make way.
+    @MainActor public static func pauseVideos() { ChatVideoWebView.pauseAll() }
+    /// A chat video opens in full screen or leaves it; whether it is taller than wide.
+    @MainActor public static var videoFullScreen: (@MainActor (_ isFull: Bool, _ isTall: Bool) -> Void)?
+
+    /// Whether a link leads to a room or a message of this chat (ChatLink).
+    @MainActor public static var isHere: (@MainActor (URL) -> Bool)?
+
     /// For our views in a hosting controller of their own, which do not inherit the app's
     /// `openURL`: a picture's caption, the notice before the first post (hub#190).
     @MainActor static var openURLAction: OpenURLAction {

@@ -888,6 +888,11 @@ enum ChatKitStrings {
     /// The buttons of a message's right swipe (hub#145).
     static let quote = "Zitieren"
     static let openThread = "Thread öffnen"
+    static let playVideo = "Video abspielen"
+    static let playsVideo = "Zeigt das Video im Chat"
+    static let videoFails = "Das Video lässt sich gerade nicht laden."
+    static let videoRefused = "Dieses Video lässt sich hier nicht abspielen."
+    static let openVideoPage = "Auf YouTube öffnen"
     /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"
     static let unpin = "Lösen"

@@ -80,7 +80,8 @@ struct TimelineItemMenu: View {
                     Text(item.timelineMenuDescription)
                         .font(.compound.bodyMD)
                         .foregroundColor(.compound.textSecondary)
-                        .lineLimit(1)
+                        // iphoneblog: a post that is only a link shows no address, so it stands here in full (hub#252).
+                        .lineLimit((item as? TextRoomTimelineItem)?.onlyLink == nil ? 1 : 8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 
