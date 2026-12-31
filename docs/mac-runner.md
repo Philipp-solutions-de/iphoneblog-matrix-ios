@@ -230,6 +230,18 @@ shows who holds which.
 `SIMULATOR_SLOTS` (`setup.sh --slots`, 1) counts slots under `~ci/.ci-simulator-slot` (slot n:
 `…-n`). Local runs there take no slot.
 
+**One memory block for the simulators of both users.** Every iOS 27 simulator on a Mac keeps its
+settings' counters in one shared memory block, `apple.sim.cfprefs.user.daemonv`. After a restart it
+belongs to the user who starts the first simulator, and nobody else can write to it: the other
+user's simulators then ran UI tests at about half speed or did not start (December 2026). On the
+Mac Studio, where CI and the local sessions are two users, the LaunchDaemon
+`de.iphoneblog.sim-prefs-shmem` creates the block at every start, for root and the group
+`_developer`, which both users are in. `sudo scripts/mac-runner/sim-prefs-shmem.sh` installs it
+(`remove` undoes it) and changes nothing while a simulator runs; `setup.sh` does not call it, so a
+Mac that is set up again needs it by hand. `/var/log/de.iphoneblog.sim-prefs-shmem.log` has one line per start,
+which must say "created" or "already right" with "gid 204 mode 660". If one user's UI tests are slow
+after a restart and the other's are not, look there first.
+
 **A quiet Mac.** The slots limit the simulators, not the load. Before its simulator boots, a test
 shard waits while the Mac's 1-minute load is 300 or more, for 15 minutes at most, and then starts
 with a warning on the run (`scripts/mac-runner/wait-for-quiet.sh`). The picker cannot do this:
