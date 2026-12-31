@@ -75,8 +75,9 @@ stand-in for the account service (MAS) in Python's standard library. `scripts/bu
 both, in about 8 seconds, when the run has one of these tests, and stops them at its end. The ports are the
 test homeserver's + 1000 and the one after it; `OAUTH_HOMESERVER_PORT` sets another.
 
-The test uses the system's own sign-in sheet, as the App Store app does, also on a Mac with
-beta's gate token (`TestGate` would open a web view instead). It covers the app's part: the way
+The test uses the system's own sign-in sheet, as the App Store app does. On a Mac with beta's gate
+token the debug build opens a web view of its own instead (`TestGate`), but not for a server on
+127.0.0.1. It covers the app's part: the way
 to the page, a wrong password there, and the answer back into the app. The stand-in checks
 what the app sends as strictly as the real service (redirect address, PKCE, one use per code), but it is
 not the real service: MAS itself, its version beside Synapse's and the blog's sign-in page

@@ -122,8 +122,9 @@ struct SignInView: View {
                 let url = try await model.oauthLoginURL()
                 #if DEBUG && targetEnvironment(simulator)
                 // In the simulator with beta's gate token, a web view that carries it; the system
-                // sheet keeps Safari's cookies and meets Authelia (TestGate.swift).
-                if TestGate.cookie() != nil {
+                // sheet keeps Safari's cookies and meets Authelia (TestGate.swift). A test server on this
+                // Mac has no gate: there the system's sheet opens, as in the shipped app (ios#653).
+                if TestGate.cookie() != nil, url.host() != "127.0.0.1" {
                     webSignIn = WebSignInRequest(url: url)
                     return
                 }

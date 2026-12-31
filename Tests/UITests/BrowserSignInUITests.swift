@@ -10,6 +10,8 @@ final class BrowserSignInUITests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     /// The process that draws the system's sign-in sheet.
     private let sheet = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+    /// The local blog, so the app asks no real one for its videos.
+    private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -36,9 +38,7 @@ final class BrowserSignInUITests: XCTestCase {
         let signedOut = ["IPHONEBLOG_SIGNED_OUT": "1", "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_HOMESERVER": server,
                          "IPHONEBLOG_ONE_ALIAS": "#one:localhost", "IPHONEBLOG_BLOG_ALIAS": "#blog:localhost",
                          "IPHONEBLOG_CHANNEL_ALIAS": "#allgemein:localhost", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
-                         // On a Mac with beta's gate token the debug build signs in in a web view of its
-                         // own (TestGate); without the way to the token it takes the system's sheet.
-                         "SIMULATOR_HOST_HOME": "/var/empty"]
+                         "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1", "IPHONEBLOG_BLOG_API": "\(fixture)/api"]
         let app = TestApp.launch(signedOut, member: false, fresh: true)
         // The next test starts without this member's session.
         addTeardownBlock { @MainActor in
@@ -82,7 +82,8 @@ final class BrowserSignInUITests: XCTestCase {
     }
 
     private func expectOne(_ app: XCUIApplication) {
-        let opened = app.buttons["one.threads"].waitForExistence(timeout: 90)
+        // Not "one.threads": this server has no thread, and #one shows that tile only with one.
+        let opened = app.buttons["one.room.Allgemein"].waitForExistence(timeout: 90)
         attach(app, "browser-sign-in-after")
         XCTAssertTrue(opened, "#one did not open after the sign-in")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].exists, "no member tabs")

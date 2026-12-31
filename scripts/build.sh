@@ -494,7 +494,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # a run that has the test starts it, not every shard.
         if [[ -n "${IPHONEBLOG_TEST_HOMESERVER:-}" && "${UI_ONLY:-BrowserSignInUITests}" == BrowserSignInUITests* ]] &&
            { [[ -z "${UI_TESTS_FILE:-}" ]] || grep -q '/BrowserSignInUITests/' "$UI_TESTS_FILE"; }; then
-            session_slot_exit_hook 'scripts/homeserver.sh oauth stop'
+            # One hook only: this one takes the place of the fixture server's above.
+            session_slot_exit_hook 'kill "$fixture" 2>/dev/null; scripts/homeserver.sh oauth stop'
             scripts/homeserver.sh oauth start
             set -a; . build/oauth-homeserver.env; set +a
             pass_to_tests OAUTH_HOMESERVER OAUTH_USER OAUTH_PASSWORD
