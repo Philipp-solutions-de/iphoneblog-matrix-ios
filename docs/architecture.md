@@ -328,7 +328,9 @@ forgotten at sign-out. Cards that come late leave the reader's top message where
 every other row that changes its height, comes or goes (`Shim/ChatPlace.swift`): the timeline's
 table looks after each layout whether the message has moved, and puts the list back before a frame
 shows it, at most four times per layout. It holds nothing at the newest messages, while the list
-moves, and while a jump holds its own message. Every change of the rows goes through
+moves, and while a jump holds its own message. One message counts at the newest ones too: the first
+new one, where the room opened on it. Cards that come late push it up to its place under the bar and
+no further, then the list leaves its end; a new message may push it out (ios#632). Every change of the rows goes through
 `ChatPlace.rowsChange`; a change made past it is taken for a move by the reader. A new message slides
 in only at the newest messages: while a place is held the table would slide rows that come on screen
 over the ones that stand (ios#566). One case is left
