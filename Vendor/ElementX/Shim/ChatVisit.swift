@@ -1234,9 +1234,7 @@ struct ChatTimelineButtons: View {
             guard var start = await ChatKitAccount.session?.start(of: place) else { return }
             if start == .notFound {
                 // The request may take longer than a room waits to open; the button shows it until then.
-                await asked.value
-                _ = await pause.value
-                if case .firstNew(let eventID) = news.opening(roomID: place.roomID, root: place.root) { start = .at(eventID) }
+                if let eventID = await ChatReadStart.firstNew(in: place, while: asked) { start = .at(eventID) } else { _ = await pause.value }
             }
             // Found otherwise, or left, meanwhile.
             guard visits.visits[place]?.rule.arrival == .fallback else { return }

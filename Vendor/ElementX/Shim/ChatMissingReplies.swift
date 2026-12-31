@@ -281,6 +281,9 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     /// The server has named the thread's replies since the thread opened or the app came back, and the
     /// first new one is known.
     private var isAnswered = false
+    /// The first new reply, once an answer names it. The reader may have the list by then, and it stays where
+    /// it is; "Zum ersten Neuen" goes there (`ChatReadStart.firstNew`).
+    private(set) var firstNew: String?
     /// It gave no answer at least once.
     private var hasFailed = false
     /// The replies were refused, and some are still missing: until none is, the thread says so.
@@ -348,6 +351,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
 
     private func askNow() {
         asking?.cancel()
+        firstNew = nil
         let (roomID, root) = (place.roomID, root)
         asking = Task { [weak self] in
             for round in 1... {
@@ -493,6 +497,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     private func findFirstNew(in fetched: ChatThreadActivity.Fetched) async {
         let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root, answer: fetched)
         guard !isClosed, !Task.isCancelled, ChatVisits.shared.visits[place] != nil else { return }
+        firstNew = start.eventID
         if start == .end {
             _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
             return

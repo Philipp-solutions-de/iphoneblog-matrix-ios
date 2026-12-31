@@ -319,6 +319,43 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 0)
     }
 
+    /// "Zum ersten Neuen" after a refusal (ios#626): the thread's own answer is enough for the tap. The marks
+    /// still ask for other places, and tell nobody before they are through.
+    func testTheTapGoesOnceTheThreadKnowsItsFirstNewReply() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        tug()
+        let marks = Task { while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) } }
+        var found: String?, isBack = false
+        let tap = Task {
+            found = await ChatReadStart.firstNew(in: place, while: marks)
+            isBack = true
+        }
+        await rest()
+        XCTAssertFalse(isBack, "nobody knows it yet")
+        server.answer = .names(1...160)
+        replies?.retry()
+        await until("the first new reply") { isBack }
+        XCTAssertEqual(found, "$101")
+        XCTAssertEqual(read, 0, "the wait reads")
+        marks.cancel()
+        await tap.value
+    }
+
+    /// The marks are through and know nothing either: the tap ends, and the list stays.
+    func testTheTapEndsWithTheMarksWhenNobodyKnows() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        let found = await ChatReadStart.firstNew(in: place, while: Task { })
+        XCTAssertNil(found)
+        XCTAssertEqual(rule?.arrival, .fallback)
+        XCTAssertEqual(read, 0)
+    }
+
     /// The marks still say "nothing new" from before the app was away. The reader touches the list, then the
     /// server names 60 new replies, and asked again it is silent (ios#628).
     func testWhatTheMarksKnewBeforeReadsNothing() async {
