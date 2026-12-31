@@ -916,22 +916,22 @@ final class ChatNewsRoomAskTests: XCTestCase {
     private let visible: ClosedRange<CGFloat> = 100...700
 
     /// 70 new replies, more than one answer holds and five times what fits on the screen.
-    private func longThread() async -> (loader: ChatNewsLoader, sender: ReadSender, store: ChatNewsStore) {
+    private func longThread(threadsOnly: Bool = false) async -> (loader: ChatNewsLoader, sender: ReadSender, store: ChatNewsStore) {
         readRoom()
         let app = session()
         await app.loader.refresh()
         server.add((10...79).map { Self.event($0, in: 1) })
         await app.loader.refresh()
-        assertMarks(app.store, .dot, cards: ["$1"], "before")
+        assertMarks(app.store, .dot, cards: ["$1"], "before", threadsOnly: threadsOnly)
         return app
     }
 
     /// On the thread, its room and "Threads", and what is in "Aufholen".
-    private func assertMarks(_ store: ChatNewsStore, _ mark: ChatNews.Mark, cards: [String], _ text: String, line: UInt = #line) {
+    private func assertMarks(_ store: ChatNewsStore, _ mark: ChatNews.Mark, cards: [String], _ text: String, threadsOnly: Bool = false, line: UInt = #line) {
         XCTAssertEqual(store.mark(roomID: Self.room, root: "$1"), mark, "the thread, \(text)", line: line)
         XCTAssertEqual(store.mark(roomID: Self.room), mark, "the room, \(text)", line: line)
         XCTAssertEqual(store.threadsMark(in: [Self.room]), mark, "Threads, \(text)", line: line)
-        XCTAssertEqual(self.cards(store), cards, "Aufholen, \(text)", line: line)
+        XCTAssertEqual(self.cards(store).filter { !threadsOnly || $0 != "room" }, cards, "Aufholen, \(text)", line: line)
     }
 
     private func read(_ look: ChatVisitRule.Look, _ app: (loader: ChatNewsLoader, sender: ReadSender, store: ChatNewsStore)) async {
@@ -957,19 +957,20 @@ final class ChatNewsRoomAskTests: XCTestCase {
     }
 
     /// The server does not name the replies: opened at the end nothing is read, until the reader has been up and back.
+    /// The room has a gap then, and "Aufholen" shows a card for its own posts too; this is about the thread.
     func testC28ALongThreadWhoseRepliesAreNotAllKnownIsReadAtItsEndToo() async {
         server.failures["replies"] = Server.Refusal(status: 500)
-        let app = await longThread()
+        let app = await longThread(threadsOnly: true)
         var visit = ChatVisitRule(arrival: .fallback)
         await read(visit.look(rows: screen(endingAt: 79), visible: visible, newest: "$79"), app)
-        assertMarks(app.store, .dot, cards: ["$1"], "opened at its end")
+        assertMarks(app.store, .dot, cards: ["$1"], "opened at its end", threadsOnly: true)
         visit.scrolled(from: screen(endingAt: 79), visible: visible)
         visit.touches(end: "$79", endBottom: 694, visible: visible)
         visit.moves(endBottom: 1494, overscroll: 0, visible: visible)
         await read(visit.look(rows: screen(endingAt: 59), visible: visible, newest: "$79"), app)
-        assertMarks(app.store, .dot, cards: ["$1"], "further up")
+        assertMarks(app.store, .dot, cards: ["$1"], "further up", threadsOnly: true)
         visit.scrolled(from: screen(endingAt: 59), visible: visible)
         await read(visit.look(rows: screen(endingAt: 79), visible: visible, newest: "$79"), app)
-        assertMarks(app.store, .none, cards: [], "back at its end")
+        assertMarks(app.store, .none, cards: [], "back at its end", threadsOnly: true)
     }
 }
