@@ -44,6 +44,8 @@ class TimelineItemProvider: TimelineItemProviderProtocol {
     let refill = ChatRefill()
     /// Asked to load them.
     var onEmptied: (() -> Void)?
+    /// Told after each change of what is loaded.
+    var onChanged: (() -> Void)?
     /// How many have the timeline open.
     private(set) var watchers = 0
     
@@ -109,6 +111,7 @@ class TimelineItemProvider: TimelineItemProviderProtocol {
                                   isAroundAPost: kind == .detached)
         itemProxies = refill.shown
         if asks { onEmptied?() }
+        onChanged?() // iphoneblog
         
         if result.hasMembershipChange {
             membershipChangeSubject.send(())

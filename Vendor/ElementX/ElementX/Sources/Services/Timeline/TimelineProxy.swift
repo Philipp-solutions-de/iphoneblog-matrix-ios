@@ -42,6 +42,8 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// missing (`isFalseThreadStart`); a few times at most, so a thread whose root never comes
     /// does not page forever.
     private var falseThreadStarts = 0
+    /// iphoneblog: whether the thread's root was among the posts loaded (`checkThreadStart`).
+    private var hadThreadRoot = false
     
     private var innerTimelineItemProvider: TimelineItemProviderProtocol!
     var timelineItemProvider: TimelineItemProviderProtocol {
@@ -109,6 +111,7 @@ final class TimelineProxy: TimelineProxyProtocol {
         innerTimelineItemProvider = provider
         
         provider.onEmptied = { [weak self] in self?.refill() } // iphoneblog
+        provider.onChanged = { [weak self] in self?.checkThreadStart() } // iphoneblog
         
         Task {
             await timeline.fetchMembers()
@@ -276,14 +279,30 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// 2026-11-28 to 12-01). Taken back as idle, the next page finds nothing older on disk, sees
     /// no root and asks the server from the thread's end, which brings the rest.
     private func isFalseThreadStart() -> Bool {
-        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5 else { return false }
-        let hasRoot = ownItemProvider?.refill.loaded.contains { item in
-            if case .event(let event) = item { return event.id.eventID == rootEventID }
-            return false
-        } ?? false
-        if hasRoot { return false }
+        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5, !isLoaded(rootEventID) else { return false }
         falseThreadStarts += 1
         return true
+    }
+    
+    /// iphoneblog: "start reached" holds only while the thread's root is loaded. After a sync that left a gap
+    /// (the app was away for a few minutes) the SDK drops all of an open thread but what came after the gap, and
+    /// tells nobody that its start is gone: the list never asked again, and the thread stayed empty, or as short
+    /// as its newest replies (hub#142). A post on its way stays through it, so a `clear` need not come.
+    private func checkThreadStart() {
+        guard case .thread(let rootEventID) = kind else { return }
+        let hasRoot = isLoaded(rootEventID)
+        defer { hadThreadRoot = hasRoot }
+        guard hadThreadRoot, !hasRoot else { return }
+        falseThreadStarts = 0
+        guard backPaginationStateSubject.value == .endReached else { return }
+        MXLog.info("The thread's start is no longer loaded; it can be asked for again")
+        backPaginationStateSubject.send(.idle)
+    }
+    
+    private func isLoaded(_ eventID: String) -> Bool {
+        ownItemProvider?.refill.loaded.contains { item in
+            if case .event(let event) = item { event.id.eventID == eventID } else { false }
+        } ?? false
     }
     
     func retryDecryption(sessionIDs: [String]?) {
