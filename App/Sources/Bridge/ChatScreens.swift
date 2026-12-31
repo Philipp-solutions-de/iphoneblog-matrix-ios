@@ -86,6 +86,8 @@ protocol ChatHost: AnyObject {
     /// The replies the bot erased from a thread (DeletedAccounts, state key = the root), oldest
     /// first: the thread view shows "Account wurde gelöscht" at each one's time.
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone]
+    /// The pause before something that got no answer is asked again (AskAgain).
+    func waitToAskAgain(_ pause: Duration) async
     /// A timeline showed the reader up to `eventID` (in a thread when `threadRootEventID` is set)
     /// and the app sends the receipt (ReadSender), private when `isPrivate`.
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
@@ -145,6 +147,8 @@ protocol ChatScreenProviding: AnyObject {
     /// The accounts their owners deleted (DeletedAccounts): "Gelöschtes Konto" and the letter
     /// avatar, whatever name the SDK gives.
     func setDeletedAccounts(_ ids: Set<String>)
+    /// The people this account blocked, on every change (BlockedPeople, ios#609).
+    func setBlockedAccounts(_ ids: Set<String>)
     /// The account's own display name, for own rows that have no profile in the room yet, such
     /// as the first comment of a discussion while it is sent (ios#456).
     func setOwnProfile(userID: String, displayName: String?)

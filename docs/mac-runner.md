@@ -3,7 +3,7 @@
 "Build and test" runs on Thorsten's two Macs when it can, and on GitHub's hosted `xcode-27`
 image otherwise: his MacBook Pro (label `mbp`, M1 Pro, 16 GB) and his Mac Studio (label
 `mac-studio`, M2 Max, 32 GB): two instances on the MacBook Pro, one on the Mac Studio, and one simulator at a time on each. The MacBook Pro comes first; the Mac Studio takes what it has no room for, day and night, except
-while macOS Game Mode is on. On GitHub the job took 66 to over 127 minutes in November 2026 and twice hit the job
+while somebody uses that Mac (A Mac in use, below). On GitHub the job took 66 to over 127 minutes in November 2026 and twice hit the job
 limit; on a Mac nothing queues. Thorsten decided the Mac Studio on 2026-11-20, the MacBook Pro
 on 2026-11-25, and three instances in all on 2026-12-01, as named exceptions to the rule that
 nothing runs on his Mac (infra repository, `docs/runners.md`, "The Mac runners").
@@ -25,13 +25,14 @@ labels, which every instance on both Macs carries and no other runner of this re
 the first instance that is free takes it. "Pick a runner" decides for "Build"; after the build,
 the job "Send the shards" (`pick-runner.sh shards`) asks again for the shards. **A shard
 needs the Mac's one simulator slot, not only a free instance** (Simulator slots, below): the first
-goes to the MacBook Pro while none of its instances is busy, the next to the Mac Studio (label
-`mac-studio`) while that is free, the rest to `[self-hosted, macOS]`. With both Macs idle two
-shards run at once, one on each Mac, and the other two follow. Before 2026-12-23 a shard also went
+goes to the MacBook Pro while none of its instances is busy, the rest to `[self-hosted, macOS]`.
+With both Macs idle two shards run at once, one on each Mac, and the other two follow. Before 2026-12-23 a shard also went
 to the MacBook Pro's second instance and waited there for the first one's tests, up to 33 minutes,
-with the Mac Studio idle. A shard sent to the Mac Studio stays there: when Game Mode takes the
-runner away under it, it waits for the Studio, or the run is started again. While Game Mode is on, the Studio's runner is offline (The Mac Studio and
-Game Mode, below), and a job for `[self-hosted, macOS]` waits for the MacBook Pro.
+with the Mac Studio idle. **No job names the Mac Studio any more** (2026-12-30; until then the second shard did): its runner
+goes offline whenever somebody uses that Mac (A Mac in use, below), and a job that names it would
+wait there for hours. The price: a single shard that finds the MacBook Pro's slot taken may land on
+its second instance and wait there for one shard's tests, with the Studio free. While the Studio is
+offline, a job for `[self-hosted, macOS]` waits for the MacBook Pro.
 
 A run's "Build" and its shards may land on different Macs; the products then travel as the
 artifact `products` (Test shards, below).
@@ -170,16 +171,21 @@ starts`, and `golden simulator built` when it had to) into the job log.
 lines on with `grep --line-buffered`: macOS's grep otherwise holds back what it writes into a
 pipe, and a UI shard's results reached the log only at its end, up to 70 minutes late. Each red
 test also becomes an annotation ("Red test") on the run's page as it fails. In shard 1 the
-sign-in and UI tests run after a red unit test as well, as long as the app launched; the red
-step keeps the job, and so the run, red.
+sign-in and UI tests run after a red unit test as well, as long as the app launched.
 
 **A red test runs once more, alone**, at the end of its own job ("Red tests, once more alone",
 `scripts/red-alone.sh`): a rerun of the job could start only once the whole run had ended. A test
 that went green in xcodebuild's own retry counts as unsteady and is not run again; one that stayed
-red runs alone (`UNIT_ONLY` or `UI_ONLY`, into `build/alone-<n>.log`, the first logs and
+red runs alone (`UNIT_ONLY` or `UI_ONLY`, without a retry, into `build/alone-<n>.log`, the first logs and
 `ui.xcresult` stay) and is then "red alone" or "unsteady (green alone)". At most five a job. The
 verdicts go into the job summary, an annotation each, and `build/red-alone.txt` in the logs
-artifact. The job stays red either way; what may pass is the release gate's decision (#638).
+artifact.
+
+**Green alone blocks nothing** (#638). When every red test of a job was green alone, the job ends
+green, with the warning "Green with unsteady tests" that names them; each goes on the list in #694,
+and one that is there twice within 7 days is repaired or deleted. The job stays red with more than
+three such tests, a red sign-in test, a crash, a test over its time limit, a step stopped at its
+limit, a test that never ran, or a repeat that gave no result. A run of named tests forgives none.
 
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
@@ -194,8 +200,7 @@ afternoon with 21 GB of swap, and Thorsten's own builds were killed (2026-12-04)
 runner only". One instance on each Mac boots a simulator at a time (Simulator slots, below; on the Studio the
 Claude sessions have two more), so
 two shards run side by side, and the MacBook Pro's free instance builds the next run meanwhile. The Mac Studio
-stops while Thorsten plays (The Mac Studio and
-Game Mode, below). `setup.sh` knows each Mac's numbers as its defaults.
+works only while nobody uses it (A Mac in use, below). `setup.sh` knows each Mac's numbers as its defaults.
 
 ### Simulator slots
 
@@ -426,7 +431,7 @@ timed out (`kAXErrorServerNotFound`, 2026-12-04):
 | Mac | `--priority` | What |
 |---|---|---|
 | MacBook Pro | `normal` | no lowering: CI runs at the priority of any program, while he works too |
-| Mac Studio | `normal` | the same. Game Mode protects his games by stopping CI altogether (The Mac Studio and Game Mode, below); at nice 20 with two simulators, UI tests starved there (2026-12-04) |
+| Mac Studio | `normal` | the same. CI runs there only while nobody uses it (A Mac in use, below); at nice 20 with two simulators, UI tests starved there (2026-12-04) |
 
 `--priority nice` (`ProcessType` Standard, `Nice` 20, low-priority I/O) is still available for a
 Mac where anything of Thorsten's must come first.
@@ -494,7 +499,7 @@ scripts/mac-runner/setup.sh --machine mbp      # the MacBook Pro
 (Simulator slots, above), `--priority` as in Priority, above. Each Mac's decided values are the
 defaults: 2 instances on the MacBook Pro and 1 on the Mac Studio, 1 slot (on the Studio the
 shared directory's slot 1), `normal` on every Mac. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
-creates the user, the wall and the LaunchDaemons. While it replaces the runners' LaunchDaemons, it stops the power switch and the Game Mode switch, which would otherwise restart the old ones, and starts them again on exit, a failed run included. Run it while no job runs: a changed service
+creates the user, the wall and the LaunchDaemons. While it replaces the runners' LaunchDaemons, it stops the power switch and the Studio's switch, which would otherwise restart the old ones, and starts them again on exit, a failed run included. Run it while no job runs: a changed service
 definition restarts its runner.
 
 | LaunchDaemon | Runs | What |
@@ -504,7 +509,7 @@ definition restarts its runner.
 | `de.iphoneblog.ci-runner.xcode` | at boot, daily 05:10, after an Xcode update, as root | Xcode licence, first launch, iOS runtime; holds the runner back until they are ready (below) |
 | `de.iphoneblog.ci-runner.power` | a Mac with a battery only: at boot, every 30 seconds, as root | starts the runners on power, stops them on battery or hold (On a laptop, below) |
 | `de.iphoneblog.ci-runner.awake` | a Mac with a battery only: always, as root | `caffeinate -s`: no system sleep while on power |
-| `de.iphoneblog.ci-runner.studio` | a Mac without a battery only: always, as root | runs the runners, and stops them at once while Game Mode is on (The Mac Studio and Game Mode, below) |
+| `de.iphoneblog.ci-runner.studio` | the Mac Studio: always, as root | lets the runners work only while nobody uses the Mac (A Mac in use, below) |
 
 Then the status token, in the browser: GitHub → Settings → Developer settings → Fine-grained
 tokens → Generate new token. Resource owner `Philipp-solutions-de`, only the repository
@@ -552,42 +557,81 @@ sent to `mbp` waits for the MacBook Pro. The
 power switch also stops and starts a runner a user installed with the runner's own `svc.sh`
 (LaunchAgents `actions.runner.*`). Log: `/var/log/ci-runner-power.log`.
 
-## The Mac Studio and Game Mode
+## A Mac in use
 
-The Mac Studio's runners take jobs day and night and stop at once while macOS Game Mode is on
-(Thorsten, 2026-12-03: "When Gaming Mode becomes active: The builder/simulators have to stop").
-macOS turns Game Mode on while a game runs full screen. `scripts/mac-runner/studio-switch.sh`,
-the root LaunchDaemon `de.iphoneblog.ci-runner.studio` on a Mac without a battery, reads
-`gamepolicyctl game-mode status` every second:
+The Mac Studio works for CI only while nobody uses it (decided 2026-12-30:
+"we need it to be a low prio and only when they are not at use"). The MacBook Pro is not part of
+this: CI runs there beside its owner's work, as before (On a laptop, above). Nor are the helper Macs
+for now: the switch can run there too, but is installed on none.
+`scripts/mac-runner/studio-switch.sh`, the root LaunchDaemon `de.iphoneblog.ci-runner.studio`, looks
+every second. **In use** is a Mac
 
-- **Game Mode off**: every instance runs, once Xcode is ready.
-- **Game Mode turns on**: every instance stops. launchd sends each runner `SIGTERM`; the runner
+- whose last input at keyboard or mouse is less than 10 minutes ago,
+- or on which a game is open, also without input, and for 10 minutes after it closed: macOS Game
+  Mode is on, or an app runs that calls itself a game (`LSApplicationCategoryType`), lies in
+  Steam's folder of games, or is a Windows program other than Windows' and Steam's own (CrossOver),
+- or that gives no answer to one of these questions,
+- or, on a helper Mac, that its owner paused (`ci-helfer pause`).
+
+What happens then:
+
+- **Somebody comes**: every instance stops at once. launchd sends each runner `SIGTERM`; the runner
   cancels its job, which fails at once with "The runner has received a shutdown signal", and
   GitHub sees the runner offline, so new work goes to the MacBook Pro. What is left of `ci`
-  after 10 seconds (the build, the simulators, CoreSimulator) gets `SIGKILL`.
-- **Game Mode stays on**: an instance that starts again (Xcode's upkeep) stops again.
+  after 10 seconds (the build, the simulators, CoreSimulator) gets `SIGKILL`. The job is stopped,
+  not frozen: frozen, it would keep its memory.
+- **Meanwhile** nothing can start a runner, not even for a second (`launchctl disable`; on a laptop
+  the CPU gate's file, which the power switch obeys). When the switch itself ends, it lifts that.
+- **Nobody there for 10 minutes**: every instance runs again, once Xcode is ready.
 
-**Dropped jobs run again.** `.github/workflows/requeue.yml` runs when a run of "Build" or
-"Performance" ends red. `scripts/ci-requeue.py` looks at the annotations of its failed jobs: if
-each says "received a shutdown signal" or "lost communication with the server", it reruns the
-failed jobs and those after them, at most twice per run (three attempts in all). A job that
-never got a Mac counts as well: GitHub cancels one that its hosted image did not take within about
-15 minutes ("The job was not acquired by Runner of type hosted"), so it ends as cancelled, not as
-failed (#591). A job cancelled by hand or by a newer push does not run again. A run that also
-failed on its own merits stays red, and so does a run a later one on the same branch has
-overtaken. Its tests: `scripts/test-ci-requeue.sh`. GitHub reruns a job only after the whole
-run has ended, so the rest of the run finishes first.
+**What it reads about the person:** the number of seconds since the last input (`ioreg`,
+`HIDIdleTime`) and which kinds of app run. Neither is logged, kept or sent. Its log,
+`/var/log/ci-runner-studio.log`, says "busy" and "free"; GitHub sees a runner online or offline.
 
-Game Mode must follow its automatic policy. Forced on (`gamepolicyctl game-mode set on`), it
-reads "on" all the time and the Studio never runs CI; it was forced on until 2026-12-01.
-`setup.sh` warns about it. Fix, as Thorsten:
+**Dropped jobs run again.** `.github/workflows/requeue.yml` runs when a run of "Build",
+"Performance" or "Nightly iPad tests" ends red. `scripts/ci-requeue.py` looks at the annotations of
+its failed jobs: if each says "received a shutdown signal" or "lost communication with the server",
+it reruns the failed jobs and those after them, from the beginning.
+
+- **Dropped by the Mac Studio only:** as often as it takes (up to 20 attempts, a guard against a
+  loop), so somebody at the Mac never leaves a run red. From the fourth attempt on these jobs go to
+  the MacBook Pro (`github.run_attempt` in the workflows' `runs-on`), and wait for it if it is away.
+- **Dropped by another Mac:** at most twice per run (three attempts in all). A job that
+  never got a Mac counts as well: GitHub cancels one that its hosted image did not take within about
+  15 minutes ("The job was not acquired by Runner of type hosted"), so it ends as cancelled, not as
+  failed (#591).
+- **Never:** a run that also failed on its own merits stays red. A job cancelled by hand or by a
+  newer push does not run again, nor does a run a later one on the same branch has overtaken.
+- **A helper Mac's run** (`helper.yml`) is not started again: shard 1 then runs those tests itself.
+
+GitHub reruns a job only after the whole run has ended, so the rest of the run finishes first.
+Tests: `scripts/test-ci-requeue.sh`.
+
+**Installing it on a Mac that already has a runner**, without `setup.sh`, from a reviewed commit on
+`main`. It asks for the Mac's password, changes no registration and no label, and keeps the
+version it replaces:
+
+```bash
+f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Philipp-solutions-de/iphoneblog-matrix-ios/<commit>/scripts/mac-runner/studio-switch.sh -o "$f" && sudo sh "$f" install
+```
+
+Back to how it was before:
+
+```bash
+sudo sh "/Library/Application Support/ci-runner/studio-switch.sh" undo
+```
+
+`scripts/mac-runner/studio-switch.sh check` prints "busy" or "free" and changes nothing. Tests with
+fake system tools: `scripts/mac-runner/test-studio-switch.sh` ("Mac runner check").
+
+Game Mode is only read, never switched, and must follow its automatic policy. Forced on
+(`gamepolicyctl game-mode set on`), it reads "on" all the time and the Studio never runs CI; it was
+forced on until 2026-12-01. `setup.sh` warns about it. Fix, as the Mac's owner:
 `/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl game-mode set auto`.
-Log: `/var/log/ci-runner-studio.log`.
 
-**A Mac on pause: `MACS_PAUSED`.** A game in a window is no game to macOS: Game Mode stays off and
-the Studio's runner online (2026-12-28). Then Thorsten sets the repository variable
-`MACS_PAUSED` to the Macs that take no job now, by label (`mac-studio`, or `mbp,mac-studio`);
-only he sets and clears it:
+**A Mac on pause: `MACS_PAUSED`.** A Mac in use needs no switch any more; this one takes a Mac out
+for longer, for another reason. Thorsten sets the repository variable `MACS_PAUSED` to the Macs
+that take no job, by label (`mac-studio`, or `mbp,mac-studio`); only he sets and clears it:
 
 ```bash
 gh variable set MACS_PAUSED --body mac-studio -R Philipp-solutions-de/iphoneblog-matrix-ios
@@ -679,7 +723,7 @@ then. Tests: `scripts/test-ci-xcode.sh`.
   copies Xcode when the Studio's is newer and no job runs there (meanwhile an older 27.x builds and
   tests its own products; a shard of the other Mac's build fails there at "Xcode", and so does
   every job on another major), and the runtime when the MacBook Pro
-  lacks the one for the SDK. It waits while the MacBook Pro is away, while Game Mode is on here,
+  lacks the one for the SDK. It waits while the MacBook Pro is away, while somebody uses this Mac,
   and while the MacBook Pro's Xcode is newer than the Studio's, until the Studio's App Store
   catches up. It needs passwordless sudo on the MacBook Pro. Install or update it with
   `scripts/mac-runner/xcode-sync.sh mbp`, remove it with `--remove`, both on the Mac Studio

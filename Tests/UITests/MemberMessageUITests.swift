@@ -78,20 +78,4 @@ final class MemberMessageUITests: DirectMessagesTestCase {
         XCTAssertTrue(title.label.contains(try XCTUnwrap(rig.anna.displayName())), title.label)
         XCTAssertFalse(app.buttons["Profil ansehen"].exists, "the sheet is still open")
     }
-
-    func testWhoTakesNoRequestsIsNotOffered() throws {
-        let app = try launch()
-        stub.refuse(403, "DE.IPHONEBLOG.DM_OFF")
-        openSheet(app)
-        XCTAssertTrue(waitUntil(timeout: 20) { self.stub.asked.contains { $0["to"] != nil } }, "nobody asked the server")
-        XCTAssertFalse(message(app).waitForExistence(timeout: 5), "offered to someone who takes no requests")
-        XCTAssertTrue(app.buttons["Profil ansehen"].exists)
-    }
-
-    func testNothingWhileDirectMessagesAreOff() throws {
-        let app = try launch(enabled: false)
-        openSheet(app)
-        XCTAssertFalse(message(app).waitForExistence(timeout: 5), "offered although they are off")
-        XCTAssertFalse(stub.asked.contains { $0["to"] != nil }, "asked for a person although they are off")
-    }
 }

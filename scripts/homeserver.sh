@@ -165,7 +165,7 @@ seed_test() {
 
     curl -fs -X POST "$url/_matrix/client/v3/join/$allgemein" -H "Authorization: Bearer $writer" -d '{}' >/dev/null
     # The tester has read the posting notice (ChatPostingNotice), so the tests that send are not
-    # stopped by it; Ben, a #one member, has not, for PostingNoticeUITests.
+    # stopped by it; Ben, a #one member, has not.
     curl -fs -X PUT "$url/_matrix/client/v3/user/%40$user%3Alocalhost/account_data/de.iphoneblog.posting_notice" \
         -H "Authorization: Bearer $token" -d '{"acknowledged":true}' >/dev/null
     ben_password="$(openssl rand -hex 16)"
@@ -192,7 +192,7 @@ seed_test() {
         -d '{"displayname":"Anna K."}' >/dev/null
     curl -fs -X POST "$url/_matrix/client/v3/join/$allgemein" -H "Authorization: Bearer $anna" -d '{}' >/dev/null
     # An author imported from Slack in Allgemein: the ＠ list leaves them out and shows its hint under
-    # the real people (hub#52; MentionHintUITests, ios#353).
+    # the real people (hub#52, ios#353).
     slack_password="$(openssl rand -hex 16)"
     run register_new_matrix_user -c homeserver.yaml -u slack_u0test -p "$slack_password" --no-admin "$url" >/dev/null
     slack="$(login slack_u0test "$slack_password")"

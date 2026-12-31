@@ -44,13 +44,6 @@ struct TestServer {
         return try XCTUnwrap(result["event_id"] as? String, "send failed")
     }
 
-    /// Sends an event of a type no chat shows, in a thread.
-    func sendUnshown(in room: String, thread: String) throws {
-        let path = "/_matrix/client/v3/rooms/\(Self.encode(room))/send/de.iphoneblog.test/u\(UInt64(Date().timeIntervalSince1970 * 1000))"
-        _ = try Self.call(base, path, method: "PUT", token: token,
-                          body: ["m.relates_to": ["rel_type": "m.thread", "event_id": thread]])
-    }
-
     /// Whether this user has a highlight notification (a mention) whose body contains `text`.
     func hasMention(containing text: String) throws -> Bool {
         let page = try Self.call(base, "/_matrix/client/v3/notifications?only=highlight&limit=50", method: "GET", token: token, body: nil)
@@ -58,14 +51,6 @@ struct TestServer {
             let content = (entry["event"] as? [String: Any])?["content"] as? [String: Any]
             return (content?["body"] as? String ?? "").contains(text)
         }
-    }
-
-    /// Whether this user's highlight notification for the event counts as read on the server.
-    func mentionIsRead(_ eventID: String) throws -> Bool? {
-        let page = try Self.call(base, "/_matrix/client/v3/notifications?only=highlight&limit=50", method: "GET", token: token, body: nil)
-        let entries = page["notifications"] as? [[String: Any]] ?? []
-        let entry = entries.first { ($0["event"] as? [String: Any])?["event_id"] as? String == eventID }
-        return entry?["read"] as? Bool
     }
 
     /// Uploads an endless animated GIF of eight coloured frames, 0.1 s each, and returns its mxc
@@ -158,30 +143,6 @@ struct TestServer {
                           token: token, body: typing ? ["typing": true, "timeout": 60000] : ["typing": false])
     }
 
-    /// Uploads a small square picture and makes it this user's avatar; "" removes it.
-    func setAvatar(colored color: UIColor?) throws {
-        var url = ""
-        if let color {
-            let png = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96)).pngData { context in
-                color.setFill()
-                context.fill(CGRect(x: 0, y: 0, width: 96, height: 96))
-            }
-            var request = URLRequest(url: try XCTUnwrap(URL(string: base + "/_matrix/media/v3/upload?filename=avatar.png")))
-            request.httpMethod = "POST"
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            request.setValue("image/png", forHTTPHeaderField: "Content-Type")
-            request.httpBody = png
-            let semaphore = DispatchSemaphore(value: 0)
-            var result: Data?
-            URLSession.shared.dataTask(with: request) { data, _, _ in result = data; semaphore.signal() }.resume()
-            _ = semaphore.wait(timeout: .now() + 20)
-            let json = (try? JSONSerialization.jsonObject(with: result ?? Data())) as? [String: Any]
-            url = try XCTUnwrap(json?["content_uri"] as? String, "upload failed")
-        }
-        _ = try Self.call(base, "/_matrix/client/v3/profile/\(Self.encode(userID))/avatar_url", method: "PUT",
-                          token: token, body: ["avatar_url": url])
-    }
-
     /// The content of the newest message in the room whose body contains `text`, waiting up to
     /// `seconds` (30) for it to arrive.
     func message(in room: String, containing text: String, seconds: Int = 30) throws -> [String: Any]? {
@@ -243,21 +204,6 @@ struct TestServer {
         let result = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/account_data/\(type)", method: "GET",
                                    token: token, body: nil)
         return result["errcode"] == nil ? result : nil
-    }
-
-    /// One look at who is active, on a server with the green dot (hub#237), and what this account says of
-    /// itself with it. Each starts from nothing.
-    func activePeople(isActive: Bool = false) throws -> Set<String> {
-        let filter = #"{"room":{"rooms":[]},"account_data":{"types":[]},"presence":{"types":["m.presence"]}}"#
-        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Self.syncTimeout())&set_presence=\(isActive ? "online" : "offline")"
-            + "&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")", method: "GET", token: token, body: nil)
-        let events = (sync["presence"] as? [String: Any])?["events"] as? [[String: Any]] ?? []
-        return Set(events.filter { ($0["content"] as? [String: Any])?["presence"] as? String == "online" }.compactMap { $0["sender"] as? String })
-    }
-
-    /// This account's client is gone.
-    func leaveActive() throws {
-        _ = try Self.call(base, "/_matrix/client/v3/presence/\(Self.encode(userID))/status", method: "PUT", token: token, body: ["presence": "offline"])
     }
 
     /// Writes one of this user's account data entries, as the web chat does.
@@ -481,14 +427,6 @@ struct TestServer {
         return try XCTUnwrap(result["room_id"] as? String, "the server refused the request")
     }
 
-    /// The server's answer to an empty request, which makes no room anywhere: whether it has direct
-    /// messages on for this account (hub#234).
-    func hasDirectMessages() throws -> Bool {
-        let answer = try Self.call(base, "/_matrix/client/v3/createRoom", method: "POST", token: token,
-                                   body: ["de.iphoneblog.dm": [String: String](), "room_version": "none"])
-        return try XCTUnwrap(answer["errcode"] as? String, "no refusal: \(answer)") == "DE.IPHONEBLOG.DM_TEXT"
-    }
-
     /// The yes to a request, with the line the server writes for it.
     func accept(_ room: String) throws {
         try join(room)
@@ -516,13 +454,6 @@ struct TestServer {
     /// Joins a public room by ID.
     func join(_ room: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/join/\(Self.encode(room))", method: "POST", token: token, body: [:])
-    }
-
-    /// This account's join in the room, while it has the name it joined with.
-    func joinEvent(in room: String) throws -> String {
-        let event = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.member/\(Self.encode(userID))?format=event",
-                                  method: "GET", token: token, body: nil)
-        return try XCTUnwrap(event["event_id"] as? String, "not in the room")
     }
 
     /// Leaves a room (ios#556: what a left room leaves behind).

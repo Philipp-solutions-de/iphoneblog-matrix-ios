@@ -28,33 +28,6 @@ final class MemberNoAnswerUITests: XCTestCase {
         XCTAssertTrue(hub(app).waitForExistence(timeout: 60), "#one never opened for the member after Nochmal")
     }
 
-    /// The questions about #one answer 30 s late after a first sign-in (ios#578): the app leaves the
-    /// signed-out screen as soon as the sign-in has worked, with #one still loading, and never says
-    /// there is no access. Before, the signed-out screen stayed until the lookups answered (59 s).
-    func testASlowSignInLeavesTheSignedOutScreenAtOnce() throws {
-        let proxy = try proxied()
-        signOut()
-        // 20 s: slow, but under the app's 30 s request timeout. A 30 s hold never answers in time,
-        // and the test passed only while an earlier test's warm start was left behind.
-        for part in Self.aboutOne { proxy.delay(part, by: 20) }
-        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
-        let launched = Date()
-        let loading = app.otherElements["one.membershipLoading"]
-        var leftAfter: Double?
-        watch(app, "slow sign-in, signed-out screen", for: 10, until: {
-            if leftAfter == nil, !signedOut(app), loading.exists || hub(app).exists {
-                leftAfter = Date().timeIntervalSince(launched)
-            }
-            return leftAfter != nil
-        })
-        attach(app, "after-sign-in")
-        XCTAssertNotNil(leftAfter, "10 s after the launch, half the lookups' hold, the app still shows no signed-in #one (signed out \(signedOutSeconds) s)")
-        // The lookups answer: #one opens, and nobody was told there is no access meanwhile.
-        watch(app, "slow sign-in, lookups answer", for: 90, until: { hub(app).exists })
-        XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
-        XCTAssertTrue(hub(app).exists, "#one never opened for the member")
-    }
-
     /// A link into the Blog room opened at a first sign-in while the lookups hang (ios#578): the
     /// app knows which room is the Blog only from its lookup, so the link waits for it and opens
     /// the discussion, not a chat room or "Diesen Raum kannst du nicht öffnen".

@@ -30,6 +30,7 @@ extension ChatScreenProviding {
     func markThreadsSeen(_ threads: [InvolvedThread]) {}
     func setBots(_ ids: Set<String>) {}
     func setDeletedAccounts(_ ids: Set<String>) {}
+    func setBlockedAccounts(_ ids: Set<String>) {}
     func setOwnProfile(userID: String, displayName: String?) {}
     func setThreadNames(_ names: [String: String]) {}
     func reset() {}

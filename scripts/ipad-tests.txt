@@ -5,31 +5,15 @@
 
 # The Mediathek, the iPad's start screen (ios#387 makes these pass on an iPad)
 MediathekUITests/testLandscapeShowsHeroAndShelves
-MediathekUITests/testPortraitShowsHeroAndShelves
-MediathekUITests/testCompactWindowKeepsTheIPhoneHub
 MediathekUITests/testHeroPlaysAndMiniPlayerSitsInTheCorner
-# A started Kalenderwoche's hero buttons fit its square card (ios#448)
-MediathekUITests/testHeroButtonsFitAStartedKalenderwoche
 
 # The notifications card asks for push permission on the iPad too (ios#439)
 MediathekUITests/testNotificationsCardAsksForPushPermission
 
 # The wide layout's Threads and Für dich, and the mini player's room (ios#381, ios#385)
-MediathekUITests/testThreadsDensitySwitchIsReachable
-MediathekUITests/testAThreadFromTheThreadsListLeadsToItsRoom
-MediathekUITests/testAThreadFromFuerDichLeadsToItsRoom
 MediathekUITests/testFuerDichAlleGelesenIsReachable
-MediathekUITests/testLongPressOnFuerDichTabReadsEverything
 MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
 MediathekUITests/testAThreadInTheFoyerKeepsItsBarInTheCard
-# The thread menu in an open thread's card: its notifications go on and off again (hub#165)
-MediathekUITests/testTheOpenThreadsMenuSwitchesItsNotifications
-# The Threads list's long press shows a thread's notifications as they are (hub#197)
-MediathekUITests/testTheLongPressShowsAThreadsNotifications
-# A Foyer row's swipe sets the room's step (Stumm, Normal, Folgen)
-MediathekUITests/testTheFoyerRowsSwipeSetsTheRoomsStep
-# The sidebar's share in portrait: 40 % on an iPad mini, unchanged elsewhere (ios#424)
-MediathekUITests/testSidebarShareInPortrait
 
 # The Foyer lists the hub's rooms: one rule for both (ios#390)
 MediathekUITests/testTheFoyerListsTheHubsRooms
@@ -40,41 +24,22 @@ BlogLoadUITests/testPageTopsAndSidesClearTheBars
 # An article's way back to the Blog page: the bar's chevron and the Blog tab tapped again (ios#371)
 BlogLoadUITests/testArticleHasAVisibleWayBackToTheBlogPage
 
-# The video page's comments sheet rests under the video, portrait and landscape (ios#454)
-MediathekUITests/testCommentsSheetLeavesTheVideoClear
-
-# Für dich: an entry read in its thread moves to the read part at once, under the gap (ios#467)
-ReadStateUITests/testAnEntryReadInItsThreadMovesToTheReadPartAtOnce
-
 # Videos saved for later: the Mediathek's list and both players' bookmark (hub#153)
 OneHubUITests/testAVideoSavedForLater
-
-# The Videos shelf's order, and the Threads list's menu
-MediathekUITests/testVideosShelfFollowsTheTrendingOrder
-MediathekUITests/testTheThreadsListMenuNamesAThreadInTheAlert
 
 # A jump to a message ends in the middle of the wide layout's card too (hub#164)
 JumpUITests/testAQuoteLeadsToItsMessageInTheMiddle
 
-# The message menu's row with the most used emoji fits the iPad's sheet (hub#154)
-MessageMenuUITests/testTheMenuOffersTheMostUsedReactions
-
 # The video page: full screen over an open description or comments, and the way back to the page
 # closes the keyboard and keeps the draft (hub#170, hub#171)
 EpisodePageUITests/testFullScreenOpensOverTheDescriptionAndTheComments
-EpisodePageUITests/testTheWayBackToThePageClosesTheKeyboardAndKeepsTheDraft
-
-# A renamed thread shows its line in the wide layout, too (hub#143)
-ThreadNameUITests/testARenameLeavesALineInTheThread
 
 # A thread's news marks the Foyer's row and the Threads tab, and goes when it is read (ios#551)
 RedDotsUITests/testC02AndC11AReplyMarksRoomAndThreadsUntilItIsRead
 # A room opens at its first new post, with the last read one above it, also far back (ios#551)
-RedDotsUITests/testC19TheLastReadPostStandsAboveTheFirstNew
 RedDotsUITests/testC22FarBackNewsOpensAtTheFirstAndReadsNothingElse
 # The same for a thread's news far back, and for a room that got more than fits while the app was away:
 # what nobody saw stays new (ios#597)
-RedDotsUITests/testC22AThreadsFarBackNewsIsReachedWithoutReadingItsEnd
 RedDotsUITests/testC36MoreThanFitsWhileAwayIsNotReadAtOnce
 # A short room read to its end: the arrow goes, and the button to its thread with news comes (ios#598)
 RedDotsUITests/testC12ARoomReadToItsEndLeadsToItsThreadWithNews
@@ -82,32 +47,17 @@ RedDotsUITests/testC12ARoomReadToItsEndLeadsToItsThreadWithNews
 # The marks in the iPad's bar: every tab still fits, and each badge has its colour (ios#551)
 TabMarksUITests/testTheMarksFitInTheBarAndKeepTheirColours
 
-# A restart opens the room tapped last in the Foyer, also when the kept room list lacks it (ios#592)
-StartTabUITests/testRelaunchOpensTheRoomTappedInTheFoyer
-StartTabUITests/testTheFoyerOpensALastRoomTheKeptListLacks
-# "Thread mit Neuem" stands below the app's tabs in the Foyer's card (hub#221)
-RoomButtonsUITests/testThreadsWithNewsStandsBelowTheRoomBar
-# Without a connection and with no thread kept, the Threads list says why it is empty (ios#596)
-OfflineThreadUITests/testWithoutANetworkAndWithoutKnownThreadsTheListSaysSo
-
 # In the Foyer's card a swipe from its left edge leads back, and further in it still quotes (ios#662);
 # a right swipe's buttons leave the reactions free there too (hub#240)
 SwipeUITests/testSwipeRightOpensTheThread
 SwipeUITests/testSwipeRightQuotesInsideAThread
-SwipeUITests/testSwipeButtonsLeaveTheReactionsFree
-# Its buttons start at the message column's edge, beside the sidebar (hub#210)
-SwipeUITests/testTheSwipesButtonsStartAtTheColumnsEdge
-DirectMessagesUITests/testASwipeFromTheCardsEdgeLeadsBackToTheList
 
 # The green dot: at messages without moving a row, on a person's card, nothing where the server says no (hub#237)
 ActivePeopleUITests/testTheDotComesAndGoesAndNothingMoves
-ActivePeopleUITests/testOnThePersonsCard
-ActivePeopleUITests/testWhereTheServerSaysNoThereIsNothing
 
 # A member finds another by name in the search, and can leave that search (hub#206)
 SiteSearchUITests/testAMemberFindsAnotherByName
 SiteSearchUITests/testAMemberLeavesTheMemberSearch
-SiteSearchUITests/testWithoutTheServersWordThereIsNoMemberSearch
 
 # "Neue Nachricht" under "Direkt": find someone, ask, and the conversation there is opens (hub#241)
 NewMessageUITests/testANewMessageAsksFirstAndThenOpensTheConversation

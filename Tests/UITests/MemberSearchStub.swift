@@ -21,8 +21,6 @@ final class MemberSearchStub {
         get { lock.withLock { says } }
         set { lock.withLock { says = newValue } }
     }
-    /// The words the app searched for; empty ones are its question whether there is a search.
-    var terms: [String] { lock.withLock { asked } }
 
     func attach(to proxy: CuttableProxy) {
         proxy.answer(Self.path) { [self] request in

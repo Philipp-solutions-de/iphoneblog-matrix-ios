@@ -292,6 +292,20 @@ final class ChatThreadPagerTests: XCTestCase {
         XCTAssertTrue(pages.roots.contains("$12"))
     }
 
+    /// After a block or an unblock the list is read again from its top as far as it was loaded, whoever
+    /// began the threads (ios#609): one that comes back is among them.
+    func testReadingAgainGoesDownToWhatWasLoaded() async {
+        let pages = Pages(Array(1...300)), newer = ChatThreadNewer(pages)
+        let part = await newer.load(nil, top: Self.at(292))
+        XCTAssertTrue(part)
+        XCTAssertEqual(pages.asked, 2)
+        XCTAssertTrue(pages.roots.contains("$292"))
+        let small = Pages(Array(1...12))
+        let whole = await ChatThreadNewer(small).load(nil, top: nil)
+        XCTAssertTrue(whole)
+        XCTAssertEqual(small.roots.count, 12, "all of a room that was loaded to its end")
+    }
+
     /// The first thread of a room that had none.
     func testTheFirstThreadOfAnEmptyRoomIsFound() async {
         let pager = await pager(["a": Pages([])])

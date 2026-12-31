@@ -81,17 +81,17 @@ final class JumpStaysTests: XCTestCase {
         table.visibleCells.compactMap { ($0 as? TimelineItemCell)?.item?.identifier.eventID }
     }
 
-    /// Waits for what has to come, 10 s at most: on a busy Mac the first jump of a run took longer than
-    /// half a second. Never there after that, the test is red. What must not happen gets a fixed wait.
+    /// Waits for what has to come, 60 s at most: the first jump of a run is slow on a busy Mac, 10 s were not
+    /// enough twice in two days (ios#694). Never there after that, the test is red. What must not happen gets a fixed wait.
     private func until(_ what: String, line: UInt = #line, _ isThere: () -> Bool) async throws {
         let clock = ContinuousClock(), start = clock.now
         var came = isThere()
-        while !came, clock.now - start < .seconds(10) {
+        while !came, clock.now - start < .seconds(60) {
             try await wait(0.05)
             came = isThere()
         }
         XCTContext.runActivity(named: "Waited \(clock.now - start): \(what)") { _ in }
-        XCTAssertTrue(came, "after 10 s still not: \(what)", line: line)
+        XCTAssertTrue(came, "after 60 s still not: \(what)", line: line)
     }
 
     /// The jump has landed, and its message stands still on screen.

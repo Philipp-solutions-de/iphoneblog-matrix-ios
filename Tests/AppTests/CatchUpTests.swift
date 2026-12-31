@@ -220,6 +220,20 @@ final class CatchUpTests: XCTestCase {
         XCTAssertEqual(walk.groups.count, 2)
     }
 
+    /// Somebody is blocked on another device with the stack open (ios#609).
+    func testABlockTakesCardsWithoutNewsOutOfTheStack() {
+        let walk = CatchUpWalk(groups: [group(a, nil, 9), group(a, "$1", 8), group(a, "$2", 7), group(b, nil, 6)])
+        walk.decide(.read)
+        walk.blockedChanged([group(a, "$2", 7), group(b, nil, 6)])
+        XCTAssertEqual(walk.current, group(a, "$2", 7), "the open card has nothing new left")
+        XCTAssertEqual(walk.readCount, 1, "what was decided stays")
+        XCTAssertEqual(walk.position.total, 3)
+        walk.blockedChanged([group(a, "$1", 8), group(a, "$2", 7), group(b, nil, 6)])
+        XCTAssertEqual(walk.groups.map(\.root), [nil, "$2", nil, "$1"], "unblocked it comes back, at the end")
+        walk.blockedChanged([])
+        XCTAssertTrue(walk.isAtEnd)
+    }
+
     // MARK: By the steps (contract "Stumm / Normal / Folgen")
 
     func testARoomOnStummIsOutWithItsThreadsButALiftedThreadIsIn() {

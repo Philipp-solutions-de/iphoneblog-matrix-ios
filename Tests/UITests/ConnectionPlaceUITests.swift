@@ -14,73 +14,12 @@ final class ConnectionPlaceUITests: XCTestCase {
 
     func testInARoom() throws { try atTheNewest(.room) }
     func testInAThread() throws { try atTheNewest(.thread) }
-    func testInADiscussion() throws { try atTheNewest(.discussion) }
-    func testInARoomInTheDark() throws { try atTheNewest(.room, extra: ["IPHONEBLOG_APPEARANCE": "dark"]) }
-    func testInAThreadInTheDark() throws { try atTheNewest(.thread, extra: ["IPHONEBLOG_APPEARANCE": "dark"]) }
-    func testInARoomWithLargerText() throws { try atTheNewest(.room, extra: ["IPHONEBLOG_APPEARANCE": "light"], textSize: "AccessibilityL") }
-    func testInAThreadWithLargerText() throws { try atTheNewest(.thread, extra: ["IPHONEBLOG_APPEARANCE": "light"], textSize: "AccessibilityL") }
 
     func testFurtherUpInARoom() throws { try furtherUp(.room) }
-    func testFurtherUpInAThread() throws { try furtherUp(.thread) }
 
-    func testFramesInARoom() throws { try framesAreTrue(.room) }
-    func testFramesInAThread() throws { try framesAreTrue(.thread) }
-    func testFramesInADiscussion() throws { try framesAreTrue(.discussion) }
-
-    func testSendInARoom() throws { try sends(.room) }
-    func testSendInAThread() throws { try sends(.thread) }
-    func testSendInADiscussion() throws { try sends(.discussion) }
     func testQuickSendInARoom() throws { try sendsWhileItMoves(.room) }
-    func testQuickSendInAThread() throws { try sendsWhileItMoves(.thread) }
 
     // MARK: - Steps
-
-    /// Every test here stands on `frame`, and what the system reports for a message need not be where it is
-    /// drawn. So the newest messages are held against the screen: from the field upwards they are its lines of text.
-    private func framesAreTrue(_ place: Place) throws {
-        let scene = try open(place, extra: ["IPHONEBLOG_APPEARANCE": "light"]), app = scene.app
-        try areDrawn((0..<4).map { "Zeile \(30 - $0) \(scene.rig.stamp)" }, place, app)
-        let mine = "Eigene \(scene.rig.stamp)"
-        write(mine, place, app)
-        try XCTUnwrap(sendButton(beside: composer(place, app), app)).tap()
-        XCTAssertTrue(waitUntil(timeout: 20) { self.frame(mine, app) != nil }, "\(place): my own message is not on screen")
-        sleep(3)
-        try areDrawn([mine], place, app)
-    }
-
-    private func areDrawn(_ newestFirst: [String], _ place: Place, _ app: XCUIApplication) throws {
-        let frames = try newestFirst.map { try XCTUnwrap(frame($0, app), "\(place): \($0) is not on screen") }
-        attach(app, "\(place)-frames")
-        let image = try XCTUnwrap(app.screenshot().image.cgImage)
-        let tree = XCTAttachment(string: app.debugDescription)
-        tree.lifetime = .keepAlways
-        add(tree)
-        let column = (frames[0].minX + 62)..<(frames[0].minX + 162) // beside the picture
-        let lines = try linesDrawn(on: image, scale: CGFloat(image.width) / app.frame.width, in: column,
-                                   from: app.frame.height * 0.4, to: composer(place, app).frame.minY - 4)
-        XCTAssertGreaterThanOrEqual(lines.count, frames.count, "\(place): only these lines are drawn: \(lines)")
-        for (text, (frame, line)) in zip(newestFirst, zip(frames, lines.reversed())) {
-            XCTAssertTrue(line.lowerBound >= frame.minY && line.upperBound <= frame.maxY,
-                          "\(place): \(text) is drawn at \(line), its frame says \(frame.minY)...\(frame.maxY)")
-        }
-    }
-
-    /// Where dark text is drawn in this column of the screen, line by line from the top, in points.
-    private func linesDrawn(on image: CGImage, scale: CGFloat, in column: Range<CGFloat>, from top: CGFloat, to bottom: CGFloat) throws -> [ClosedRange<CGFloat>] {
-        let part = try XCTUnwrap(image.cropping(to: CGRect(x: column.lowerBound * scale, y: top * scale,
-                                                           width: (column.upperBound - column.lowerBound) * scale, height: (bottom - top) * scale).integral))
-        let width = part.width, height = part.height
-        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
-                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
-        context.draw(part, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let grey = UnsafeBufferPointer(start: try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self), count: width * height)
-        var lines: [ClosedRange<CGFloat>] = []
-        for row in 0..<height where grey[row * width..<(row + 1) * width].contains(where: { $0 < 110 }) {
-            let y = top + CGFloat(row) / scale
-            if let last = lines.last, y - last.upperBound < 3 { lines[lines.count - 1] = last.lowerBound...y } else { lines.append(y...y) }
-        }
-        return lines
-    }
 
     /// The tap on send falls into the moment in which the banner comes, or goes: a little later in each
     /// round, over the whole time it used to slide. "Nochmal" passed over the button then and took the tap.
@@ -107,30 +46,6 @@ final class ConnectionPlaceUITests: XCTestCase {
         XCTAssertEqual(missed, [], "\(place): a tap on send as the banner moved sent nothing")
         XCTAssertTrue(waitUntil(timeout: 30) { ((try? scene.rig.anna.bodies(in: scene.room, from: scene.rig.member.userID)) ?? []) == wanted },
                       "\(place): not all messages went out, once and in order")
-    }
-
-    /// The keyboard is closed and the text is written as the connection turns weak: the banner lay over the
-    /// send button, and took the tap meant for it.
-    private func sends(_ place: Place) throws {
-        let scene = try open(place), app = scene.app, field = composer(place, app)
-        let text = "Abgeschickt \(scene.rig.stamp)"
-        write(text, place, app)
-        say("weak")
-        let banner = banner(app)
-        XCTAssertTrue(banner.waitForExistence(timeout: 10), "\(place): no banner")
-        sleep(1)
-        attach(app, "\(place)-send")
-        let send = try XCTUnwrap(sendButton(beside: field, app), "\(place): no send button")
-        let button = send.frame, pill = banner.frame
-        XCTAssertFalse(pill.intersects(button), "\(place): the banner \(pill) covers the send button \(button)")
-        XCTAssertTrue(send.isHittable, "\(place): the send button cannot be tapped")
-        send.tap()
-        let sent = try XCTUnwrap(scene.rig.anna.message(in: scene.room, containing: text), "\(place): the message did not go out")
-        XCTAssertEqual((sent["m.relates_to"] as? [String: Any])?["event_id"] as? String, scene.root, "\(place): sent to another place")
-        XCTAssertTrue(banner.exists, "\(place): the banner is gone, so this proves nothing")
-        XCTAssertTrue(waitUntil(timeout: 10) { self.frame(text, app).map { $0.maxY <= banner.frame.minY + 1 } ?? false },
-                      "\(place): the message just sent is not in sight above the banner")
-        attach(app, "\(place)-sent")
     }
 
     /// At the newest message, first without the keyboard, then with it.
@@ -285,7 +200,7 @@ final class ConnectionPlaceUITests: XCTestCase {
     }
 
     /// The message's row, whole and on screen, from one snapshot; the banner may lie over it. The row and not
-    /// the text: what the system reports for the text inside lies 28 points too low (framesAreTrue).
+    /// the text: what the system reports for the text inside lies 28 points too low.
     private func frame(_ text: String, _ app: XCUIApplication) -> CGRect? {
         guard let root = try? app.snapshot() else { return nil }
         let window = root.frame

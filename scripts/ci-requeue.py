@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Rerun the jobs of a finished run that a Mac dropped (docs/mac-runner.md, "The Mac Studio and
-Game Mode"). Called by requeue.yml when a run of "Build" or "Performance" ends in failure.
+"""Rerun the jobs of a finished run that a Mac dropped (docs/mac-runner.md, "A Mac in use").
+Called by requeue.yml when a run of "Build", "Performance" or "Nightly iPad tests" ends in failure.
 
-When Game Mode turns on, studio-switch.sh stops the Mac Studio's runners; each cancels its job,
+When somebody uses the Mac Studio, studio-switch.sh stops its runners; each cancels its job,
 which fails with "The runner has received a shutdown signal". A runner that dies harder leaves
 "lost communication with the server". Such a job did not fail on its own merits: this reruns
-the run's failed jobs (and the jobs after them) through the API, at most twice per run. A run
-that also has a job that failed for any other reason is left alone, so a real red test stays
-red, and so is a run a later run of the same branch has overtaken.
+the run's failed jobs (and the jobs after them) through the API. A run that also has a job that
+failed for any other reason is left alone, so a real red test stays red, and so is a run a later
+run of the same branch has overtaken.
+
+**How often** (2026-12-30): a run whose dropped jobs all ran on the Mac Studio is rerun as often as
+it takes, up to 20 attempts, because somebody at the Mac must never leave a run red. From the
+fourth attempt on the workflows send these jobs to the MacBook Pro, which nobody's work stops, so
+that bound is only a guard against a loop. Every other dropped job is rerun at most twice per run.
 
 **A job that never got a Mac counts too** (#591): GitHub cancels a job its hosted Mac image did
 not take within about 15 minutes ("The job was not acquired by Runner of type hosted"). The run
@@ -22,6 +27,7 @@ Environment: GITHUB_REPOSITORY, GITHUB_TOKEN. Test hooks: RUN_JSON, RUNS_JSON, J
 """
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -29,6 +35,8 @@ API = "https://api.github.com"
 DROPPED = ("received a shutdown signal", "lost communication with the server")
 NO_MAC = "was not acquired by runner"
 MAX_ATTEMPT = 2  # the first run and its first rerun may be dropped: three attempts in all
+YIELDS = "mac-studio"  # this Mac's runners (<label>, <label>-2 …) stop whenever somebody uses it
+MAX_YIELDED = 19
 
 
 def env(name):
@@ -63,8 +71,9 @@ def decide(repo, run_id):
     run = get(f"/repos/{repo}/actions/runs/{run_id}", env("RUN_JSON"))
     if run.get("conclusion") != "failure":
         return answer(False, f"run {run_id} ended {run.get('conclusion')}")
-    if run.get("run_attempt", 1) > MAX_ATTEMPT:
-        return answer(False, f"run {run_id} is on attempt {run['run_attempt']}; no more reruns")
+    attempt = run.get("run_attempt", 1)
+    if attempt > MAX_YIELDED:
+        return answer(False, f"run {run_id} is on attempt {attempt}; no more reruns")
     later = get(f"/repos/{repo}/actions/workflows/{run.get('workflow_id')}/runs?branch={run.get('head_branch')}"
                 f"&event={run.get('event')}&per_page=30", env("RUNS_JSON"))["workflow_runs"]
     if any(r["run_number"] > run.get("run_number", 0) and r.get("conclusion") not in ("cancelled", "skipped")
@@ -89,6 +98,9 @@ def decide(repo, run_id):
         return answer(False, f"failed on its own: {names(own)}")
     if not dropped:
         return answer(False, "no failed job, and none that found no Mac")
+    yielded = all(re.fullmatch(YIELDS + r"(-\d+)?", j.get("runner_name") or "") for j in dropped)
+    if attempt > MAX_ATTEMPT and not yielded:
+        return answer(False, f"run {run_id} is on attempt {attempt}; no more reruns: {names(dropped)}")
     return answer(True, f"dropped by a runner, or never taken by one: {names(dropped)}")
 
 

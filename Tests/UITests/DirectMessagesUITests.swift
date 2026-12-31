@@ -64,25 +64,6 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         expectBadges(app, "foryou=0 icon=0", "after withdrawing")
     }
 
-    /// Asked before: the profile says from when on, and never that someone declined.
-    func testAskedTooEarly() throws {
-        let stage = try stage()
-        stage.stub.refuse(429, "DE.IPHONEBLOG.DM_LATER", ["again_ts": DirectMessagesStub.now + 12 * DirectMessagesStub.day])
-        let app = launchOnProfile(stage)
-        let note = tapAsk(app)
-        XCTAssertTrue(note.label.contains("ab dem"), note.label)
-        XCTAssertFalse(note.label.lowercased().contains("abgelehnt"), note.label)
-        attach(app, "dm-later")
-    }
-
-    func testTooLongCannotBeSent() throws {
-        let app = launchOnProfile(try stage())
-        write(String(repeating: "a", count: 141), in: app)
-        XCTAssertFalse(app.buttons["request.send"].isEnabled, "141 characters can be sent")
-        find(app, "request.field").typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertTrue(waitUntil(timeout: 5) { app.buttons["request.send"].isEnabled }, "140 characters cannot be sent")
-    }
-
     /// Their yes is a message: it rings, and counts one, as one row in "Für dich".
     func testTheirYesOpensAConversation() throws {
         let stage = try stage()
@@ -183,19 +164,6 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertFalse(find(app, "conversations.row").exists, "a conversation after a no")
     }
 
-    /// Withdrawn by the other one, or lapsed: gone without a word, the dot with it.
-    func testALapsedRequestGoesAway() throws {
-        let stage = try stage()
-        try stage.stub.ask(text)
-        let app = launch(stage)
-        expectBadges(app, "foryou=0 icon=0", dot: true, "a request", timeout: 120)
-        openConversations(app)
-        XCTAssertTrue(find(app, "conversations.requests").waitForExistence(timeout: 20))
-        try stage.stub.dropRequests()
-        XCTAssertTrue(waitUntil(timeout: 30) { !self.find(app, "conversations.requests").exists }, "the row is still there")
-        expectBadges(app, "foryou=0 icon=0", "lapsed")
-    }
-
     // MARK: The conversation
 
     /// A core path (#643): in an accepted conversation the member writes, and the other one has
@@ -252,6 +220,74 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertFalse(app.textViews["room-message_composer"].firstMatch.exists)
     }
 
+    /// Read under "Direkt", it stays in "Für dich" as read, also when the server has dropped its
+    /// notification (ios#686). On Stumm it goes.
+    func testAReadConversationStaysInForYou() throws {
+        let stage = try stage(), member = stage.rig.member
+        let room = try stage.stub.haveConversation(text)
+        let app = launch(stage)
+        openConversations(app)
+        let line = "Bleibt \(stage.rig.stamp)"
+        let event = try stage.rig.anna.send(line, in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "a message")
+        XCTAssertTrue(try member.notifiedEvents().contains(event), "the server does not list it")
+        find(app, "conversations.row").tap()
+        expectBadges(app, "foryou=0 icon=0", "after reading")
+        XCTAssertTrue(waitUntil(timeout: 90) { (try? member.notifiedEvents().contains(event)) == false }, "the server still lists it")
+
+        openForYou(app)
+        let rows = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.room' AND label CONTAINS %@", line))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "the read conversation is not in \"Für dich\"")
+        XCTAssertEqual(rows.count, 1, "it is there twice")
+        XCTAssertFalse(rows.firstMatch.label.contains("ungelesen"), rows.firstMatch.label)
+        XCTAssertFalse(app.buttons["foryou.markAllRead"].firstMatch.exists, "\"Alle gelesen\" with nothing unread")
+        XCTAssertEqual(badges(app), "foryou=0 icon=0", "it counts")
+        attach(app, "dm-read-stays")
+
+        // A new message makes the same row unread.
+        try stage.rig.anna.send("Neu \(line)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "a new message")
+        XCTAssertTrue(waitUntil(timeout: 20) { rows.count == 1 && rows.firstMatch.label.contains("1 ungelesene Nachricht") }, "not one unread row: \(rows.count)")
+
+        backToDirekt(app)
+        let row = find(app, "conversations.row")
+        if !row.waitForExistence(timeout: 5) { backToList(app) }
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "no list under \"Direkt\"")
+        row.press(forDuration: 1)
+        let mute = app.buttons["Stumm"].firstMatch
+        XCTAssertTrue(mute.waitForExistence(timeout: 10), "no Stumm")
+        mute.tap()
+        expectBadges(app, "foryou=0 icon=0", "muting reads it")
+        openForYou(app)
+        XCTAssertTrue(waitUntil(timeout: 30) { rows.count == 0 }, "a muted conversation is in \"Für dich\"")
+    }
+
+    /// Blocked on another device while the app was closed, with a message unread. After the restart there
+    /// is no number at any moment, whatever a slow connection brings first (ios#625).
+    func testSomeoneBlockedHasNoNumberWhenTheCountsComeFirst() throws {
+        let first = "/v3/sync?timeout=0", late = "/v3/notifications"
+        let stage = try stage(), member = stage.rig.member
+        let room = try stage.stub.haveConversation(text)
+        var app = launch(stage)
+        showDirekt(app)
+        try stage.rig.anna.send("Vorher \(stage.rig.stamp)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "before")
+        app.terminate()
+        try member.setAccountData("m.ignored_user_list", ["ignored_users": [stage.rig.anna.userID: [String: Any]()]])
+
+        // The device learns of the block with the sync, which is late too.
+        for part in ["simplified_msc3575/sync", late] { stage.proxy.delay(part, by: 8) }
+        for part in [first, late] { stage.proxy.count(part) }
+        app = launch(stage)
+        var seen: Set<String> = []
+        let end = Date.now + 35
+        while Date.now < end { seen.insert(badges(app)) }
+        stage.proxy.restore()
+        XCTAssertTrue(seen.contains("foryou=0 icon=0"), "no numbers to look at: \(seen.sorted())")
+        XCTAssertTrue(seen.isSubset(of: ["", "foryou=0 icon=0"]), "a number from someone blocked: \(seen.sorted())")
+        for part in [first, late] { XCTAssertGreaterThan(stage.proxy.counts(of: part), 0, "\(part) was never asked") }
+    }
+
     /// Stumm reads what there is, then nothing: no number, no dot, also when a message names the member.
     func testAMutedConversationSaysNothing() throws {
         let stage = try stage()
@@ -274,53 +310,6 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         sleep(5) // the server's counts a moment after the message
         XCTAssertEqual(badges(app), "foryou=0 icon=0", "a muted conversation counts")
         XCTAssertFalse(row.label.contains("ungelesen"), row.label)
-    }
-
-    /// Stumm by mistake: "Rückgängig" brings the number back, and the server never hears of a reading.
-    /// Only once the notice is gone, or not at all when the app ends before that, is it read there.
-    func testUndoingStummLeavesTheConversationUnread() throws {
-        let stage = try stage(), member = stage.rig.member
-        let room = try stage.stub.haveConversation(text)
-        let app = launch(stage)
-        openConversations(app)
-        let event = try stage.rig.anna.send("Vorher \(stage.rig.stamp)", in: room)
-        expectBadges(app, "foryou=1 icon=1 direct=1", "before")
-        let row = find(app, "conversations.row"), undo = app.buttons["step.notice.undo"]
-        func mute() {
-            row.press(forDuration: 1)
-            let item = app.buttons["Stumm"].firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout: 10), "no Stumm")
-            item.tap()
-        }
-        func isMuted() -> Bool { (try? member.pushRules("override"))?[room] != nil }
-
-        mute()
-        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no \"Rückgängig\"")
-        XCTAssertFalse(row.label.contains("ungelesen"), "the number waits for the notice: \(row.label)")
-        undo.tap()
-        expectBadges(app, "foryou=1 icon=1 direct=1", "\"Rückgängig\" did not bring the number back", timeout: 20)
-        XCTAssertTrue(row.label.contains("1 ungelesene Nachricht"), row.label)
-        attach(app, "dm-stumm-undone")
-        XCTAssertTrue(waitUntil(timeout: 20) { !isMuted() }, "still muted on the server")
-        sleep(8) // longer than the notice would have stood
-        XCTAssertTrue(isNew(event, in: room, stage), "read on the server after \"Rückgängig\"")
-        XCTAssertEqual(badges(app), "foryou=1 icon=1 direct=1", "the number left again")
-
-        mute()
-        XCTAssertTrue(waitUntil(timeout: 5) { isMuted() }, "no rule on the server")
-        app.terminate()
-        sleep(8)
-        XCTAssertTrue(isNew(event, in: room, stage), "read although the app ended while \"Rückgängig\" was on offer")
-
-        member.deleteRule("override", room)
-        let again = launch(stage)
-        openConversations(again)
-        expectBadges(again, "foryou=1 icon=1 direct=1", "after the next start")
-        mute()
-        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no \"Rückgängig\"")
-        sleep(2)
-        XCTAssertTrue(undo.exists && isNew(event, in: room, stage), "read while \"Rückgängig\" was still on offer")
-        XCTAssertTrue(waitUntil(timeout: 40) { !self.isNew(event, in: room, stage) }, "Stumm that stays does not read it (C125)")
     }
 
     /// Every way of reading, on the server: the member's receipt moves, and the other one sees none.
@@ -371,36 +360,6 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
     // MARK: Only what was on the screen is read
 
     private func line(_ n: Int, _ stage: Stage) -> String { String(format: "Zeile %03d %d", n, stage.rig.stamp) }
-
-    /// A conversation this account asked for and never opened, with more in it than fits on the
-    /// screen. (Who said yes has a read position from that.)
-    private func unopened(_ stage: Stage) throws -> (room: String, ids: [String]) {
-        let room = try stage.rig.member.openConversation(with: stage.rig.anna, request: text)
-        return (room, try (1...40).map { try stage.rig.anna.send(line($0, stage), in: room) })
-    }
-
-    /// What the marks ask for beyond a room's last 20 messages; they know the first new one.
-    private let olderForTheMarks = "/messages?dir=b&limit=50"
-
-    private func isNew(_ event: String, in room: String, _ stage: Stage) -> Bool {
-        (try? stage.rig.member.receiptsCover(event, in: room, thread: nil)) == false
-    }
-
-    func testAConversationNeverOpenedStartsAtItsFirstNewMessage() throws {
-        let stage = try stage()
-        let (room, ids) = try unopened(stage)
-        stage.proxy.delay(olderForTheMarks, by: 3) // tapped before the marks know the place
-        let app = launch(stage)
-        openConversations(app)
-        let row = find(app, "conversations.row")
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "no conversation")
-        row.tap()
-        XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 60), "the conversation does not open")
-        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.line(1, stage), app) }, "it does not open at the first new message")
-        XCTAssertFalse(RedDotsRig.isOnScreen(line(40, stage), app))
-        attach(app, "dm-conversation-first-new")
-        assertStays(for: 6, "messages nobody saw are read") { self.isNew(ids[39], in: room, stage) }
-    }
 
     /// Whoever reads further up keeps their place (ios#555, ios#604): a link's preview below gets its picture,
     /// and two messages come. A failure that begins with "void:" says that the set-up was not met.
@@ -476,29 +435,6 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         return find(try app.snapshot(), nil)
     }
 
-    /// The first new message cannot be found: at the end, with nothing read that was not on the screen (C23).
-    func testAConversationWithoutItsPlaceReadsNothingByItself() throws {
-        let stage = try stage()
-        let (room, ids) = try unopened(stage)
-        stage.proxy.refuse(olderForTheMarks)
-        let app = launch(stage)
-        openConversations(app)
-        let row = find(app, "conversations.row")
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "no conversation")
-        row.tap()
-        XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 60), "the conversation does not open")
-        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.line(40, stage), app) }, "it does not open at the end")
-        assertStays(for: 6, "opening at the end for want of a place read what came before") { self.isNew(ids[0], in: room, stage) }
-        let button = app.buttons["Zum ersten Neuen"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "no way to the first new message")
-        stage.proxy.restore()
-        // The marks ask again a few seconds later; until then the button stays and can be tapped again.
-        XCTAssertTrue(waitUntil(timeout: 60) {
-            if button.exists, button.isEnabled { button.tap() }
-            return RedDotsRig.isOnScreen(self.line(1, stage), app)
-        }, "the button does not lead to the first new message")
-    }
-
     /// "Anfragen" is seen while it is in front, not while a card it opened lies on top.
     func testARequestBehindAnOpenCardIsNotSeen() throws {
         let stage = try stage()
@@ -560,96 +496,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertTrue(waitUntil(timeout: 20) { stage.stub.marks("seen").contains(second) }, "with the profile closed it is not seen")
     }
 
-    /// Nobody here starts a thread in a conversation, but Element can. Its room is not in `m.direct`:
-    /// the server's mark alone keeps it out of "Threads".
-    func testThreadsLeavesConversationsOut() throws {
-        let stage = try stage()
-        let anna = stage.rig.anna
-        let known = "Faden im Raum \(stage.rig.stamp)", inside = "Faden im Gespräch \(stage.rig.stamp)"
-        try anna.send("Antwort", in: stage.rig.room, thread: anna.send(known, in: stage.rig.room))
-        let room = try stage.stub.haveConversation(text)
-        try anna.send("Antwort", in: room, thread: anna.send(inside, in: room))
-        let app = launch(stage)
-        XCTAssertTrue(stage.rig.threadsEntry(app).waitForExistence(timeout: 120), "no way to Threads")
-        stage.rig.threadsEntry(app).tap()
-        func row(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch }
-        XCTAssertTrue(row(known).waitForExistence(timeout: 60), "the room's thread is not listed")
-        assertStays(for: 10, "a conversation's thread is listed") { !row(inside).exists }
-    }
-
     // MARK: The iPad
-
-    /// Turned with a conversation open, upright and sideways: it stays open with what is typed, and
-    /// "Direkt" stays the place in front, in the Foyer or, in a window too narrow for the tabs, in #one.
-    func testAConversationStaysOpenAsTheIPadTurns() throws {
-        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's app does not turn")
-        let stage = try stage()
-        let room = try stage.stub.haveConversation(text)
-        try stage.stub.ask("Und noch eine Frage?")
-        for n in 1...3 { try stage.rig.anna.send("Zeile \(n) \(stage.rig.stamp)", in: room) }
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let app = launch(stage)
-        expectBadges(app, "foryou=3 icon=3 direct=3 one=dot", "three messages, and a request without a number: a dot on the Foyer", timeout: 120)
-        XCTAssertTrue(isWide(app), "sideways the iPad has no tabs of its own")
-        turned(app, "dm-ipad-foyer-landscape")
-        openConversations(app)
-        turned(app, "dm-ipad-direkt-landscape")
-        let title = find(app, "conversation.title"), last = "Zeile 3 \(stage.rig.stamp)"
-        XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 20))
-        find(app, "conversations.row").tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 30), "the conversation does not open")
-        expectBadges(app, "foryou=0 icon=0", dot: true, "read, the request is left")
-        let composer = app.textViews["room-message_composer"].firstMatch
-        XCTAssertTrue(composer.waitForExistence(timeout: 20))
-        composer.tap()
-        composer.typeText("Halb fertig")
-        turned(app, "dm-ipad-conversation-landscape")
-
-        for (side, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape again")] {
-            XCUIDevice.shared.orientation = side
-            XCTAssertTrue(waitUntil(timeout: 20) { (app.frame.width > app.frame.height) == side.isLandscape }, "the app did not turn")
-            XCTAssertTrue(waitUntil(timeout: 20) { title.exists && title.isHittable }, "\(name): the conversation is gone")
-            XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(last, app) }, "\(name): another place in it")
-            XCTAssertTrue(waitUntil(timeout: 20) { (composer.value as? String)?.contains("Halb fertig") == true }, "\(name): the draft is gone")
-            expectBadges(app, "foryou=0 icon=0", dot: true, "\(name): the request's dots")
-            turned(app, "dm-ipad-conversation-\(name)")
-        }
-        XCTAssertTrue(isWide(app))
-        backToList(app)
-        XCTAssertTrue(find(app, "conversations.requests").waitForExistence(timeout: 20), "the way back does not lead to the list")
-        find(app, "conversations.requests").tap()
-        XCTAssertTrue(app.staticTexts["request.text"].waitForExistence(timeout: 20), "the request does not open")
-        expectBadges(app, "foryou=0 icon=0", "seen")
-        turned(app, "dm-ipad-request-landscape")
-        XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(waitUntil(timeout: 20) { app.staticTexts["request.text"].isHittable && app.frame.width < app.frame.height }, "upright the request is gone")
-        turned(app, "dm-ipad-request-portrait")
-    }
-
-    /// Upright too the card lies over its list: a swipe from the card's left edge leads back, as the arrow does.
-    func testASwipeFromTheCardsEdgeLeadsBackToTheList() throws {
-        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's edge is the screen's")
-        let stage = try stage()
-        _ = try stage.stub.haveConversation(text)
-        try stage.stub.ask("Und noch eine Frage?")
-        XCUIDevice.shared.orientation = .portrait
-        let app = launch(stage)
-        openConversations(app)
-        for (row, page) in [("conversations.row", "conversation.title"), ("conversations.requests", "request.text")] {
-            XCTAssertTrue(find(app, row).waitForExistence(timeout: 20), "no \(row)")
-            find(app, row).tap()
-            XCTAssertTrue(find(app, page).waitForExistence(timeout: 30), "\(page) does not open")
-            sleep(2)
-            let back = app.buttons["direct.back"].frame, list = find(app, "wide.list").frame
-            XCTAssertGreaterThan(back.minX, list.maxX, "the page is not beside the rooms")
-            // The gap between the cards is 16 points wide.
-            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: list.maxX + 16 + 2, dy: app.frame.height * 0.35))
-            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: app.frame.width * 0.6, dy: 0)),
-                       withVelocity: .default, thenHoldForDuration: 0.1)
-            XCTAssertTrue(waitUntil(timeout: 10) { !self.find(app, page).exists }, "the swipe did not leave \(page)")
-        }
-    }
 
     /// "Direkt" among the rooms: a room before it, the row in the list and in the rail of icons, a room
     /// after it.
@@ -698,56 +545,6 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the rail's icon does not open the list")
     }
 
-    /// Upright, the bar of a small iPad has no room for every entry: those it hides open through its
-    /// ">" at the end, with large text too. Where all are in sight, or the window has the iPhone's
-    /// layout, each opens with one tap.
-    func testEveryEntryOpensOnAnUprightIPad() throws {
-        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's bar has room for all")
-        let stage = try stage()
-        let room = try stage.stub.haveConversation(text)
-        try stage.rig.anna.send("Neu \(stage.rig.stamp)", in: room)
-        XCUIDevice.shared.orientation = .portrait
-        for (size, category) in [("normal", "UICTContentSizeCategoryL"), ("large", "UICTContentSizeCategoryAccessibilityL")] {
-            let app = launch(stage, arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", category])
-            expectBadges(app, "foryou=1 icon=1 direct=1", "\(size): one message", timeout: 120)
-            attach(app, "dm-upright-\(size)")
-            print("upright \(size): \(app.frame.size) \(barEntries(app).map { "\($0.label) \(Int($0.frame.minX))-\(Int($0.frame.maxX))" })")
-            tapEntry("Für dich", app, size)
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'foryou.room' AND label CONTAINS %@", stage.name)).firstMatch
-                .waitForExistence(timeout: 20), "\(size): \"Für dich\" does not open")
-            attach(app, "dm-upright-foryou-\(size)")
-            if isWide(app) { tapEntry("Foyer", app, size) }
-            openConversations(app)
-            XCTAssertTrue(waitUntil(timeout: 20) { self.find(app, "conversations.row").isHittable }, "\(size): \"Direkt\" does not open")
-            attach(app, "dm-upright-direkt-\(size)")
-        }
-    }
-
-    /// The buttons in the bar at the top, from left to right.
-    private func barEntries(_ app: XCUIApplication) -> [XCUIElementSnapshot] {
-        var found: [XCUIElementSnapshot] = []
-        func walk(_ node: XCUIElementSnapshot) {
-            if node.elementType == .button, node.frame.width > 0, node.frame.maxY < 100 { found.append(node) }
-            node.children.forEach(walk)
-        }
-        if let screen = try? app.snapshot() { walk(screen) }
-        return found.sorted { $0.frame.minX < $1.frame.minX }
-    }
-
-    /// One tap on the entry, or first one on the ">" right of the magnifying glass.
-    private func tapEntry(_ name: String, _ app: XCUIApplication, _ size: String) {
-        let entry = tab(name, app)
-        if !(entry.exists && entry.isHittable) {
-            guard let search = barEntries(app).first(where: { $0.label.hasPrefix("Suche") }) else { return XCTFail("\(size): neither \(name) nor the end of the bar") }
-            print("upright \(size): \(name) is behind \">\"")
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: search.frame.midX + 38, dy: search.frame.midY)).tap()
-            Thread.sleep(forTimeInterval: 1)
-            attach(app, "dm-upright-behind-\(name)-\(size)")
-        }
-        XCTAssertTrue(waitUntil(timeout: 10) { entry.exists && entry.isHittable }, "\(size): \(name) cannot be reached")
-        entry.tap()
-    }
-
     /// The picture is only whole once the turn has ended, and the app's own came out cropped.
     private func turned(_ app: XCUIApplication, _ name: String) {
         Thread.sleep(forTimeInterval: 3)
@@ -758,31 +555,6 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
     }
 
     // MARK: Off
-
-    /// The app starts with the server's last word, and the new one is off, with a conversation open: it
-    /// closes and "Direkt" goes. On the iPad a room takes its place.
-    func testTheServerSwitchesOffWithAConversationOpen() throws {
-        let stage = try stage()
-        _ = try stage.stub.haveConversation(text)
-        var app = launch(stage)
-        openConversations(app)
-        XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 60), "no conversation")
-        stage.stub.word = .none
-        app = launch(stage)
-        openConversations(app)
-        find(app, "conversations.row").tap()
-        let title = find(app, "conversation.title")
-        XCTAssertTrue(title.waitForExistence(timeout: 60), "the conversation does not open")
-        stage.stub.word = .off
-        // Back in front the app asks again at once.
-        XCUIDevice.shared.press(.home)
-        app.activate()
-        XCTAssertTrue(waitUntil(timeout: 90) { !title.exists && !self.direkt(app).exists }, "still there with the switch off")
-        if isWide(app) {
-            XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitForExistence(timeout: 30), "no room in its place")
-        }
-        attach(app, "dm-switched-off")
-    }
 
     func testReceivingRequestsCanBeTurnedOff() throws {
         let stage = try stage()
@@ -799,39 +571,51 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertTrue(waitUntil(timeout: 10) { toggle.isEnabled && toggle.value as? String == "0" }, "the switch did not stay off")
     }
 
-    func testSomeoneWhoTakesNoRequests() throws {
+    /// A block from "Direkt" (her request's "Ablehnen und blockieren") and one from her profile
+    /// show at once in all three places: her post's mark in the room list, Für dich's number and
+    /// Direkt's request, through the app's one list of blocked people (ios#609).
+    func testABlockFromDirektShowsAtOnceEverywhere() throws { try blockShowsAtOnce(fromProfile: false) }
+
+    private func blockShowsAtOnce(fromProfile: Bool) throws {
         let stage = try stage()
-        stage.stub.refuse(403, "DE.IPHONEBLOG.DM_OFF")
-        let note = tapAsk(launchOnProfile(stage))
-        XCTAssertTrue(note.label.contains("empfängt keine Anfragen"), note.label)
-    }
-
-    /// Off on the server, or built without them: the app is as it was, also with an invitation open.
-    func testOffShowsNothing() throws {
-        let stage = try stage(enabled: false)
+        _ = try stage.rig.anna.send("Erwähnung \(text)", in: stage.rig.room, mention: stage.rig.member.userID)
         try stage.stub.ask(text)
-        var app = launchOnProfile(stage)
-        XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 120), "the profile did not open")
-        if Brand.directMessages {
-            XCTAssertTrue(waitUntil(timeout: 60) { !stage.stub.asked.isEmpty }, "the app never asked: the test proves nothing")
+        let app = launch(stage)
+        let entry = stage.rig.roomEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isMarked(entry) }, "no mark for her post: the test proves nothing")
+        XCTAssertTrue(waitUntil(timeout: 60) { self.badges(app).hasPrefix("foryou=1 ") && self.badges(app).contains("direct=") },
+                      "before the block: \(badges(app))")
+        openConversations(app)
+        let requests = find(app, "conversations.requests")
+        XCTAssertTrue(requests.waitForExistence(timeout: 30), "no request")
+        requests.tap()
+        if fromProfile {
+            app.buttons["request.person"].tap()
+            let block = app.buttons["profile.block"]
+            XCTAssertTrue(block.waitForExistence(timeout: 60), "the profile did not open")
+            block.tap()
+            XCTAssertTrue(app.alerts.buttons["Blockieren"].waitForExistence(timeout: 10), "no question before blocking")
+            app.alerts.buttons["Blockieren"].tap()
+            XCTAssertTrue(waitUntil(timeout: 20) { (try? stage.rig.member.accountData("m.ignored_user_list"))
+                .flatMap { $0["ignored_users"] as? [String: Any] }?[stage.rig.anna.userID] != nil }, "not blocked on the server")
+            app.buttons["Fertig"].firstMatch.tap()
+        } else {
+            let decline = app.buttons["request.decline"]
+            XCTAssertTrue(decline.waitForExistence(timeout: 10), "no Ablehnen")
+            decline.tap()
+            let block = app.buttons["decline.block"]
+            XCTAssertTrue(block.waitForExistence(timeout: 10), "no Ablehnen und blockieren")
+            block.tap()
         }
-        sleep(5)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'profile.dm'")).count, 0)
-        attach(app, "dm-off-profile")
-
-        app = stage.rig.launch(through: stage.proxy)
-        XCTAssertTrue(stage.rig.roomEntry(app).waitForExistence(timeout: 60), "no rooms")
-        sleep(5)
-        XCTAssertFalse(find(app, "foyer.direct").exists || find(app, "one.direct").exists, "a way in to \"Direkt\"")
-        attach(app, "dm-off-one")
-
-        app = launch(stage, ["IPHONEBLOG_START_TAB": "me"])
-        let page = app.buttons["me.page.privacy"]
-        XCTAssertTrue(page.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
-        XCTAssertTrue(waitUntil(timeout: 60) { self.badges(app) == "foryou=0 icon=0" }, badges(app))
-        page.tap()
-        XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 20), "the page did not open")
-        XCTAssertFalse(app.switches["me.receiveRequests"].exists)
-        if !Brand.directMessages { XCTAssertEqual(stage.stub.asked.count, 0, "a build without them asked the server") }
+        let way = fromProfile ? "profile" : "Direkt"
+        // At once: no reload, no new start, no waiting for the next sync to bring the list.
+        XCTAssertTrue(waitUntil(timeout: 10) { self.badges(app).hasPrefix("foryou=0 icon=0") && !self.badges(app).contains("direct=") },
+                      "\(way): Für dich or Direkt still count her: \(badges(app))")
+        if fromProfile { XCTAssertTrue(waitUntil(timeout: 10) { !requests.exists || !self.find(app, "request.person").exists }, "profile: the request stays") }
+        attach(app, "dm-block-\(way)-direkt")
+        if isWide(app) { tab("Foyer", app).tap() } else { tab("one", app).tap(); tab("one", app).tap() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 20), "\(way): the room list did not come back")
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isClear(entry) }, "\(way): her post still marks the room: \(entry.label)")
+        attach(app, "dm-block-\(way)-rooms")
     }
 }

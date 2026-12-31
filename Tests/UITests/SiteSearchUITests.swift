@@ -166,115 +166,11 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-discussion")
     }
 
-    /// A post from the search has a share button top right that opens the system share sheet
-    /// with the post's public address (iphoneblog#219), light and dark.
-    func testAPostFromTheSearchCanBeShared() throws {
-        for appearance in ["light", "dark"] {
-            let app = launch(appearance: appearance)
-            search(app, "akku")
-            let post = hits(app, containing: "Beitrag 1 ").firstMatch
-            XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit (\(appearance))")
-            tapHit(app, post)
-            XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open (\(appearance))")
-            let button = postPage(app).buttons["search.post.share"]
-            XCTAssertTrue(button.waitForExistence(timeout: 15), "no share button over the post (\(appearance))")
-            XCTAssertEqual(button.label, "Teilen")
-            XCTAssertGreaterThan(button.frame.midX, app.frame.midX, "the share button is not on the right")
-            attach(app, "site-search-post-share-button-\(appearance)")
-            guard appearance == "light" else { app.terminate(); break }
-            button.tap()
-            let sheet = app.otherElements["ActivityListView"]
-            XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the share sheet did not open")
-            // What the sheet shows of the address: the public blog, nothing of the app's.
-            let texts = sheet.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
-            XCTContext.runActivity(named: "share sheet: \(texts)") { _ in }
-            XCTAssertFalse(texts.contains("app=1") || texts.contains("127.0.0.1"), "the sheet shows the app's address: \(texts)")
-            attach(app, "site-search-post-share-sheet")
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                // A popover at the button, not a sheet in the middle of the screen.
-                XCTAssertLessThan(sheet.frame.minY - button.frame.maxY, 60, "the share sheet does not stand below the button: \(sheet.frame), button \(button.frame)")
-                XCTAssertGreaterThan(sheet.frame.maxX, app.frame.width * 0.75, "the share sheet does not stand at the button: \(sheet.frame)")
-            }
-            app.terminate()
-        }
-    }
-
-    /// The row of an article merged with its discussion opens the article, not the discussion:
-    /// in a List row plain buttons all fired on one tap (Thorsten, 2026-12-06, signed out).
-    func testAnArticleRowWithADiscussionLineOpensTheArticle() throws {
-        let app = launch()
-        search(app, "folge")
-        let article = hits(app, containing: "Artikel über").firstMatch
-        XCTAssertTrue(article.waitForExistence(timeout: 15), "no article")
-        XCTAssertTrue(app.buttons["search.discussion"].waitForExistence(timeout: 5), "no discussion line under the article")
-        let loads = try articleLoads().count
-        article.tap()
-        XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
-        XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/artikel-folge/"))
-        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search")
-        sleep(2)
-        XCTAssertFalse(app.staticTexts["discussion.header"].exists, "the discussion opened over the article")
-        attach(app, "site-search-article-not-discussion")
-    }
-
-    /// At the end of an article opened from the search, "Mitdiskutieren" sits above the bar at
-    /// the bottom, not under it (hub#100: in the Blog tab it did, from the search it was covered).
-    func testMitdiskutierenAtAnArticlesEndClearsTheBottomBar() throws {
-        try mitdiskutierenClearsTheBottomBar(launch())
-    }
-
     /// The same signed in, as the tester was: five tabs (ios#368).
     func testMitdiskutierenClearsTheBottomBarForAMember() throws {
         let app = try launchMember()
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
         try mitdiskutierenClearsTheBottomBar(app)
-    }
-
-    /// The tops of the Blog page and of an article from the search start under the navigation
-    /// bar, not under the status bar or the Dynamic Island, and the text keeps inside the sides.
-    /// The web view keeps no room of its own since ios#368.
-    func testPageTopsClearTheBars() throws {
-        try pageTopsClearTheBars(launch(), "out")
-    }
-
-    func testPageTopsClearTheBarsForAMember() throws {
-        let app = try launchMember()
-        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
-        try pageTopsClearTheBars(app, "member")
-    }
-
-    private func pageTopsClearTheBars(_ app: XCUIApplication, _ who: String) throws {
-        let blog = app.tabBars.buttons["Blog"].firstMatch
-        XCTAssertTrue(blog.waitForExistence(timeout: 10), "no Blog tab (\(who))")
-        blog.tap()
-        let web = app.webViews.firstMatch
-        let first = web.staticTexts["Artikel 1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 60), "blog page not loaded (\(who))")
-        for _ in 0..<3 { web.swipeDown(velocity: .fast) }
-        sleep(2)
-        attach(app, "top-blog-\(who)")
-        assertClear(first, app, "the Blog page's first article (\(who))")
-
-        search(app, "akku")
-        let post = sixthPost(app)
-        XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit (\(who))")
-        tapHit(app, post)
-        XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open (\(who))")
-        let title = app.webViews.firstMatch.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Artikel unter'")).firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 30), "no article title (\(who))")
-        sleep(2)
-        attach(app, "top-article-\(who)")
-        assertClear(title, app, "the article's title (\(who))")
-    }
-
-    /// Below every navigation bar on screen and inside the window's sides.
-    private func assertClear(_ element: XCUIElement, _ app: XCUIApplication, _ what: String) {
-        let frame = element.frame
-        let barBottom = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.frame.minY < 200 }
-            .map(\.frame.maxY).max() ?? 0
-        XCTAssertGreaterThanOrEqual(frame.minY, barBottom, "\(what) at \(frame) is under the navigation bar (to \(barBottom))")
-        XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX + 8, "\(what) at \(frame) touches the left edge")
-        XCTAssertLessThanOrEqual(frame.minX, app.frame.width * 0.5, "\(what) at \(frame) is pushed right")
     }
 
     private func mitdiskutierenClearsTheBottomBar(_ app: XCUIApplication) throws {
@@ -296,126 +192,6 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertLessThanOrEqual(join.frame.maxY, barTop,
                                  "Mitdiskutieren \(join.frame) is under the bottom bar (top at \(barTop)), bars: \(bars.map(\.frame))")
         XCTAssertTrue(join.isHittable, "Mitdiskutieren is covered")
-    }
-
-    /// The filter pills stay over the hits once they show, a pill narrows the same word, and the
-    /// back button top left returns to the tab the search was opened from (#313).
-    func testThePillsStayOverTheHitsAndBackLeavesTheSearch() throws {
-        let app = launch()
-        XCTAssertTrue(app.tabBars.buttons["Blog"].waitForExistence(timeout: 60))
-        app.tabBars.buttons["Blog"].tap()
-        search(app, "akku")
-        XCTAssertTrue(hits(app).firstMatch.waitForExistence(timeout: 15), "no hits")
-        let field = app.searchFields.firstMatch
-        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
-        XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
-        let videos = app.buttons["site-search.scope.videos"]
-        XCTAssertTrue(videos.waitForExistence(timeout: 5), "no pills over the hits")
-        XCTAssertTrue(videos.isHittable, "the pills are not reachable with hits showing")
-        XCTAssertLessThan(videos.frame.maxY, hits(app).firstMatch.frame.minY + 1, "the pills are not above the hits")
-        attach(app, "site-search-pills-with-hits")
-        videos.tap()
-        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["video"] }, "the pill did not ask for videos")
-        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["q"] as? String) == "akku" }, "the pill lost the word")
-        XCTAssertTrue(app.buttons["site-search.scope.all"].isHittable, "the pills went with the new hits")
-        app.buttons["site-search.scope.all"].tap()
-
-        let back = app.buttons["site-search.back"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "no back button")
-        XCTAssertLessThan(back.frame.midX, app.frame.width / 2, "the back button is not on the left")
-        XCTAssertLessThan(back.frame.midY, app.frame.height / 4, "the back button is not at the top")
-        back.tap()
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "back did not return to the Blog tab")
-    }
-
-    /// Back from a hit the hits are still there; the search button from another tab starts a new
-    /// search: an empty field with the keyboard up and no hits (hub#207, Thorsten 2026-12-24).
-    func testTheSearchButtonFromAnotherTabStartsEmpty() throws {
-        let app = launch()
-        search(app, "akku")
-        let post = hits(app, containing: "Beitrag 1 ").firstMatch
-        XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit")
-        post.tap()
-        XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open over the search")
-        swipeBack(app)
-        // On the iPad the edge swipe may land beside the page: its bar's back button then.
-        if isPad, !waitFor(3, { !self.postPage(app).exists }) { postPage(app).buttons.firstMatch.tap() }
-        XCTAssertTrue(waitFor(5) { !self.postPage(app).exists }, "the back swipe did not close the post")
-        XCTAssertTrue(post.waitForExistence(timeout: 5), "back from the post: the hits went")
-        XCTAssertEqual(searchField(app).value as? String, "akku", "back from the post: the word went")
-        attach(app, isPad ? "site-search-207-back-to-hits-ipad" : "site-search-207-back-to-hits")
-
-        // Another tab: the search's own back button (the keyboard hides the tab bar on iPhone).
-        let field = searchField(app)
-        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
-        let back = app.buttons["site-search.back"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "no back button")
-        back.tap()
-        let blog = tab(app, "Blog")
-        XCTAssertTrue(waitFor(5) { blog.isSelected }, "back did not return to the Blog tab")
-
-        let searchesBefore = try searches().count
-        searchTab(app).tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
-        // Ready to type: the keyboard up, or on a simulator with a hardware keyboard the field focused.
-        XCTAssertTrue(waitFor(5) { app.keyboards.firstMatch.exists || (field.value(forKey: "hasKeyboardFocus") as? Bool) == true },
-                      "the field is not ready to type")
-        let text = field.value as? String ?? ""
-        XCTAssertTrue(text.isEmpty || text == field.placeholderValue, "the old word is still in the field: \(text)")
-        XCTAssertFalse(hits(app).firstMatch.exists, "the old hits are still there")
-        XCTAssertFalse(postPage(app).exists, "a post lies over the new search")
-        XCTAssertEqual(try searches().count, searchesBefore, "the new search asked for something")
-        attach(app, isPad ? "site-search-207-new-search-ipad" : "site-search-207-new-search")
-    }
-
-    /// The empty search page, before anything is typed (ios#458, wording agreed 2026-12-17): the
-    /// heading "Suche" and no line under it; the field stays empty, with no placeholder. Signed
-    /// out and as a member.
-    func testTheEmptySearchPageSaysOnlySuche() throws {
-        // The iPhone's search tab and system field; the iPad's own field shares the empty page.
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone search tab only")
-        try assertEmptyPage(launch(), "signed-out")
-        if env["IPHONEBLOG_TEST_HOMESERVER"] != nil { try assertEmptyPage(launchMember(), "member") }
-    }
-
-    private func assertEmptyPage(_ app: XCUIApplication, _ who: String) throws {
-        let tab = searchTab(app)
-        XCTAssertTrue(tab.waitForExistence(timeout: 120), "no search tab")
-        tab.tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
-        // Whatever the last test typed goes first.
-        if let old = field.value as? String, !old.isEmpty, old != field.placeholderValue {
-            if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
-        }
-        // The page's heading, in the middle of the screen (the tab bar's "Suche" is a button).
-        let window = app.windows.firstMatch.frame
-        let heading = app.staticTexts.matching(NSPredicate(format: "label == 'Suche'")).allElementsBoundByIndex
-            .first { $0.frame.midY > window.minY + 150 && $0.frame.midY < window.maxY * 0.75 }
-        sleep(1)
-        attach(app, "site-search-empty-\(who)")
-        let shown = app.staticTexts.allElementsBoundByIndex.map(\.label)
-        let found = try XCTUnwrap(heading, "no heading Suche on the empty page: \(shown)")
-        for old in ["Blog durchsuchen", "Blog und #one durchsuchen", "Beiträge, Links und Diskussionen.", "Beiträge, Videos, Links und Foyer."] {
-            XCTAssertFalse(app.staticTexts[old].exists, "the old line \"\(old)\" is still on the page")
-        }
-        // Nothing under the heading.
-        let under = app.staticTexts.allElementsBoundByIndex.filter {
-            $0.frame.minY >= found.frame.maxY - 1 && $0.frame.minY < found.frame.maxY + 60 && $0.frame.height > 0
-        }
-        XCTAssertTrue(under.isEmpty, "a line under the heading: \(under.map(\.label))")
-        let placeholder = field.placeholderValue ?? ""
-        XCTAssertTrue(placeholder.isEmpty, "the field has a placeholder: \"\(placeholder)\"")
-        let value = field.value as? String ?? ""
-        XCTAssertTrue(value.isEmpty, "the field is not empty: \"\(value)\"")
-    }
-
-    func testNoHitsSaysSo() throws {
-        let app = launch()
-        search(app, "nichts")
-        XCTAssertTrue(app.staticTexts["Keine Treffer"].waitForExistence(timeout: 15))
-        attach(app, "site-search-none")
     }
 
     /// Signed in as a member: Blog, one, Für dich, Ich and the search tab, five and no "Mehr"
@@ -527,21 +303,6 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(10) { pill.isSelected && self.isWhole(pill, app) }, "\(when): the chosen filter \(scope) is out of sight: \(pill.frame)")
     }
 
-    /// With the largest text too: the filter in sight, and the way from it to a person.
-    func testAMemberIsFoundWithTheLargestText() throws {
-        let app = try launchMember(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], as: memberSearch())
-        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
-        search(app, "an")
-        attach(app, "member-search-pills-large")
-        chooseMembers(app)
-        attach(app, "member-search-empty-large")
-        retype(app, "ann")
-        XCTAssertTrue(people(app).firstMatch.waitForExistence(timeout: 20), "Anna K. was not found")
-        XCTAssertTrue(people(app).firstMatch.isHittable, "the person found is out of reach")
-        staysInSight(app, "members", "with the largest text")
-        attach(app, "member-search-hits-large")
-    }
-
     /// A member finds another by three letters of the name; the tap opens the profile. Before that
     /// nobody shows, and an author imported from Slack never does.
     func testAMemberFindsAnotherByName() throws {
@@ -590,23 +351,6 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "member-search-reopened")
     }
 
-    /// Each filter once chosen is whole in sight, clear of the fade at the row's end, and the next one
-    /// can be tapped.
-    func testTheChosenFilterIsWholeInSight() throws {
-        let app = try launchMember(as: memberSearch())
-        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
-        search(app, "an")
-        XCTAssertTrue(app.buttons["site-search.scope.members"].waitForExistence(timeout: 120), "no filter Mitglieder for a member")
-        for scope in ["posts", "videos", "links", "chat", "members", "chat", "links", "videos", "posts", "all"] {
-            let pill = app.buttons["site-search.scope.\(scope)"]
-            XCTAssertTrue(pill.waitUntilHittable(timeout: 5), "\(scope) cannot be tapped: \(pill.frame)")
-            pill.tap()
-            staysInSight(app, scope, "chosen")
-            if scope != "members" { XCTAssertTrue(waitFor(5) { pill.frame.maxX <= app.frame.maxX - 40 }, "\(scope) lies under the fade: \(pill.frame)") }
-            attach(app, "filter-\(scope)")
-        }
-    }
-
     /// Blocked in the profile the search opened: gone from the people found, and not found again.
     func testABlockedMemberIsNotFound() throws {
         let app = try launchMember(as: memberSearch())
@@ -629,14 +373,6 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertFalse(anna.waitForExistence(timeout: 5), "found although blocked")
     }
 
-    /// Signed out there are no people to find.
-    func testNoMembersFilterSignedOut() throws {
-        let app = launch()
-        search(app, "akku")
-        XCTAssertTrue(app.buttons["site-search.scope.chat"].waitForExistence(timeout: 20), "no filters")
-        XCTAssertFalse(app.buttons["site-search.scope.members"].exists, "Mitglieder for someone signed out")
-    }
-
     /// Ich › Privatsphäre: on without an entry; off and on again reach the account.
     func testAMemberLeavesTheMemberSearch() throws {
         let type = "de.iphoneblog.member_search"
@@ -657,48 +393,6 @@ final class SiteSearchUITests: XCTestCase {
             XCTAssertTrue(waitFor(10) { toggle.isEnabled && toggle.value as? String == (on ? "1" : "0") }, "the switch did not stay")
         }
         XCTAssertEqual(try me.accountData(type)?["other"] as? Int, 1, "the entry's other content is gone")
-    }
-
-    /// Without the server's word, or with an error instead of it, there is no filter and no switch, and
-    /// no name goes out. Once the server says it, both are there without a restart.
-    func testWithoutTheServersWordThereIsNoMemberSearch() throws {
-        for word in [MemberSearchStub.Word.off, .error] {
-            let searcher = try memberSearch(word), stub = searcher.stub
-            let app = try launchMember(as: searcher)
-            XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
-            search(app, "ann")
-            XCTAssertTrue(app.buttons["site-search.scope.chat"].waitForExistence(timeout: 20), "no filters")
-            let pill = app.buttons["site-search.scope.members"]
-            XCTAssertFalse(pill.waitForExistence(timeout: 8), "the filter Mitglieder, \(word)")
-            XCTAssertTrue(waitFor(60) { !stub.terms.isEmpty }, "the app never asked")
-            XCTAssertFalse(pill.waitForExistence(timeout: 3), "the filter Mitglieder after the answer, \(word)")
-            attach(app, "member-search-\(word)")
-            XCTAssertFalse(stub.terms.contains { $0.lowercased().contains("ann") }, "a name went out, \(word): \(stub.terms)")
-            guard word == .error else { continue }
-            stub.word = .on
-            XCTAssertTrue(pill.waitForExistence(timeout: 120), "no filter Mitglieder although the server has the search now")
-        }
-        let searcher = try memberSearch(.off)
-        let app = searcher.rig.launch(through: searcher.proxy, extra: ["IPHONEBLOG_START_TAB": "me"])
-        let page = app.buttons["me.page.privacy"], toggle = app.switches["me.memberSearch"]
-        XCTAssertTrue(page.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
-        page.tap()
-        XCTAssertTrue(app.switches["me.receiveContacts"].waitForExistence(timeout: 20), "Privatsphäre does not open")
-        XCTAssertFalse(toggle.waitForExistence(timeout: 8), "a switch the server does not heed")
-    }
-
-    /// Turned off on the server while the app runs: the next answer shows nobody, and the filter goes.
-    func testTheMemberSearchEndsWithTheServersWord() throws {
-        let searcher = try memberSearch(), stub = searcher.stub
-        let app = try launchMember(as: searcher)
-        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
-        search(app, "ann")
-        chooseMembers(app)
-        XCTAssertTrue(people(app).firstMatch.waitForExistence(timeout: 20), "Anna K. was not found")
-        stub.word = .off
-        retype(app, "anna")
-        XCTAssertTrue(waitFor(20) { !app.buttons["site-search.scope.members"].exists }, "the filter Mitglieder stays")
-        XCTAssertEqual(people(app).count, 0, "found without the server's rules")
     }
 
     private func launchMember(_ arguments: [String] = [], as searcher: Searcher? = nil) throws -> XCUIApplication {

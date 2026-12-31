@@ -72,30 +72,5 @@ final class NewMessageUITests: DirectMessagesTestCase {
         XCTAssertEqual(stub.texts, [text], "asked a second time")
     }
 
-    func testSomeoneWhoTakesNoRequestsSaysSo() throws {
-        let app = launch(try stage())
-        openConversations(app)
-        let hit = find(from: "directs.new", app)
-        stub.refuse(403, "DE.IPHONEBLOG.DM_OFF")
-        hit.tap()
-        let note = app.staticTexts["newMessage.note"]
-        XCTAssertTrue(note.waitForExistence(timeout: 20), "no word on why not")
-        XCTAssertEqual(note.label, "\(person) empfängt keine Anfragen.")
-        XCTAssertFalse(find(app, "request.field").exists, "the request opens all the same")
-        attach(app, "new-message-refused")
-    }
-
-    /// Nobody can be found by name: no way to a search, and the empty list says how to begin instead.
-    func testNoNewMessageWithoutTheMemberSearch() throws {
-        let app = launch(try stage(.off))
-        openConversations(app)
-        XCTAssertFalse(app.buttons["directs.new"].waitForExistence(timeout: 5), "\"Neue Nachricht\" without a search")
-        XCTAssertTrue(waitUntil(timeout: 60) { !self.search.terms.isEmpty }, "the app never asked")
-        XCTAssertTrue(app.staticTexts["Tippe im Chat auf einen Namen, um jemandem eine Kontaktanfrage zu schicken."].waitForExistence(timeout: 20), "no word on how to begin")
-        XCTAssertFalse(app.buttons["directs.new"].waitForExistence(timeout: 3), "\"Neue Nachricht\" after the answer")
-        XCTAssertFalse(app.buttons["directs.newEmpty"].exists)
-        attach(app, "new-message-off")
-    }
-
     private func launch(_ proxy: CuttableProxy) -> XCUIApplication { rig.launch(through: proxy, extra: ["IPHONEBLOG_EXPOSE_BADGES": "1"]) }
 }

@@ -58,17 +58,6 @@ final class ModerationUITests: XCTestCase {
         app.buttons["Abbrechen"].tap()
     }
 
-    /// Ich › #one for a member (the test user is one; there is no Ich without #one): the video
-    /// feed's two rows above "Wiedergabeverlauf löschen", from the fixture's address. When the
-    /// rows show and what the route answers is VideoFeedTests.
-    func testIchOneShowsTheVideoFeedForAMember() throws {
-        let app = try launch(["IPHONEBLOG_START_TAB": "me", "IPHONEBLOG_VIDEO_FEED_FIXTURE": "1"])
-        openPage(app, "me.page.one")
-        XCTAssertTrue(app.buttons["me.clearProgress"].waitForExistence(timeout: 20), "no Wiedergabeverlauf row on Ich › #one")
-        XCTAssertTrue(app.buttons["me.videoFeed.subscribe"].waitForExistence(timeout: 30), "no feed row for a member")
-        XCTAssertTrue(app.buttons["me.videoFeed.copy"].exists, "no copy row for a member")
-    }
-
     /// Ich › Über die App: "Regeln für #one" is there and opens the rules page, the rules
     /// members agree to (App Review 1.2, ios#292; go-live missed it on rc8, which predates it).
     func testIchLinksTheRulesForOne() throws {

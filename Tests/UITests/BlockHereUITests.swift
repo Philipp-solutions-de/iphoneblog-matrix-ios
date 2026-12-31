@@ -35,6 +35,9 @@ final class BlockHereUITests: XCTestCase {
         let root = try thread?(three, stamp)
         for n in 0..<3 { try three.send("Bleibt \(n) \(stamp)", in: room, thread: root) }
         try two.send("Von Zwei \(stamp)", in: room, thread: root)
+        // The app starts at the end here, and with more new messages than fit it would go to the first of them
+        // once the profile is closed (ios#627).
+        try me.readToNewest(in: room)
 
         // iPhone: the person's link opens the profile over the screen at the start. iPad: the
         // wide window starts in a thread's room, whose card opens the thread.
