@@ -229,8 +229,13 @@ final class BlogLoadUITests: XCTestCase {
                                  "the last card ends at \(lowest), under the mini player from \(mini.frame.minY)")
 
         // A thread: its reply field sits above the mini player.
+        // Throwaway: what is tapped, and what is on screen afterwards. Nothing else is changed.
+        say("cards \(cards.count), mini player \(mini.frame)")
+        for (n, card) in cards.allElementsBoundByIndex.enumerated() { say("card \(n) \(card.identifier) \(card.frame) \(card.label)") }
+        say("taps \(cards.firstMatch.identifier) \(cards.firstMatch.frame) \(cards.firstMatch.label)")
         cards.firstMatch.tap()
         let reply = app.textViews["Antworten…"]
+        for wait in [3.0, 12, 30] where !reply.waitForExistence(timeout: wait) { sayScreen(app, "no reply field after \(wait) s more") }
         XCTAssertTrue(reply.waitForExistence(timeout: 60), "no reply field in the thread")
         sleep(1)
         attach(app, "thread-reply-above-mini-player")
@@ -507,5 +512,22 @@ final class BlogLoadUITests: XCTestCase {
             sleep(1)
         }
         return condition()
+    }
+
+    private func say(_ text: String) { print("mini: " + text.replacingOccurrences(of: "\n", with: " ")) }
+
+    /// Every element with words or a name that lies on the screen.
+    private func sayScreen(_ app: XCUIApplication, _ when: String) {
+        guard let root = try? app.snapshot() else { return say("\(when): no look") }
+        say("== \(when), state \(app.state.rawValue)")
+        func walk(_ node: XCUIElementSnapshot) {
+            let words = [node.identifier, node.label, node.placeholderValue ?? "", node.value as? String ?? ""]
+            if words.contains(where: { !$0.isEmpty }), root.frame.intersects(node.frame), node.frame.height > 0 {
+                let f = node.frame
+                say("type \(node.elementType.rawValue) (\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))) \(node.isEnabled ? "" : "disabled ")\(words.map { String($0.prefix(110)) }.joined(separator: " | "))")
+            }
+            node.children.forEach(walk)
+        }
+        walk(root)
     }
 }
