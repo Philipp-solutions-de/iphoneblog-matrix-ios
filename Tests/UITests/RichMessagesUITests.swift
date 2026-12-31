@@ -119,7 +119,7 @@ final class RichMessagesUITests: XCTestCase {
         addTeardownBlock { anna.signOut() }
         let app = try openChannel()
         let stamp = Int(Date().timeIntervalSince1970)
-        let event = try sendPhoto(app, shotPrefix: "caption-mention-", caption: "Bild \(stamp) für @Ann", mention: "Anna K.")
+        let event = try sendPhoto(app, shotPrefix: "caption-mention-", caption: "Bild \(stamp) für @Ann", mention: "@" + anna.userID.dropFirst().prefix { $0 != ":" })
         let mentions = (event["m.mentions"] as? [String: Any])?["user_ids"] as? [String] ?? []
         XCTAssertEqual(mentions, [anna.userID], "m.mentions: \(event)")
         let html = event["formatted_body"] as? String ?? ""
@@ -163,7 +163,8 @@ final class RichMessagesUITests: XCTestCase {
             composer.tap()
             composer.typeText(typed)
             if let pick {
-                let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", pick)).firstMatch
+                // "@name", as the list's rows say it: a thread's card names its people too.
+                let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", pick)).firstMatch
                 XCTAssertTrue(suggestion.waitForExistence(timeout: 15), "no @ suggestion for \(pick) in the composer")
                 attach(app, shotPrefix + "caption-suggestion")
                 suggestion.tap()

@@ -79,7 +79,9 @@ Unencrypted rooms make this simple: no keys to share with the extension.
 **A tap never opens another room** (`RoomFinder`, ios#659). A push, a shortcut or a link can lead to
 a room the app does not know: a request, a conversation accepted on another device, a room the
 account has left. The app then asks the server what it is, opens it once that is known, and otherwise
-stays where it is and says so. Before, #one showed its first room, a public one, in its place.
+stays where it is and says so. Before, #one showed its first room, a public one, in its place. A
+thread tapped in the iPhone's Threads list or its search opens over that list without asking: no room
+shows under it, and a room an admin took out of #one keeps its members and its threads.
 
 **A push for a request** (`RequestPush`, hub#234) carries `"request": true` beside Sygnal's room and
 event, a fixed text and `mutable-content`, and names nobody. The extension reads the name from this

@@ -1,9 +1,9 @@
 import XCTest
 
-/// Update test, 1.2 side (ios#638, scripts/update-test.sh): installed over the store version 1.1,
+/// Update test, new side (ios#638, scripts/update-test.sh): installed over the store version,
 /// whose test (in its own worktree) left a session, read state, unread messages and a draft, and
 /// wrote what it saw to UPD_STATE. The app starts as a member's phone starts it: without the test
-/// member's sign-in, from what 1.1 stored.
+/// member's sign-in, from what the store version stored.
 final class UpdateFromStoreUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -20,11 +20,11 @@ final class UpdateFromStoreUITests: XCTestCase {
     }
 
     /// The app as the phone starts it: no test member, no server named; only the badge readout,
-    /// no push prompt (as on 1.1) and German.
+    /// no push prompt (as on the store version) and German.
     private func app(_ place: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
         // The test server's #one, blog and channel, as the live app knows the live server's (no
-        // sign-in, no server named: those come from what 1.1 stored).
+        // sign-in, no server named: those come from what the store version stored).
         let names = ["IPHONEBLOG_ONE_ALIAS", "IPHONEBLOG_BLOG_ALIAS", "IPHONEBLOG_CHANNEL_ALIAS"]
         let aliases = Dictionary(uniqueKeysWithValues: names.map { ($0, env[$0] ?? "") })
         app.launchEnvironment = ["IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_EXPOSE_BADGES": "1"]
@@ -53,24 +53,29 @@ final class UpdateFromStoreUITests: XCTestCase {
         attach(app, "\(label)-after-20s")
         let badge = app.descendants(matching: .any)["debug.badges"]
         let wanted = (state["badges"] as? String) ?? ""
-        // The badge settles after the first sync; the parts 1.1 knew must come out the same.
+        // The badge settles after the first sync; the parts the store version knew must come out the same.
         let same = { badge.exists && badge.label.hasPrefix(wanted) }
         let deadline = Date().addingTimeInterval(60)
         while !same() && Date() < deadline { Thread.sleep(forTimeInterval: 1) }
         let direct = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Direkt'")).count
-        lines.append("signedIn=\(signedIn) alive=\(alive) badges11=\"\(wanted)\" badges12=\"\(badge.exists ? badge.label : "-")\" sameBadges=\(same()) direktShown=\(direct)")
+        lines.append("signedIn=\(signedIn) alive=\(alive) badgesStore=\"\(wanted)\" badgesNew=\"\(badge.exists ? badge.label : "-")\" sameBadges=\(same()) direktShown=\(direct)")
         let tree = XCTAttachment(string: app.debugDescription)
         tree.name = "\(label)-chat tree"
         tree.lifetime = .keepAlways
         add(tree)
         XCTAssertTrue(signedIn, "\(label): not signed in after the update")
         XCTAssertTrue(alive, "\(label): the app is not running 20 s after its first start")
+        // 1.1 counted differently from 1.2 on; a store version that counts as this one says so.
+        if state["sameCounts"] as? Bool == true, env["UPD_OFFLINE"] != "1" {
+            XCTAssertFalse(wanted.isEmpty, "\(label): the store version wrote no numbers")
+            XCTAssertTrue(same(), "\(label): other numbers after the update: " + lines.joined(separator: " | "))
+        }
         return (app, lines)
     }
 
     func testBFirstStartAfterUpdate() throws {
         let state = try self.state
-        var (app, lines) = try firstStart("12")
+        var (app, lines) = try firstStart("new")
         let stamp = state["stamp"] as? Int ?? 0, roomA = state["roomA"] as? String ?? "", roomB = state["roomB"] as? String ?? ""
         let text = { (app: XCUIApplication, s: String) in app.textViews.matching(NSPredicate(format: "value CONTAINS %@", s)).firstMatch }
         // The number on the app icon, as the home screen shows it.
@@ -80,14 +85,14 @@ final class UpdateFromStoreUITests: XCTestCase {
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS 'iPhoneBlog'")).firstMatch
         let iconText = icon.exists ? "\(icon.label) | \(icon.value as? String ?? "-")" : "-"
         let home = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        home.name = "12-home-icon"
+        home.name = "new-home-icon"
         home.lifetime = .keepAlways
         add(home)
-        lines.append("icon11=\"\(state["icon"] ?? "-")\" icon12=\"\(iconText)\"")
+        lines.append("iconStore=\"\(state["icon"] ?? "-")\" iconNew=\"\(iconText)\"")
         app.terminate()
         app = self.app(["IPHONEBLOG_START_TAB": "foryou"]); app.launch()
         sleep(5)
-        attach(app, "12-foryou")
+        attach(app, "new-foryou")
         app.terminate()
         // The long unread thread: still unread on the server (its row in room A is read below).
         let lastUnread = state["lastUnread"] as? String ?? ""
@@ -99,40 +104,49 @@ final class UpdateFromStoreUITests: XCTestCase {
         let composer = app.textViews["room-message_composer"].firstMatch
         _ = composer.waitForExistence(timeout: 20)
         let draft = (composer.value as? String ?? "").contains("Entwurf \(stamp)")
-        attach(app, "12-room-A")
-        // The long thread's row under its root (14 + 1 replies, the last one a mention). 1.2 has
-        // no Threads tab; the room shows the thread's state.
+        attach(app, "new-room-A")
+        // The long thread's row under its root (14 + 1 replies, the last one a mention). From 1.2 on
+        // there is no Threads tab; the room shows the thread's state.
         let row = app.buttons.matching(identifier: "thread-row")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Thread, 15 Antworten")).firstMatch
         lines.append("longThreadReadOnServer=\(covered.map { "\($0)" } ?? "?") longThreadRow=\"\(row.exists ? row.label : "-")\"")
         app.terminate()
         app = self.app(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(roomA)|\(state["readRoot"] as? String ?? "")"]); app.launch()
         let threadOpens = text(app, "Antwort gelesen \(stamp)").waitForExistence(timeout: 120)
-        attach(app, "12-thread-read")
+        let threadDraft = text(app, "Fadenentwurf \(stamp)").waitForExistence(timeout: 20)
+        attach(app, "new-thread-read")
         app.terminate()
 
         let me = try TestServer.signIn(1)
         let unreadB = (try? me.notificationCount(in: roomB)) ?? -1, unreadA = (try? me.notificationCount(in: roomA)) ?? -1
         app = self.app(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": roomB]); app.launch()
         let roomBOpens = text(app, "Ungelesen B2 \(stamp)").waitForExistence(timeout: 120)
-        attach(app, "12-room-B")
+        attach(app, "new-room-B")
         let pushers = (try? pushers()) ?? -1
-        lines.append("roomAOpens=\(roomAOpens) draftKept=\(draft) (draft on 1.1: \(state["draft"] ?? "-"), kept by 1.1 itself: \(state["draft11Kept"] ?? "-")) threadOpens=\(threadOpens) roomBOpens=\(roomBOpens)")
+        let draftBefore = (state["draftKept"] ?? state["draft11Kept"]) as? Bool ?? false
+        let threadDraftBefore = state["threadDraftKept"] as? Bool ?? false
+        lines.append("roomAOpens=\(roomAOpens) draftKept=\(draft) threadDraftKept=\(threadDraft) (kept by the store version itself: \(draftBefore), \(threadDraftBefore)) threadOpens=\(threadOpens) roomBOpens=\(roomBOpens)")
         lines.append("server unread A \(state["unreadA"] ?? "-")→\(unreadA), B \(state["unreadB"] ?? "-")→\(unreadB); pushers \(state["pushers"] ?? "-")→\(pushers)")
-        note("upd 12 " + lines.joined(separator: " | "))
+        note("upd new " + lines.joined(separator: " | "))
         XCTAssertTrue(roomAOpens && threadOpens && roomBOpens && covered != true, lines.joined(separator: " | "))
+        // What the store version kept over a restart of its own must be there after the update too.
+        XCTAssertTrue(draft || !draftBefore, "the room's draft is gone: " + lines.joined(separator: " | "))
+        XCTAssertTrue(threadDraft || !threadDraftBefore, "the thread's draft is gone: " + lines.joined(separator: " | "))
+        if state["sameCounts"] as? Bool == true {
+            XCTAssertEqual(unreadB, state["unreadB"] as? Int, "room B's unread count on the server changed before it was opened")
+        }
     }
 
     /// The first start after the update, nothing opened; with the server not answering when the
     /// run holds it (UPD_OFFLINE=1).
     func testCFirstStartOffline() throws {
-        let name = ProcessInfo.processInfo.environment["UPD_OFFLINE"] == "1" ? "12-offline" : "12-first"
+        let name = ProcessInfo.processInfo.environment["UPD_OFFLINE"] == "1" ? "new-offline" : "new-first"
         let (app, lines) = try firstStart(name)
         attach(app, name + "-chat")
         note("upd " + name + " " + lines.joined(separator: " | "))
     }
 
-    /// 1.2 installed fresh on another simulator, the same account signed in anew: its badge,
+    /// The new version installed fresh on another simulator, the same account signed in anew: its badge,
     /// read after the updated one's first start and before anything is opened there.
     func testDFreshInstallBadge() throws {
         let app = TestApp.launch(["IPHONEBLOG_EXPOSE_BADGES": "1", "IPHONEBLOG_START_TAB": "chat"], fresh: true)
@@ -146,8 +160,8 @@ final class UpdateFromStoreUITests: XCTestCase {
             last = now
             Thread.sleep(forTimeInterval: 1)
         }
-        attach(app, "12-fresh-chat")
-        note("upd fresh signedIn=\(signedIn) badges12fresh=\"\(last)\" settled=\(same >= 10)")
+        attach(app, "new-fresh-chat")
+        note("upd fresh signedIn=\(signedIn) badgesFresh=\"\(last)\" settled=\(same >= 10)")
         XCTAssertTrue(signedIn, "the fresh install did not sign in")
     }
 
