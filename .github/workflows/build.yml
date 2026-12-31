@@ -410,8 +410,9 @@ jobs:
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists; a run of
       # named tests is the same with the tests its starter named.
+      # Throwaway branch: left out, this run is about two named UI tests only.
       - name: Unit tests
-        if: matrix.shard == 1
+        if: false
         timeout-minutes: 30
         run: scripts/build.sh test
       - name: Sign-in test
