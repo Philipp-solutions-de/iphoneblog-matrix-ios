@@ -1,6 +1,6 @@
 #!/bin/bash
 # Throwaway: says what the app does when a test waits for it (sample), and shows a crash report's thread.
-log=$1; seen=0; last=""
+log=$1; device=$2; seen=0; last=""
 start=$(date +%s)
 reports() {
     find "$HOME/Library/Logs/DiagnosticReports" -iname '*iphoneblog*.ips' -newermt "@$start" 2>/dev/null | sort | while read -r f; do
@@ -21,12 +21,12 @@ P
 trap 'reports; exit 0' TERM INT
 while :; do
     sleep 5 & wait $!
-    pid=$(pgrep -n -x iphoneblog) || pid=none
+    pid=$(pgrep -n -f "Devices/$device/.*iphoneblog.app/iphoneblog") || pid=none
     [ "$pid" = "$last" ] || { echo "mini: WATCH $(date +%T) app process $last -> $pid"; last=$pid; }
     [ "$pid" = none ] && continue
     line=$(grep -a '^mini: ' "$log" 2>/dev/null | tail -1)
     age=$(( $(date +%s) - $(stat -f %m "$log" 2>/dev/null || date +%s) ))
-    case "$line" in *"tap on"*) if [ $age -gt 40 ] && [ $seen -lt 6 ]; then
+    case "$line" in *"tap on"*|*testCopied*|*copyLink*|*sendAndL*) if [ $age -gt 40 ] && [ $seen -lt 6 ]; then
         seen=$((seen + 1)); echo "mini: WATCH $(date +%T) no line for $age s, load $(sysctl -n vm.loadavg), app $(ps -o %cpu=,state=,time= -p "$pid")"
         sample "$pid" 3 -mayDie 2>/dev/null | awk '/^Call graph/{p=1} p' | head -90 | cut -c1-220 | sed 's/^/mini: SAMPLE /'
         sleep 25 & wait $!

@@ -74,7 +74,7 @@ run() {
     set +e
     lower_start "$device"
     local watcher=""
-    if [[ "${*: -1}" == test* && "${GITHUB_ACTIONS:-}" == true ]]; then : > "$log"; "$here/scripts/watch-app.sh" "$log" & watcher=$!; fi
+    if [[ "${*: -1}" == test* && "${GITHUB_ACTIONS:-}${WATCH_APP:-}" != "" ]]; then : > "$log"; "$here/scripts/watch-app.sh" "$log" "$device" & watcher=$!; fi
     lowprio xcodebuild "$@" 2>&1 | tee "$log" |
         grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) |^mini: ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
