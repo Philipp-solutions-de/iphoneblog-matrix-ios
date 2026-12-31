@@ -66,6 +66,16 @@ struct TimelineItemMenuActionProvider {
         
         // iphoneblog: no forwarding and no pinned messages.
         
+        // iphoneblog: part of the text comes right after the replies (hub#260); at the end of the
+        // menu it was off screen. A picture's text has it too.
+        if item.isCopyable || item.hasMediaCaption, let message = item as? EventBasedMessageTimelineItemProtocol {
+            let text = message.mediaCaption ?? message.body
+            let parts = ChatTextParts.find(in: text)
+            if let address = parts.address { actions.append(.copyAddress(address)) }
+            if let number = parts.phoneNumber { actions.append(.copyPhoneNumber(number)) }
+            actions.append(.selectText)
+        }
+        
         if item.isEditable, canCurrentUserSendMessage {
             if item.supportsMediaCaption {
                 // iphoneblog: no "Bildunterschrift hinzufügen / bearbeiten" (#233, 2026-12-07: a
@@ -77,19 +87,16 @@ struct TimelineItemMenuActionProvider {
             }
         }
         
+        // iphoneblog: no "Translate"; copying comes before the link's entries.
+        if item.isCopyable {
+            actions.append(.copy)
+        } else if item.hasMediaCaption {
+            actions.append(.copyCaption)
+        }
+        
         if item.isRemoteMessage {
             actions.append(.copyPermalink)
             actions.append(.sharePermalink)
-        }
-        
-        // iphoneblog: no forwarding and no pinned messages.
-        
-        if item.isCopyable {
-            actions.append(.copy)
-            // iphoneblog: no "Translate"; "Text auswählen" for part of a message instead.
-            actions.append(.selectText)
-        } else if item.hasMediaCaption {
-            actions.append(.copyCaption)
         }
         
         // iphoneblog: no "Bildunterschrift entfernen" (#233).
