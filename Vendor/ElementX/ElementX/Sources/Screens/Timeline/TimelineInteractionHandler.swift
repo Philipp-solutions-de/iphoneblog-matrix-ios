@@ -235,7 +235,9 @@ class TimelineInteractionHandler {
             actionsSubject.send(.showTranslation(text: messageTimelineItem.body))
         case .selectText:
             guard let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol else { return }
-            ChatTextSelection.present(text: messageTimelineItem.body)
+            ChatTextSelection.present(text: messageTimelineItem.mediaCaption ?? messageTimelineItem.body)
+        case .copyAddress(let text), .copyPhoneNumber(let text):
+            UIPasteboard.general.string = text
         }
         
         if action.switchToDefaultComposer {
