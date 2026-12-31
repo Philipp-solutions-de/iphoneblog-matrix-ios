@@ -408,7 +408,7 @@ final class ReadSenderTests: XCTestCase {
             sent = []
             state.forgetAll()
             var feed = feed()
-            _ = feed.sync(["extensions": ["receipts": ["rooms": [room: ["content": ["$x": ["m.read": [me: ["ts": 1000, "thread_id": "main"]]]]]]]]])
+            _ = feed.sync(["extensions": ["receipts": ["rooms": [room: ["content": ["$x": ["m.read": [me: ["ts": 30_000, "thread_id": "main"]]]]]]]]])
             store.show(feed, rooms: [room])
             let sender = sender()
             await sender.read(.seen("$20", root: "$20"), roomID: room, date: at(20))
