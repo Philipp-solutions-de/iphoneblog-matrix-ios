@@ -514,7 +514,7 @@ final class BlogLoadUITests: XCTestCase {
         return condition()
     }
 
-    private func say(_ text: String) { print("mini: " + text.replacingOccurrences(of: "\n", with: " ")) }
+    private func say(_ text: String) { traceStep(text) }
 
     /// Every element with words or a name that lies on the screen.
     private func sayScreen(_ app: XCUIApplication, _ when: String) {

@@ -195,54 +195,88 @@ final class MessageMenuUITests: XCTestCase {
     /// hands over a universal link), a room message's link opens the room, a thread reply's link
     /// its thread.
     func testCopiedLinksAreReadableAndOpenInTheApp() throws {
+        traceStep("testCopiedLinksA 1: let app = try launch()")
         let app = try launch()
+        traceStep("testCopiedLinksA 2: let composer = app.textViews['room-message_composer'].firstMatch")
         let composer = app.textViews["room-message_composer"].firstMatch
+        traceStep("testCopiedLinksA 3: _ = try sendAndLongPress(app, composer: composer, body: 'Linktest '(In")
         _ = try sendAndLongPress(app, composer: composer, body: "Linktest \(Int(Date().timeIntervalSince1970))")
+        traceStep("testCopiedLinksA 4: let roomLink = try copyLink(app, into: composer)")
         let roomLink = try copyLink(app, into: composer)
+        traceStep("testCopiedLinksA 5: save(app, 'copied-link')")
         save(app, "copied-link")
 
         // Answer in the message's thread (a tap on it opens the thread), then copy that reply's link.
+        traceStep("testCopiedLinksA 6: composer.clearText()")
         composer.clearText()
+        traceStep("testCopiedLinksA 7: app.coordinate(withNormalizedOffset: .zero)")
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48)).tap()
+        traceStep("testCopiedLinksA 8: XCTAssertTrue(app.descendants(matching: .any)['thread.header'].waitFor")
         XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 20), "the message's thread did not open")
+        traceStep("testCopiedLinksA 9: let reply = app.textViews['room-message_composer'].firstMatch")
         let reply = app.textViews["room-message_composer"].firstMatch
+        traceStep("testCopiedLinksA 10: _ = try sendAndLongPress(app, composer: reply, body: 'Antwort '(Int(Da")
         _ = try sendAndLongPress(app, composer: reply, body: "Antwort \(Int(Date().timeIntervalSince1970))")
+        traceStep("testCopiedLinksA 11: let replyLink = try copyLink(app, into: reply)")
         let replyLink = try copyLink(app, into: reply)
+        traceStep("testCopiedLinksA 12: XCTAssertFalse(replyLink.contains('/t/'), 'a thread reply's link names")
         XCTAssertFalse(replyLink.contains("/t/"), "a thread reply's link names its thread: \(replyLink)")
 
         // The room message's link, from outside: the room, not a thread, not Safari.
+        traceStep("testCopiedLinksA 13: app.terminate()")
         app.terminate()
+        traceStep("testCopiedLinksA 14: let room = try launch(openURL: roomLink, startInRoom: false)")
         let room = try launch(openURL: roomLink, startInRoom: false)
+        traceStep("testCopiedLinksA 15: XCTAssertTrue(room.buttons['room-send_button'].waitForExistence(timeou")
         XCTAssertTrue(room.buttons["room-send_button"].waitForExistence(timeout: 60), "the room did not open")
+        traceStep("testCopiedLinksA 16: sleep(2)")
         sleep(2)
+        traceStep("testCopiedLinksA 17: XCTAssertFalse(room.descendants(matching: .any)['thread.header'].exist")
         XCTAssertFalse(room.descendants(matching: .any)["thread.header"].exists, "a room message's link opened a thread")
+        traceStep("testCopiedLinksA 18: XCTAssertTrue(room.buttons['room-send_button'].isHittable, 'something ")
         XCTAssertTrue(room.buttons["room-send_button"].isHittable, "something covers the room")
+        traceStep("testCopiedLinksA 19: save(room, 'link-opened-room')")
         save(room, "link-opened-room")
 
         // The reply's link: its thread, found from the event itself.
+        traceStep("testCopiedLinksA 20: room.terminate()")
         room.terminate()
+        traceStep("testCopiedLinksA 21: let thread = try launch(openURL: replyLink, startInRoom: false)")
         let thread = try launch(openURL: replyLink, startInRoom: false)
+        traceStep("testCopiedLinksA 22: XCTAssertTrue(thread.descendants(matching: .any)['thread.header'].wait")
         XCTAssertTrue(thread.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 60), "a thread reply's link did not open its thread")
+        traceStep("testCopiedLinksA 23: save(thread, 'link-opened-thread')")
         save(thread, "link-opened-thread")
     }
 
     /// Copies the message menu's link and pastes it into the composer through the edit menu (the
     /// test runner may not read the app's pasteboard without a prompt); returns it.
     private func copyLink(_ app: XCUIApplication, into composer: XCUIElement) throws -> String {
+        traceStep("private copyLink 1: let copy = app.buttons['Link kopieren']")
         let copy = app.buttons["Link kopieren"]
+        traceStep("private copyLink 2: XCTAssertTrue(copy.waitForExistence(timeout: 20), 'no ''Link kopieren'")
         XCTAssertTrue(copy.waitForExistence(timeout: 20), "no \"Link kopieren\" in the menu")
+        traceStep("private copyLink 3: copy.tap()")
         copy.tap()
+        traceStep("private copyLink 4: XCTAssertTrue(copy.waitForNonExistence(timeout: 5), 'the menu did not ")
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu did not close")
+        traceStep("private copyLink 5: composer.press(forDuration: 1.2)")
         composer.press(forDuration: 1.2)
+        traceStep("private copyLink 6: let paste = app.menuItems.matching(NSPredicate(format: 'label IN %@', ")
         let paste = app.menuItems.matching(NSPredicate(format: "label IN %@", ["Einsetzen", "Paste"])).firstMatch
+        traceStep("private copyLink 7: XCTAssertTrue(paste.waitForExistence(timeout: 10), 'no paste in the co")
         XCTAssertTrue(paste.waitForExistence(timeout: 10), "no paste in the composer's menu")
+        traceStep("private copyLink 8: paste.tap()")
         paste.tap()
         let link = composer.value as? String ?? ""
         // The brand's chat host: the beta app's is the test chat's (chat.beta.iphoneblog.de, #246).
         // The path form both apps write (#287, web #111).
+        traceStep("private copyLink 9: XCTAssertTrue(link.hasPrefix(Brand.chatLinkURL.trimmingCharacters(in: ")
         XCTAssertTrue(link.hasPrefix(Brand.chatLinkURL.trimmingCharacters(in: ["/"]) + "/r/"), "copied link is \(link)")
+        traceStep("private copyLink 10: XCTAssertTrue(link.contains('/$'), 'copied link names no message: '(li")
         XCTAssertTrue(link.contains("/$"), "copied link names no message: \(link)")
+        traceStep("private copyLink 11: XCTAssertFalse(link.contains('matrix.to'), 'copied link is still matri")
         XCTAssertFalse(link.contains("matrix.to"), "copied link is still matrix.to: \(link)")
         return link
     }
@@ -267,13 +301,21 @@ final class MessageMenuUITests: XCTestCase {
     /// Sends a text message of its own and long-presses it. Message text reports no frame to
     /// XCUITest; the newest message sits just above the composer, so the press goes there.
     private func sendAndLongPress(_ app: XCUIApplication, composer: XCUIElement, body: String) throws -> XCUIElement {
+        traceStep("private sendAndL 1: XCTAssertTrue(composer.waitForExistence(timeout: 30), 'no composer')")
         XCTAssertTrue(composer.waitForExistence(timeout: 30), "no composer")
+        traceStep("private sendAndL 2: composer.tap()")
         composer.tap()
+        traceStep("private sendAndL 3: composer.typeText(body)")
         composer.typeText(body)
+        traceStep("private sendAndL 4: app.buttons['room-send_button'].tap()")
         app.buttons["room-send_button"].tap()
+        traceStep("private sendAndL 5: let sent = app.textViews.matching(NSPredicate(format: 'value CONTAINS ")
         let sent = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", body)).firstMatch
+        traceStep("private sendAndL 6: XCTAssertTrue(sent.waitForExistence(timeout: 60), 'the test message di")
         XCTAssertTrue(sent.waitForExistence(timeout: 60), "the test message did not appear")
+        traceStep("private sendAndL 7: sleep(2)")
         sleep(2)
+        traceStep("private sendAndL 8: app.coordinate(withNormalizedOffset: .zero)")
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48))
             .press(forDuration: 1.2)

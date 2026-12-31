@@ -317,6 +317,7 @@ final class DiscussionUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
+        try me.join(room) // alone, no test before has joined
         let marker = "web\(Int.random(in: 1000...9999))"
         let event = try me.send("Vom Web gelöscht \(marker)", in: room, thread: root)
         let app = try openMemberDiscussion()
@@ -324,6 +325,7 @@ final class DiscussionUITests: XCTestCase {
         swipeBackFromLeftEdge(app)
         XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         _ = try me.redact(event, in: room)
+        traceStep("deleted on the server")
         sleep(5) // a sync pass brings the redaction
         reopenAndCheckGone(app, marker, goBack: false)
     }
@@ -376,6 +378,11 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the reopened discussion takes no tap")
         sleep(5)
         attach(app, "member-deleted-reopened-\(marker)")
+        if comment(app, marker).exists {
+            traceStep("the deleted comment is on screen")
+            traceStep(comment(app, marker).waitForNonExistence(timeout: 60) ? "it went by itself" : "still there after 60 s more")
+            XCTFail("the deleted comment was on screen after opening Mitdiskutieren again", line: line)
+        }
         XCTAssertFalse(comment(app, marker).exists, "the deleted comment came back after opening Mitdiskutieren again",
                        line: line)
     }

@@ -678,3 +678,10 @@ struct TestServer {
         return (try? JSONSerialization.jsonObject(with: result ?? Data()) as? [String: Any]) ?? [:]
     }
 }
+
+/// Throwaway: one line in the job's log (scripts/build.sh shows "mini:"), written at once, so a hang shows its step.
+func traceStep(_ text: String) {
+    let now = Date().formatted(.dateTime.hour().minute().second())
+    print("mini: \(now) \(text)".replacingOccurrences(of: "\n", with: " "))
+    fflush(stdout)
+}
