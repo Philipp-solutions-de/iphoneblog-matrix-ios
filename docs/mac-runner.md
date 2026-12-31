@@ -182,7 +182,7 @@ verdicts go into the job summary, an annotation each, and `build/red-alone.txt` 
 artifact.
 
 **Green alone blocks nothing** (#638). When every red test of a job was green alone, the job ends
-green, with the warning "Green with unsteady tests" that names them; each goes on the list in #694,
+green, with the warning "Green with unsteady tests" that names them; each goes on the list in #638,
 and one that is there twice within 7 days is repaired or deleted. The job stays red with more than
 three such tests, a red sign-in test, a crash, a test over its time limit, a step stopped at its
 limit, a test that never ran, or a repeat that gave no result. A run of named tests forgives none.

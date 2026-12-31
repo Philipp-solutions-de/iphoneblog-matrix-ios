@@ -67,8 +67,8 @@ decide() {
         exit 1
     fi
     local names; names="$(printf '%s, ' "${unsteady[@]}")"; names="${names%, }"
-    note warning "Green with unsteady tests" "red in the run, green alone: $names. They block nothing, but belong on the list in #694."
-    { echo; echo "**Green with unsteady tests** (red in the run, green alone): $names. They belong on the list in #694."; } >> "$summary"
+    note warning "Green with unsteady tests" "red in the run, green alone: $names. They block nothing, but belong on the list in #638."
+    { echo; echo "**Green with unsteady tests** (red in the run, green alone): $names. They belong on the list in #638."; } >> "$summary"
     exit 0
 }
 
