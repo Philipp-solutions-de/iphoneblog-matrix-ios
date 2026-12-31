@@ -7,7 +7,7 @@ name: Helper Mac
 # Read rights only, no secrets, no environment: scripts/mac-runner/test-helper-jobs.py checks that.
 
 # helper-run.py finds the run by this title.
-run-name: "Helper Mac: unit tests for run ${{ inputs.run }}"
+run-name: "Helper Mac: trial, 20 UI tests of run ${{ inputs.run }}"
 
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
     name: Unit tests on a helper Mac
     # A helper Mac carries only this label, so none of our other Mac jobs can land there.
     runs-on: [helper]
-    timeout-minutes: 30
+    timeout-minutes: 65
     permissions:
       contents: read
       actions: read         # the other run's products
@@ -81,16 +81,55 @@ jobs:
           mkdir -p build/DerivedData/Build
           tar -xf build/products.tar -C build/DerivedData/Build
 
-      # Its first job also builds the golden simulator: 6 minutes ran out there before the app was
-      # launched (2026-12-28, the first trial run).
+      # Throwaway trial, never merged. Works only while nobody uses this Mac: every 5 seconds the
+      # rule of studio-switch.sh is asked (it prints "busy" or "free"), and busy ends the step.
+      - name: Is this Mac free?
+        run: |
+          cat > "$RUNNER_TEMP/while-free.sh" <<'EOF'
+          #!/bin/bash
+          set -m
+          free() { [ "$(sh scripts/mac-runner/studio-switch.sh check)" = free ]; }
+          free || { echo "::warning::This Mac is in use: the trial does not start"; exit 1; }
+          "$@" & pid=$!
+          trap 'kill -TERM -- "-$pid" 2>/dev/null' TERM INT
+          while kill -0 "$pid" 2>/dev/null; do
+              if ! free; then
+                  echo "::warning::This Mac is in use: the trial stops"
+                  kill -TERM -- "-$pid" 2>/dev/null; sleep 5; kill -KILL -- "-$pid" 2>/dev/null
+                  scripts/mac-runner/shutdown-simulator.sh
+                  exit 1
+              fi
+              sleep 5
+          done
+          wait "$pid"
+          EOF
+          bash "$RUNNER_TEMP/while-free.sh" true
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+      - name: Start a test homeserver
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/while-free.sh" scripts/test-homeserver.sh start
       - name: The simulator launches the app
         timeout-minutes: 12
-        run: scripts/build.sh launch-check
-
-      # Measured on a helper Mac: it slows down after about 20 minutes (2026-12-29).
-      - name: Unit tests
-        timeout-minutes: 20
-        run: UNIT_PART=helper scripts/build.sh test
+        run: bash "$RUNNER_TEMP/while-free.sh" scripts/build.sh launch-check
+      # No retry: a red first try counts as red.
+      - name: UI tests (trial)
+        timeout-minutes: 30
+        env:
+          NO_RETRY: "1"
+          UI_NAMES: "TabsUITests/testSignedOutSeesBlogAndASignIn FourTabsUITests/testReadOnlyRoomShowsNoComposer ReactionsUITests/testQuickReactionIsSentWithOneTap ThreadHeaderUITests/testHeaderNamesStarterAndRoomAndOpensTheRoom TabsUITests/testMemberSeesAllFour SwipeUITests/testSwipeLeftOffersReactions ThreadsUITests/testThreadRowShowsCountAndOpensTheThread ThreadsUITests/testTapOnMessageOpensItsThread OneHubUITests/testRoomsAndThreadsRows SessionUITests/testRevokedSessionSignsOut MentionOpenUITests/testMentionsInASecondRoomOpen ReadStateUITests/testReadElsewhereClearsOnTheIPhone SwipeUITests/testSwipeRightOpensTheThread MentionComposerUITests/testPickedMentionGoesOutAsPlainBody FourTabsUITests/testRoomBarSwitchesByTap RichMessagesUITests/testComposerSendsMarkdown DiscussionUITests/testMemberSeesTheRepliesOnTheFirstOpen ReceiptsUITests/testHiddenEventsAfterTheLastMessageAreReadToo ReportUITests/testReportAMessageReachesTheServer DiscussionUITests/testReaderOpensDiscussionAndSwipesBack"
+        run: |
+          scripts/build.sh enumerate-ui
+          scripts/ui-shards.py build/ui-tests.json --only "$UI_NAMES" > build/ui-shard.txt
+          set -a; . build/test-homeserver.env; set +a
+          UI_TESTS_FILE=build/ui-shard.txt bash "$RUNNER_TEMP/while-free.sh" scripts/build.sh ui
+      - name: Each test and its time
+        if: always()
+        run: grep -aE "^Test Case .*(passed|failed)" build/ui.log || echo "no result"
+      - name: Stop the test homeserver
+        if: always()
+        run: scripts/test-homeserver.sh stop || true
 
       - name: This Mac at the end
         if: always()
@@ -104,6 +143,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logs-helper
+          name: logs-helper-trial
           path: build/*.log
           if-no-files-found: ignore
