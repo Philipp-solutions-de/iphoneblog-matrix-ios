@@ -47,6 +47,10 @@ device_name="${DEVICE_NAME:-$device_type}"
 . scripts/simulator.sh
 case "$action" in
     test|ui|integration|launch-check)
+        # Before the slot: giving it back shuts the run's simulator down.
+        for named in "${DEVICE:-}" "${DEVICE_NAME:-}"; do
+            [[ "${CI:-}" == true || -z "$named" ]] || simulator_not_private "$named" || exit 1
+        done
         simulator_take "$(basename "$here") build.sh $action" "$device_type" "$device" "${DEVICE_NAME:-}" "$device_type"
         device="$sim_device" runtime="$sim_runtime"
         [[ -z "$sim_name" ]] || device_name="$sim_name"
@@ -382,9 +386,13 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         ;;
     test)
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
-        # In CI the job's one simulator (fresh_simulator): the unit tests would otherwise boot
-        # the runner's old one, which the next step deletes for a clone.
-        [[ "${CI:-}" != true ]] || fresh_simulator
+        # In CI the job's one simulator: the unit tests would otherwise boot the runner's old one,
+        # which the next step deletes for a clone. Elsewhere the UI tests leave the app signed in, and
+        # its session then takes the place of the tests' stand-in for the server
+        # (MissingRepliesReadingTests alone, ios#626): keychain and settings go, on this run's own
+        # simulator only.
+        [[ "${CI:-}" == true ]] || simulator_is_own "$device" || exit 1
+        fresh_simulator
         # UNIT_ONLY=AlleRuleTests (or Class/test) runs a part.
         unit_only=()
         [[ -n "${UNIT_ONLY:-}" ]] && unit_only+=(-only-testing:"AppTests/$UNIT_ONLY")

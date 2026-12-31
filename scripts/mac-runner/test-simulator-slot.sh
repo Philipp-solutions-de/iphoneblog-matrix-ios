@@ -165,6 +165,8 @@ if [[ "$2" == list ]]; then cat <<'JSON'
  "devicetypes": [{"name": "iPhone 17 Pro", "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"}],
  "devices": {
   "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+    {"name": "Thorsten iPhone 17 Pro", "udid": "UDID-272-OWNER", "isAvailable": true, "state": "Booted"},
+    {"name": "slotB iPhone 17 Pro Max", "udid": "UDID-272-OWNER-MAX", "isAvailable": true, "state": "Shutdown"},
     {"name": "iPhone 17 Pro (slot 2)", "udid": "UDID-272-SLOT2", "isAvailable": true}],
   "com.apple.CoreSimulator.SimRuntime.iOS-26-0": [
     {"name": "iPhone 17 Pro (slot 3)", "udid": "UDID-260-SLOT3", "isAvailable": true},
@@ -181,6 +183,22 @@ check "pick: one on an older runtime does not count; made on the newest" '[[ "$(
 rm -f "$tmp/creates"
 check "pick anywhere: perf's own simulator on any runtime, nothing made" '[[ "$(pick perf-iphone-17-pro "iPhone 17 Pro" anywhere)" == *" UDID-260-PERF" && ! -e "$tmp/creates" ]]'
 check "pick: an unknown type fails and makes nothing" '! pick "iPhone 99 (slot 2)" "iPhone 99" >/dev/null && [[ ! -e "$tmp/creates" ]]'
+
+# simulator_is_own: build.sh test resets only a slot's simulator, and in a slot only that one's.
+own() { PATH="$tmp/bin:$PATH" bash -c 'SESSION_SLOT_NUMBER="$2"; . "$1/scripts/simulator.sh"; simulator_is_own "$3"' own "$repo" "$@" 2>&1; }
+check "own: the held slot's simulator, and without a slot any slot's" 'own 2 UDID-272-SLOT2 && own "" UDID-260-SLOT3'
+check "own: not another slot's, not one of another name, not an unknown one" '! own 3 UDID-272-SLOT2 >/dev/null && [[ "$(own 2 UDID-260-PERF)" == *"perf-iphone-17-pro"*"not this run"* ]] && ! own "" UDID-260-PERF >/dev/null && ! own "" NONE >/dev/null'
+
+# The owner's two simulators: refused by udid and by name, before a slot is taken; any other passes.
+not_private() { PATH="$tmp/bin:$PATH" bash -c '. "$1/scripts/simulator.sh"; simulator_not_private "$2"' np "$repo" "$1" 2>/dev/null; }
+for d in UDID-272-OWNER udid-272-owner UDID-272-OWNER-MAX "Thorsten iPhone 17 Pro" "slotB iPhone 17 Pro Max" booted; do
+    check "private: $d is refused" '! not_private "$d"'
+done
+check "private: any other named one passes" 'not_private UDID-260-PERF && not_private "slotB iPad Pro 11" && not_private "iPhone 17 Pro (slot 2)"'
+for a in test ui integration launch-check; do for v in DEVICE=UDID-272-OWNER "DEVICE_NAME=slotB iPhone 17 Pro Max"; do
+    out="$(env PATH="$tmp/bin:$PATH" FAKE_LOG="$tmp/creates" "$v" bash "$repo/scripts/build.sh" "$a" 2>&1)"; status=$?
+    check "build.sh $a with $v stops before it takes a slot" '[[ "$status" == 1 && "$out" == *"owner'"'"'s own"* && "$out" != *"simulator slot:"* ]]'
+done; done
 
 # simulator_take: the slot first, then the name (simulator_pick stubbed: it echoes the name).
 take_run() { # what, type, udid, name, fallback, [anywhere] → "slot|name|device|recorded device"
