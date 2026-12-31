@@ -226,6 +226,10 @@ echo "$t" > "$tmp/hs/build/synapse/homeserver.pid"; echo "$q" > "$tmp/hs/build/p
 check "homeserver.sh perf stop: perf's server only" '[[ "$status" == 0 ]] && ! kill -0 "$q" 2>/dev/null && kill -0 "$t" 2>/dev/null'
 "$tmp/hs/scripts/homeserver.sh" test stop; status=$?; sleep 1
 check "homeserver.sh test stop: the test server" '[[ "$status" == 0 ]] && ! kill -0 "$t" 2>/dev/null'
+mkdir -p "$tmp/hs/build/oauth-synapse"; worker; t=$!; worker; q=$!
+echo "$t" > "$tmp/hs/build/oauth-synapse/homeserver.pid"; echo "$q" > "$tmp/hs/build/oauth-synapse/account-service.pid"
+"$tmp/hs/scripts/homeserver.sh" oauth stop; status=$?; sleep 1
+check "homeserver.sh oauth stop: its Synapse and its account service" '[[ "$status" == 0 ]] && ! kill -0 "$t" 2>/dev/null && ! kill -0 "$q" 2>/dev/null'
 "$tmp/hs/scripts/homeserver.sh" store stop; status=$?
 check "homeserver.sh store stop with nothing running" '[[ "$status" == 0 ]]'
 check "homeserver.sh: the old names call it with their profile" 'grep -q "homeserver.sh\" test" "$repo/scripts/test-homeserver.sh" && grep -q "homeserver.sh\" store" "$repo/scripts/store-homeserver.sh"'
