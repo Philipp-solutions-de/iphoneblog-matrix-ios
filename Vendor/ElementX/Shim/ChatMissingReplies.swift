@@ -576,9 +576,11 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     // MARK: Which are missing
 
     /// Whether the reply is known and on its way (ChatThreadPlace waits for it): a request runs,
-    /// or none has failed yet. Between two tries the reader is not kept waiting.
+    /// or none has failed yet. Between two tries the reader is not kept waiting. Filled in, it is still on
+    /// its way: the list builds its rows a moment later. Asked just then, the thread gave its place up
+    /// and stayed at the end, with all the replies there (ios#640).
     func isLoading(_ eventID: String) -> Bool {
-        (loading != nil || here.failures == 0) && missing.contains { $0.id == eventID }
+        Self.ids(itemProxies).contains(eventID) || (loading != nil || here.failures == 0) && missing.contains { $0.id == eventID }
     }
 
     /// The thread shows once the replies known to be missing are here, so the list does not move
