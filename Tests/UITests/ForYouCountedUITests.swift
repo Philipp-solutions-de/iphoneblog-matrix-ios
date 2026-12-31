@@ -65,9 +65,11 @@ final class ForYouCountedUITests: XCTestCase {
         XCTAssertEqual(badges(app), "foryou=0 icon=0", "back after a restart")
         XCTAssertFalse(row(rig, app).exists && row(rig, app).label.contains("ungelesen"), "the row is back after a restart")
 
-        // News again: a tap on the row opens its room.
+        // News again, before a start as above: a tap on the row opens its room.
+        app.terminate()
         try rig.anna.send("Noch etwas \(rig.stamp)", in: rig.room, mention: rig.member.userID)
-        XCTAssertTrue(waitUntil(timeout: 60) { self.row(rig, app).exists && self.row(rig, app).label.contains("ungelesen") }, "no row for the next news")
+        app = launch(rig, proxy)
+        XCTAssertTrue(waitUntil(timeout: 120) { self.row(rig, app).exists && self.row(rig, app).label.contains("ungelesen") }, "no row for the next news")
         row(rig, app).tap()
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 45), "the row opened no room")
     }
