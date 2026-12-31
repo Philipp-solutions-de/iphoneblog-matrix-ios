@@ -92,4 +92,3 @@ struct RowsOnScreen {
         return abs(shift) < 3 ? nil : String(format: "moved by %.0f pt", shift)
     }
 }
-
