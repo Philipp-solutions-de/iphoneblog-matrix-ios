@@ -37,8 +37,8 @@
 #   SHARDS         shards only: their numbers as a JSON list, or how many (default 4)
 #   HELPER         shards only: "on" (the repository variable HELPER_SHARDS) lets an idle helper
 #                  Mac take unit tests off shard 1 (docs/mac-runner.md, "A helper Mac's unit
-#                  tests"); EVENT_NAME must be pull_request or workflow_dispatch (build.yml
-#                  keeps hand runs on main and tags away)
+#                  tests"); EVENT_NAME must be pull_request, workflow_dispatch or push
+#                  (main and release tags)
 #   TESTS          shards only: smoke, full or only (named tests); a smoke run needs no helper
 #   MACS_PAUSED    the repository variable: Macs that take no job now, by label ("mac-studio";
 #                  Thorsten's switch, 2026-12-28: a game Game Mode does not see keeps the Mac
@@ -135,7 +135,7 @@ if [[ "${1:-}" == shards ]]; then
     # Pro's time and past its 60 minutes after 28 of 122 tests (2026-12-29). Not on a smoke run,
     # which is over before a helper Mac is. Its runner carries only the label `helper`, named
     # helper-<6 hex>.
-    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" =~ ^(pull_request|workflow_dispatch)$ && "${TESTS:-}" =~ ^(full|only)$ ]]; then
+    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" =~ ^(pull_request|workflow_dispatch|push)$ && "${TESTS:-}" =~ ^(full|only)$ ]]; then
         helper="$(jq -r 'if any(.runners[]; (.name | test("^helper-[0-9a-f]{6}$")) and .status == "online" and (.busy | not)) then "yes" else "" end' <<<"$json")"
         [[ -z "$helper" ]] || echo "mac: a helper Mac is idle and takes unit tests off shard 1" >&2
     fi

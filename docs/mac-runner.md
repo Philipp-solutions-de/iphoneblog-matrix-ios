@@ -317,12 +317,12 @@ added since. The checks: `scripts/test-tests-ran.sh`.
 
 With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
 idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes unit
-tests off shard 1: on a pull request's full run, the nightly run, and hand runs on a branch, runs
-of named tests included. Never the build, a TestFlight upload, a smoke run (over before a helper
-Mac is), a hosted run, a fork's pull request, a push (`main`, tags, releases), the weekly run, or a
-hand run on `main`. No whole shard either: on the second trial one ran a shard's tests at 3.3 times
-the MacBook Pro's time, slower as it went, and was past its 60 minutes after 28 of 122 tests
-(2026-12-29).
+tests off shard 1: on every full run on our Macs (a pull request's, the nightly run, hand runs,
+release tags, `main` included; decided 2026-12-31) and on runs of named tests. Never the build, a
+TestFlight upload, a smoke run (over before a helper Mac is; a push to `main` is one), a fork's
+pull request or the weekly run, which are on GitHub's Mac. No whole shard either: on the second
+trial one ran a shard's tests at 3.3 times the MacBook Pro's time, slower as it went, and was past
+its 60 minutes after 28 of 122 tests (2026-12-29).
 
 - **Nobody waits for it.** "Send the shards" starts `helper.yml`, a run of its own, so a helper Mac
   that is slow, asleep or gone holds no run open. Shard 1 runs the unit tests of

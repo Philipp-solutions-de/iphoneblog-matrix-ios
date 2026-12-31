@@ -384,16 +384,10 @@ jobs:
           TESTS: ${{ needs.pick.outputs.tests }}
           # "on": an idle helper Mac takes unit tests off shard 1 (docs/mac-runner.md, "A helper
           # Mac's unit tests"); Thorsten's switch, off unless the repository variable says on.
-          # A pull request, the nightly run (its own concurrency group) or a hand run on a
-          # branch: never a push (main, tags, releases), a tag, or a hand run on main, which
-          # uploads to TestFlight.
-          # A pull request's ref is refs/pull/<n>/merge: only a hand run must be on a branch
-          # (2026-12-28, the first trial run went past the helper; test-helper-jobs.py).
-          HELPER: >-
-            ${{ (github.event_name == 'pull_request' ||
-            (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
-            (inputs.nightly || github.ref != 'refs/heads/main')))
-            && vars.HELPER_SHARDS || '' }}
+          # Every run but the weekly one, which is on GitHub's Mac: main and release tags too
+          # (decided 2026-12-31). A smoke run and a fork's pull request get none
+          # (pick-runner.sh). Which kinds of run: test-helper-jobs.py.
+          HELPER: ${{ github.event_name != 'schedule' && vars.HELPER_SHARDS || '' }}
           MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}

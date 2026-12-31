@@ -2,7 +2,7 @@
 """No job with write rights or secrets ever reaches a helper Mac (docs/mac-runner.md, "Helper
 Macs"). Reads every workflow, aliases expanded, and fails when a job that can run on the label
 `helper` has more than read rights, sees a secret, uses an environment or keeps git credentials,
-or when a hand run on main or a push could start one. Runs in "Test the choice" and by hand:
+or when the weekly run could start one. Runs in "Test the choice" and by hand:
 scripts/mac-runner/test-helper-jobs.py
 """
 import glob
@@ -100,10 +100,10 @@ else:
             ("on", "pull_request", "refs/pull/674/merge", False, "a pull request"),
             ("on", "workflow_dispatch", "refs/heads/main", True, "the nightly run"),
             ("on", "workflow_dispatch", "refs/heads/ai/x", False, "a hand run on a branch"),
-            ("", "workflow_dispatch", "refs/heads/main", False, "a hand run on main (it uploads a beta)"),
-            ("", "workflow_dispatch", "refs/tags/v1.3.0", False, "a hand run on a tag"),
-            ("", "push", "refs/heads/main", False, "a push to main"),
-            ("", "push", "refs/tags/v1.3.0", False, "a tag"),
+            ("on", "workflow_dispatch", "refs/heads/main", False, "a hand run on main"),
+            ("on", "workflow_dispatch", "refs/tags/v1.3.0", False, "a hand run on a tag"),
+            ("on", "push", "refs/heads/main", False, "a push to main (a smoke run gets none, pick-runner.sh)"),
+            ("on", "push", "refs/tags/v1.3.0", False, "a release tag"),
             ("", "schedule", "refs/heads/main", False, "the weekly run")]:
         got = evaluate(helper_env[0], event, ref, nightly)
         if (got or "") != want:
