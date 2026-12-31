@@ -159,18 +159,27 @@ A cloud agent works on a rented Linux machine with a fresh clone. It has no Xcod
 - **Never claim a build or a test.** Write in the pull request that nothing was built or run. The
   proof is the pull request's own checks, which run on a Mac. Read their result before you say that
   something works.
+- **Green checks prove the build, the unit and sign-in tests, the smoke tests and the performance
+  tests, nothing else.** On a smoke run "Tests (2/4)" to "(4/4)" are green without testing
+  anything. Name what no check covered, and for a P1 or P2 fix that the test was not shown red
+  without it. A skipped or cancelled check proves nothing.
 - **Push once, when the change is done.** Every push takes Mac time; do not use CI to try things
   out.
-- **The rules above count there too:** this repository is public, `Tests/UITests` may not grow, and
-  only the findings named in "Which findings become work" become an issue.
+- **The rules above count there too:** this repository is public (no names, no quotes from members),
+  `Tests/UITests` may not grow, and only the findings named in "Which findings become work" become
+  an issue. Leave opening and closing issues to a session on the Mac.
+- **Change nothing under `.github/` or `scripts/mac-runner/` unless the brief says so.**
 - **Work on a branch and open a pull request.** Never push to `main`, never set a tag, never start
   a release, a TestFlight upload or a workflow by hand. No secrets in prompts, scripts or
   environment variables. Never connect to the live chat server.
-- **A cloud agent does not merge.** A maintainer's session on a Mac checks the pull request first.
-  Review comments from an agent are hints: check each one, fix what is right, answer what is not.
+- **A cloud agent does not merge and never turns on auto-merge.** A merge to `main` uploads to
+  TestFlight. A maintainer's session on a Mac checks the pull request first. Review comments from
+  an agent are hints: check each one, fix what is right, answer what is not.
 - **Not there:** `bd`, `tools/issues`, the boards and everything under `~/localprojects`. In
   Claude's cloud `gh pr` and `gh issue` are refused too; use REST:
-  `gh api repos/Philipp-solutions-de/iphoneblog-matrix-ios/pulls` (or `/issues`). Say in your last
-  message what a session on the Mac must add.
+  `gh api repos/Philipp-solutions-de/iphoneblog-matrix-ios/pulls` (or `/issues`, to read). Say in
+  your last message what a session on the Mac must add.
 - The rules for all repositories are in the private hub repository, `docs/cloud-agents.md`. They
-  can be read only when the hub is attached to the session.
+  can be read only when the hub is attached to the session. **Without the hub, change how the app
+  behaves or looks only as the brief says,** and say in the pull request that the concept page was
+  not read.
