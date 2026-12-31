@@ -31,9 +31,10 @@ final class SessionUITests: XCTestCase {
         try revokeAllSessions(server: server, user: user, password: password)
 
         // Signing out returns to the Blog tab (with a short notice); #one-Chat then offers the sign-in.
-        XCTAssertTrue(app.buttons["one.signOut"].waitForNonExistence(timeout: 90),
-                      "the app stayed signed in; it asked the sign-in service \(try issuerAsks() - askedBefore) times")
-        XCTAssertGreaterThan(try issuerAsks(), askedBefore, "the app did not ask the fixture's sign-in service")
+        let signedOut = app.buttons["one.signOut"].waitForNonExistence(timeout: 90)
+        let asks = try issuerAsks() - askedBefore
+        XCTAssertTrue(signedOut, "the app stayed signed in; it asked the sign-in service \(asks) times")
+        XCTAssertGreaterThan(asks, 0, "the app did not ask the fixture's sign-in service")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "session-lost"
         shot.lifetime = .keepAlways
