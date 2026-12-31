@@ -33,7 +33,7 @@ concurrency:
 
 env:
   OLD: ${{ inputs.old || 'v1.2.0-rc6' }}
-  NEW: ${{ inputs.new || '861438548709fe5e84c8b51d4f1aee2d3730cd83' }}
+  NEW: ${{ inputs.new || '20e0f00987c83b792f1d41ab6a163452fee30ca7' }}
 
 jobs:
   room:
