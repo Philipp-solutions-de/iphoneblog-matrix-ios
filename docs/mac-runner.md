@@ -187,6 +187,11 @@ and one that is there twice within 7 days is repaired or deleted. The job stays 
 three such tests, a red sign-in test, a crash, a test over its time limit, a step stopped at its
 limit, a test that never ran, or a repeat that gave no result. A run of named tests forgives none.
 
+**Crash reports.** `scripts/crash-reports.sh` keeps every crash report written since the job started
+in the logs artifact (`crashes`), whether the job is red or green, and a crash of the app is a
+warning on the run's page. Until 2026-12-31 only a red job kept them, and only the last hour's: a
+crash 80 minutes before its shard ended was lost.
+
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
 `build.sh` builds it the first time, on a new runtime, and when the recipe or a fixture photo
@@ -323,8 +328,9 @@ TestFlight upload, a smoke run (over before a helper Mac is; a push to `main` is
 pull request or the weekly run, which are on GitHub's Mac. No whole shard either: on the second
 trial one ran a shard's tests at 3.3 times the MacBook Pro's time, slower as it went, and was past
 its 60 minutes after 28 of 122 tests (2026-12-29).
-Nor single UI tests: of 20 short ones on a helper Mac nobody was using, 19 were green at 3.3 times the MacBook Pro's time, and one hung
-until its limit that was green in all 17 recent runs there (2026-12-31).
+Nor single UI tests: of 20 short ones on a helper Mac nobody was using, 19 were green at 3.3 times
+the MacBook Pro's time, and one hung until its limit that was green in all 17 recent runs there
+(2026-12-31).
 
 - **Nobody waits for it.** "Send the shards" starts `helper.yml`, a run of its own, so a helper Mac
   that is slow, asleep or gone holds no run open. Shard 1 runs the unit tests of
