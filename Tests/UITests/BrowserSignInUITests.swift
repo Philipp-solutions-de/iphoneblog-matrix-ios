@@ -16,6 +16,7 @@ final class BrowserSignInUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         if UIDevice.current.userInterfaceIdiom == .pad { throw XCTSkip("the iPhone's #one tab has the sign-in") }
+        if env["IPHONEBLOG_OAUTH_FAILED"] != nil { return XCTFail("the test server with the account service did not start: its log stands above the tests") }
         guard env["IPHONEBLOG_OAUTH_HOMESERVER"] != nil else { throw XCTSkip("no test server with an account service") }
     }
 

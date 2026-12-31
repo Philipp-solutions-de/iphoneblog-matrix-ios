@@ -73,7 +73,8 @@ only, so `BrowserSignInUITests` (#653) has a server of its own: `scripts/homeser
 Synapse that takes no passwords and leaves the sign-in to `scripts/test-account-service.py`, a
 stand-in for the account service (MAS) in Python's standard library. `scripts/build.sh ui` starts
 both, in about 8 seconds, when the run has one of these tests, and stops them at its end. The ports are the
-test homeserver's + 1000 and the one after it; `OAUTH_HOMESERVER_PORT` sets another.
+test homeserver's + 1000 and the one after it; `OAUTH_HOMESERVER_PORT` sets another. If it does not
+start, only this test is red, and the last lines of its logs stand in the job's log.
 
 The test uses the system's own sign-in sheet, as the App Store app does. On a Mac with beta's gate
 token the debug build opens a web view of its own instead (`TestGate`), but not for a server on

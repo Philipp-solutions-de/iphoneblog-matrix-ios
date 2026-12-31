@@ -46,6 +46,17 @@ url="http://127.0.0.1:$port"
 run() { uv tool run --python 3.12 --from "matrix-synapse==$synapse_version" "$@"; }
 say() { echo "homeserver.sh $profile: $*"; }
 
+# What a server that did not start had to say, for the CI job's log: its files are not kept.
+# Only this server's test data is in them, and the secret it shares with the account service goes.
+show_logs() {
+    local log
+    for log in homeserver.out homeserver.log account-service.log; do
+        [[ -s "$dir/$log" ]] || continue
+        echo "--- the last lines of $log"
+        tail -n 25 "$dir/$log" | sed "s/${secret:-no secret made}/(secret)/g"
+    done >&2
+}
+
 stop() {
     local pid
     for pid in "$dir/homeserver.pid" "$dir/account-service.pid"; do
@@ -102,7 +113,9 @@ if [[ "$profile" == oauth ]]; then
 password_config: {enabled: false}
 matrix_authentication_service: {enabled: true, endpoint: "$accounts/", secret: "$secret"}
 EOF
-    ACCOUNT_SERVICE_SECRET="$secret" nohup python3 "$here/scripts/test-account-service.py" "$((port + 1))" "$url" \
+    # Whatever fails from here on, the seed too, shows both servers' logs.
+    trap '(( $? == 0 )) || show_logs' EXIT
+    (trap '' HUP; ACCOUNT_SERVICE_SECRET="$secret" exec python3 "$here/scripts/test-account-service.py" "$((port + 1))" "$url") \
         >account-service.log 2>&1 </dev/null &
     echo $! > account-service.pid
 fi
@@ -110,9 +123,10 @@ fi
 if [[ "$profile" == oauth ]]; then
     # Without --daemonize: with an account service Synapse makes an HTTPS client while it starts,
     # and macOS ends a process that forked and then asks the keychain ("crashed on child side of
-    # fork pre-exec", 2026-12-30).
-    nohup uv tool run --python 3.12 --from "matrix-synapse==$synapse_version" \
-        synapse_homeserver --config-path homeserver.yaml >homeserver.out 2>&1 </dev/null &
+    # fork pre-exec", 2026-12-30). Nor with nohup: macOS's wants a window session, which a CI
+    # runner (a LaunchDaemon) lacks, and ends at once with "can't detach from console".
+    (trap '' HUP; exec uv tool run --python 3.12 --from "matrix-synapse==$synapse_version" \
+        synapse_homeserver --config-path homeserver.yaml) >homeserver.out 2>&1 </dev/null &
     echo $! > homeserver.pid
 else
     run synapse_homeserver --config-path homeserver.yaml --daemonize

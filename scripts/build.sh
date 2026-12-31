@@ -496,10 +496,15 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
            { [[ -z "${UI_TESTS_FILE:-}" ]] || grep -q '/BrowserSignInUITests/' "$UI_TESTS_FILE"; }; then
             # One hook only: this one takes the place of the fixture server's above.
             session_slot_exit_hook 'kill "$fixture" 2>/dev/null; scripts/homeserver.sh oauth stop'
-            scripts/homeserver.sh oauth start
-            set -a; . build/oauth-homeserver.env; set +a
-            pass_to_tests OAUTH_HOMESERVER OAUTH_USER OAUTH_PASSWORD
-            stamp "the browser sign-in's server runs"
+            # Without it only its own test is red, and the others run.
+            if scripts/homeserver.sh oauth start; then
+                set -a; . build/oauth-homeserver.env; set +a
+                stamp "the browser sign-in's server runs"
+            else
+                IPHONEBLOG_OAUTH_FAILED=1
+                echo "::error title=Browser sign-in::its test server did not start; BrowserSignInUITests fails, the other tests run" >&2
+            fi
+            pass_to_tests OAUTH_HOMESERVER OAUTH_USER OAUTH_PASSWORD OAUTH_FAILED
         fi
         # RESULT_NAME (red-alone.sh): another log and result bundle than build/ui.*, so the
         # first run's, with its failure screenshots, stays.
