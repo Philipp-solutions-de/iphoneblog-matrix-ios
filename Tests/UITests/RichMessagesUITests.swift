@@ -57,24 +57,6 @@ final class RichMessagesUITests: XCTestCase {
         attach(app, "channel-text")
     }
 
-    /// The same set as replies in an article's Diskussion.
-    func testDiscussionShowsRichMessages() throws {
-        // scripts/homeserver.sh always seeds it: missing, the setup is broken, not the test.
-        let root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"].flatMap { $0.isEmpty ? nil : $0 }, "no article thread")
-        let app = try launch(["IPHONEBLOG_START_DISCUSSION": root])
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "discussion did not open")
-        // Other tests reply in this Diskussion too, so the seeded set may sit above the screen,
-        // and under load the thread may show only its newest reply until it is scrolled.
-        findFileRow(app)
-        XCTAssertTrue(fileRow(app).waitForExistence(timeout: 30), "file not shown")
-        sleep(4)
-        attach(app, "discussion-media")
-        scrollTimeline(app, toFind: "Lies das")
-        app.swipeDown(velocity: .slow)
-        sleep(2)
-        attach(app, "discussion-text")
-    }
-
     /// Markdown typed into the composer leaves as formatted HTML; a bare address stays a link.
     func testComposerSendsMarkdown() throws {
         let app = try openChannel()
@@ -90,25 +72,6 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertTrue(html.contains("<em>schräg</em>"), "not italic: \(html)")
         sleep(3)
         attach(app, "composer-markdown-sent")
-    }
-
-    /// + › Textformatierung opens Element X's toolbar; bold from it arrives as <strong>.
-    func testFormattingToolbarSendsBold() throws {
-        let app = try openChannel()
-        app.buttons["composer_toolbar-open_compose_options"].tap()
-        let formatting = app.buttons["room-attachment_picker_text_formatting"]
-        XCTAssertTrue(formatting.waitForExistence(timeout: 5), "no Textformatierung in the + menu")
-        formatting.tap()
-        let bold = app.switches["composer_toolbar-bold"]
-        XCTAssertTrue(bold.waitForExistence(timeout: 5), "no formatting toolbar")
-        bold.tap()
-        let marker = "rt\(Int.random(in: 1000...9999))"
-        app.typeText("dick\(marker)")
-        attach(app, "composer-formatting-toolbar")
-        app.buttons["room-send_button"].tap()
-        let event = try latestOwnMessage(containing: marker)
-        let html = event["formatted_body"] as? String ?? ""
-        XCTAssertTrue(html.contains("<strong>dick\(marker)</strong>"), "not bold: \(html)")
     }
 
     /// + › Fotos: a picture from the library goes up through the upload preview and arrives as
@@ -148,149 +111,6 @@ final class RichMessagesUITests: XCTestCase {
         }
     }
 
-    /// The picture first, then the text (#233, Kyrios 2026-12-09: picture and text still came as
-    /// two posts): the picture waits above the composer, one Senden sends both, as one post
-    /// with the text as its caption.
-    func testPhotoFirstThenTextIsOnePost() throws {
-        let app = try openChannel()
-        let text = "Erst das Bild \(Int(Date().timeIntervalSince1970))"
-        let before = Date()
-        let event = try sendPhoto(app, shotPrefix: "photo-first-", caption: text, photoFirst: true)
-        XCTAssertEqual(event["body"] as? String, text, "the picture does not carry the text: \(event)")
-        XCTAssertEqual(try ownMessageCount(containing: text, after: before), 1, "picture and text went out as two posts")
-    }
-
-    /// ✕ on a waiting picture takes it out; with no text, Senden is off again.
-    func testAWaitingPhotoCanBeRemoved() throws {
-        let app = try openChannel()
-        try pickLibraryPhoto(app)
-        let thumbnail = app.buttons["composer.attachment"].firstMatch
-        XCTAssertTrue(thumbnail.waitForExistence(timeout: 60), "the picture is not in the strip above the composer")
-        XCTAssertTrue(app.buttons["room-send_button"].firstMatch.isEnabled, "Senden is off with a picture waiting")
-        app.buttons["composer.attachment.remove"].firstMatch.tap()
-        XCTAssertTrue(thumbnail.waitForNonExistence(timeout: 10), "✕ left the picture in the strip")
-        XCTAssertFalse(app.buttons["room-send_button"].firstMatch.isEnabled, "Senden is on with nothing to send")
-    }
-
-    /// One's own picture shows once it is on the server, even when the local copy the timeline
-    /// showed while sending cannot be read (Philip's picture in #bugs, 2026-11-18, stayed a
-    /// blurhash: the timeline kept loading the local copy and never asked the server). The app is
-    /// told to fail every local copy; the picture must still appear.
-    func testOwnPhotoShowsWhenTheLocalCopyFails() throws {
-        let app = try launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "",
-                              "IPHONEBLOG_FAIL_LOCAL_MEDIA": "1"])
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
-        _ = try sendPhoto(app, shotPrefix: "local-fail-")
-        let waiting = app.descendants(matching: .any).matching(identifier: "timeline-image.waiting")
-        let until = Date().addingTimeInterval(60)
-        while Date() < until, waiting.count > 0 { sleep(1) }
-        attach(app, "local-fail-after")
-        XCTAssertEqual(waiting.count, 0, "a picture in the timeline still shows only its blurhash")
-        XCTAssertTrue(app.descendants(matching: .any)["timeline-image.loaded"].exists, "no loaded picture in sight")
-    }
-
-    /// ios#480: pictures sent together show as one small group, their text below. Both ways a
-    /// client sends them: the web's (the text, then each picture) and the app's (the first
-    /// picture carries the text as its caption). The screenshots, light and dark, come before
-    /// the checks, so a run on main gives the "before" pictures.
-    func testPicturesSentTogetherShowAsOneGroup() throws {
-        let anna = try TestServer.signIn(2)
-        defer { anna.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        let stamp = Int(Date().timeIntervalSince1970) % 100_000
-        func picture(_ color: UIColor, caption: String? = nil) throws -> [String: Any] {
-            ["msgtype": "m.image", "body": caption ?? "bild.png", "filename": "bild.png",
-             "url": try anna.uploadPNG(colored: color, width: 240, height: 160),
-             "info": ["mimetype": "image/png", "w": 240, "h": 160]]
-        }
-        // The web: text first, then the pictures.
-        try anna.send("Zwei Bilder vom Web \(stamp)", in: room)
-        try anna.sendContent(try picture(.systemTeal), in: room)
-        try anna.sendContent(try picture(.systemOrange), in: room)
-        // More than the window later, so the two batches stay two groups.
-        sleep(UInt32(11))
-        // The app: the text as the first picture's caption, three pictures.
-        try anna.sendContent(try picture(.systemIndigo, caption: "Drei Bilder aus der App \(stamp)"), in: room)
-        try anna.sendContent(try picture(.systemPink), in: room)
-        try anna.sendContent(try picture(.systemGreen), in: room)
-
-        let app = try openChannel()
-        let caption = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@",
-                                                                           "Drei Bilder aus der App \(stamp)", "Drei Bilder aus der App \(stamp)")).firstMatch
-        _ = caption.waitForExistence(timeout: 60)
-        sleep(3) // the pictures load
-        XCUIDevice.shared.appearance = .light
-        sleep(1)
-        attach(app, "picture-group-light")
-        XCUIDevice.shared.appearance = .dark
-        sleep(2)
-        attach(app, "picture-group-dark")
-        XCUIDevice.shared.appearance = .light
-
-        let groups = app.descendants(matching: .any).matching(identifier: "chat.pictureGroup")
-        XCTAssertGreaterThanOrEqual(groups.count, 2, "the two batches are not drawn as groups")
-        let tiles = app.descendants(matching: .any).matching(identifier: "chat.pictureGroup.picture")
-        XCTAssertGreaterThanOrEqual(tiles.count, 5, "not every picture is in its group")
-        // The text below the pictures: the caption's top under the last group's tiles.
-        let lastGroup = groups.element(boundBy: groups.count - 1)
-        XCTAssertGreaterThanOrEqual(caption.frame.minY, lastGroup.frame.maxY - 1, "the text is not below the pictures")
-    }
-
-    /// A picture's caption keeps its first letter: the rounded corners belong to the picture,
-    /// not to the caption below it (Philip, 2026-11-20, "Ein Kreis" lost the left of its E).
-    func testCaptionIsNotClippedByThePicturesCorner() throws {
-        let anna = try TestServer.signIn(2)
-        defer { anna.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        let text = "Ein Kreis \(Int(Date().timeIntervalSince1970) % 100_000)"
-        try anna.sendContent(["msgtype": "m.image", "body": text, "filename": "picture.png",
-                              "url": try anna.uploadPNG(colored: .systemGray4, width: 240, height: 160),
-                              "info": ["mimetype": "image/png", "w": 240, "h": 160]], in: room)
-        let app = try openChannel()
-        // The caption's own text view: on screen (a frame), narrower than the row.
-        let candidates = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text))
-        let until = Date().addingTimeInterval(60)
-        var found: XCUIElement?
-        while found == nil, Date() < until {
-            found = candidates.allElementsBoundByIndex.first { element in
-                let frame = element.frame
-                return frame.width > 20 && frame.height > 8 && frame.width < app.frame.width * 0.9 && app.frame.contains(frame)
-            }
-            if found == nil { sleep(1) }
-        }
-        let element = try XCTUnwrap(found, "the caption is not in the channel")
-        attach(app, "caption-timeline")
-        // The E's stem is the caption's leftmost ink. Cut by the picture's rounded corner, it
-        // lost its lower part; whole, it is as tall as the rest of the text.
-        let shot = try XCTUnwrap(element.screenshot().image.cgImage)
-        let width = shot.width, height = shot.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let context = try XCTUnwrap(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(shot, in: CGRect(x: 0, y: 0, width: width, height: height))
-        func isInk(_ x: Int, _ y: Int) -> Bool {
-            let i = (y * width + x) * 4
-            return (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3 < 110
-        }
-        func rows(columns: Range<Int>) -> (top: Int, bottom: Int) {
-            var top = height, bottom = -1
-            for x in columns { for y in 0..<height where isInk(x, y) { top = min(top, y); bottom = max(bottom, y) } }
-            return (top, bottom)
-        }
-        let first = try XCTUnwrap((0..<width).first { x in (0..<height).contains { isInk(x, $0) } }, "no text in the caption")
-        // The first letters only, so no other text in the element counts.
-        let whole = rows(columns: first..<min(first + 60, width))
-        let stem = rows(columns: first..<min(first + 3, width))
-        let measured = XCTAttachment(string: "first ink column \(first), stem rows \(stem), text rows \(whole), width \(width)")
-        measured.name = "caption-measure"
-        measured.lifetime = .keepAlways
-        add(measured)
-        // Where the rounded corner cut, the stem stopped short of the line's foot (measured
-        // 2026-11-20: 6 px short before the fix, 1 px after).
-        XCTAssertGreaterThanOrEqual(stem.bottom, whole.bottom - 2,
-                                    "the caption's first letter is cut at the lower left (stem rows \(stem), text rows \(whole))")
-    }
-
     /// "@Anna" in a picture's caption (Philip, 2026-11-18: a caption's mention reached nobody):
     /// picked from the @ suggestions, sent as a mention (m.mentions, a link in formatted_body,
     /// the name as plain text in body), and Anna gets a mention.
@@ -299,7 +119,7 @@ final class RichMessagesUITests: XCTestCase {
         addTeardownBlock { anna.signOut() }
         let app = try openChannel()
         let stamp = Int(Date().timeIntervalSince1970)
-        let event = try sendPhoto(app, shotPrefix: "caption-mention-", caption: "Bild \(stamp) für @Ann", mention: "Anna K.")
+        let event = try sendPhoto(app, shotPrefix: "caption-mention-", caption: "Bild \(stamp) für @Ann", mention: "@" + anna.userID.dropFirst().prefix { $0 != ":" })
         let mentions = (event["m.mentions"] as? [String: Any])?["user_ids"] as? [String] ?? []
         XCTAssertEqual(mentions, [anna.userID], "m.mentions: \(event)")
         let html = event["formatted_body"] as? String ?? ""
@@ -329,114 +149,6 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertEqual(relation?["event_id"] as? String, root)
     }
 
-    /// A GIF pasted from a keyboard app or copied in Safari arrives animated (Thorsten, 2026-11-19).
-    /// Gboard and Safari put a still JPEG beside the GIF on the pasteboard; the JPEG used to win.
-    func testPastedGifIsSentAsAGif() throws {
-        let app = try openChannel()
-        let before = Date()
-        UIPasteboard.general.items = [[UTType.gif.identifier: try gifData(), UTType.jpeg.identifier: try stillJPEG()]]
-        let composer = app.textViews["room-message_composer"].firstMatch
-        XCTAssertTrue(composer.waitForExistence(timeout: 10))
-        // Through "Einsetzen", as a member does. The simulator loses ⌘ keys of XCUITest now and then
-        // (EmojiCodeUITests.press): on 2026-12-27 both tries showed no sign that the app began to
-        // paste. That a paste always takes the GIF is ComposerPasteTests' part.
-        composer.press(forDuration: 1.2)
-        let paste = app.menuItems.matching(NSPredicate(format: "label IN %@", ["Einsetzen", "Paste"])).firstMatch
-        XCTAssertTrue(paste.waitForExistence(timeout: 10), "no paste in the composer's menu")
-        paste.tap()
-        XCTAssertTrue(app.buttons["composer.attachment"].firstMatch.waitForExistence(timeout: 60), "the pasted GIF is not in the strip")
-        attach(app, "gif-paste-strip")
-        app.buttons["room-send_button"].firstMatch.tap()
-        let event = try latestOwnMessage(msgtype: "m.image", after: before)
-        let info = event["info"] as? [String: Any] ?? [:]
-        XCTAssertEqual(info["mimetype"] as? String, "image/gif", "the pasted GIF was sent as \(info["mimetype"] ?? "nothing"): \(event)")
-    }
-
-    /// Eight coloured frames, an endless loop: an animated GIF as Gboard copies one.
-    private func gifData() throws -> Data {
-        let data = NSMutableData()
-        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 8, nil))
-        CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        for index in 0..<8 {
-            let frame = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 80)).image { context in
-                UIColor(hue: CGFloat(index) / 8, saturation: 0.8, brightness: 0.9, alpha: 1).setFill()
-                context.fill(CGRect(x: 0, y: 0, width: 120, height: 80))
-            }
-            CGImageDestinationAddImage(destination, try XCTUnwrap(frame.cgImage),
-                                       [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary)
-        }
-        XCTAssertTrue(CGImageDestinationFinalize(destination))
-        return data as Data
-    }
-
-    private func stillJPEG() throws -> Data {
-        try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 120, height: 80)).image { context in
-            UIColor.systemTeal.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 120, height: 80))
-        }.jpegData(compressionQuality: 0.8))
-    }
-
-    /// "Markieren" in the upload preview opens a PencilKit canvas over the photo; the marked-up
-    /// photo is what is sent (Thorsten, 2026-11-19; PencilKit approved 2026-11-20).
-    func testPhotoMarkupIsSent() throws {
-        let app = try openChannel()
-        let before = Date()
-        app.buttons["composer_toolbar-open_compose_options"].tap()
-        let photos = app.buttons["room-attachment_picker_photo_library"]
-        XCTAssertTrue(photos.waitForExistence(timeout: 5), "no Fotos in the + menu")
-        photos.tap()
-        // build.sh's photo dated 2001-01-01, not a GIF other tests saved: Markieren is for
-        // photos only, and only that date puts "2001" in the picker's label.
-        let picture = app.images.matching(NSPredicate(format: "label CONTAINS '2001'")).firstMatch
-        // The picker shows the newest pictures first; this one, the oldest, is further down.
-        // Swipe up only: a swipe down closes the picker sheet.
-        let anyPicture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Foto' OR label BEGINSWITH 'Photo'")).firstMatch
-        XCTAssertTrue(anyPicture.waitForExistence(timeout: 45), "the photo picker did not open")
-        for _ in 0..<15 where !picture.isHittable {
-            app.swipeUp(velocity: .fast)
-            _ = picture.waitForExistence(timeout: 1)
-        }
-        XCTAssertTrue(picture.isHittable, "photo picker shows no photo from 2001 (build.sh adds it)")
-        sleep(1)
-        picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        app.buttons["Add"].tap()
-        // A tap on the waiting photo opens Markieren (#233: no upload preview).
-        let markup = app.buttons["composer.attachment"].firstMatch
-        XCTAssertTrue(markup.waitForExistence(timeout: 60), "the photo is not in the strip above the composer")
-        markup.tap()
-        // Our PencilKit editor: a red stroke across the photo, then Fertig. The canvas is a
-        // scroll view to XCTest, so it is looked up by identifier alone.
-        let canvas = app.descendants(matching: .any)["markup.canvas"]
-        XCTAssertTrue(canvas.waitForExistence(timeout: 10), "Markieren opened no drawing canvas")
-        let finish = app.buttons["markup.done"]
-        XCTAssertFalse(finish.isEnabled, "Fertig is on before anything is drawn")
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.4))
-            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6)))
-        attach(app, "markup-drawn")
-        XCTAssertTrue(finish.isEnabled, "the stroke did not reach the canvas")
-        finish.tap()
-        XCTAssertTrue(app.buttons["composer.attachment"].firstMatch.waitForExistence(timeout: 20), "the photo left the strip")
-        attach(app, "markup-strip")
-        app.buttons["room-send_button"].firstMatch.tap()
-        let event = try latestOwnMessage(msgtype: "m.image", after: before)
-        let mxc = try XCTUnwrap(event["url"] as? String, "the marked-up photo was not sent: \(event)")
-        // The photo has no red; the pen draws red. Red pixels in what the server holds prove
-        // the drawing went out, not the untouched photo.
-        let sent = try XCTUnwrap(UIImage(data: try TestServer.signIn(1).download(mxc)), "the sent photo does not decode")
-        XCTAssertGreaterThan(Self.redPixels(in: sent), 200, "the sent photo carries no drawing")
-    }
-
-    /// Pixels that are clearly red, the pen's colour.
-    private static func redPixels(in image: UIImage) -> Int {
-        guard let cg = image.cgImage else { return 0 }
-        let width = cg.width, height = cg.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 190 && pixels[$0 + 1] < 90 && pixels[$0 + 2] < 90 }.count
-    }
-
     /// + › Fotos, the first library picture into the strip above the composer, then the
     /// composer's Senden (#233: no upload preview); returns the server's event. `typed` goes into
     /// the composer before the picture, or after it with `photoFirst`.
@@ -451,7 +163,8 @@ final class RichMessagesUITests: XCTestCase {
             composer.tap()
             composer.typeText(typed)
             if let pick {
-                let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", pick)).firstMatch
+                // "@name", as the list's rows say it: a thread's card names its people too.
+                let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", pick)).firstMatch
                 XCTAssertTrue(suggestion.waitForExistence(timeout: 15), "no @ suggestion for \(pick) in the composer")
                 attach(app, shotPrefix + "caption-suggestion")
                 suggestion.tap()

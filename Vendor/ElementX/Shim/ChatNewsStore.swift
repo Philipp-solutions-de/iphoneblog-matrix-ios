@@ -27,6 +27,9 @@ public final class ChatNewsStore: ObservableObject {
         /// The roots of the room's threads marked "ungelesen".
         public var markedThreads: (_ roomID: String) -> Set<String>
         public var isHidden: (_ roomID: String, _ root: String) -> Bool
+        /// The app's one list of blocked people (ios#609), which every list leaves out; nil until it is
+        /// said. Then the sync's own counts.
+        public var blocked: () -> Set<String>?
 
         public init(readUpTo: @escaping (String, ChatNews.Scope) -> (date: Date, event: String?)? = { _, _ in nil },
                     steps: @escaping () -> ChatSteps.Settings? = { nil },
@@ -34,7 +37,8 @@ public final class ChatNewsStore: ObservableObject {
                     isMuted: @escaping (String) -> Bool = { _ in false },
                     isRoomMarked: @escaping (String) -> Bool = { _ in false },
                     markedThreads: @escaping (String) -> Set<String> = { _ in [] },
-                    isHidden: @escaping (String, String) -> Bool = { _, _ in false }) {
+                    isHidden: @escaping (String, String) -> Bool = { _, _ in false },
+                    blocked: @escaping () -> Set<String>? = { nil }) {
             self.readUpTo = readUpTo
             self.steps = steps
             self.serverCount = serverCount
@@ -42,6 +46,7 @@ public final class ChatNewsStore: ObservableObject {
             self.isRoomMarked = isRoomMarked
             self.markedThreads = markedThreads
             self.isHidden = isHidden
+            self.blocked = blocked
         }
     }
 
@@ -67,6 +72,7 @@ public final class ChatNewsStore: ObservableObject {
         didSet {
             guard isBehind else { return }
             timesBehind += 1
+            isCurrent([])
             answered(everything: false)
             fellBehind.send()
         }
@@ -92,11 +98,23 @@ public final class ChatNewsStore: ObservableObject {
         if knowsAll != everything { knowsAll = everything }
     }
 
+    /// The rooms the server has answered for since the app was last away. In the others, or after a request
+    /// that failed, "nothing new" can be old (ios#630).
+    @Published private var current: Set<String> = []
+
+    /// The server could be asked for these rooms, and for no others.
+    public func isCurrent(_ rooms: Set<String>) {
+        if current != rooms { current = rooms }
+    }
+
     /// For an open thread, which then asks for its replies again (ChatMissingReplies).
     let fellBehind = PassthroughSubject<Void, Never>()
 
     /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
     public var wants: ((Place) -> Void)?
+
+    /// The people this account has blocked: the app's one list, before it said it the sync's own.
+    var ignored: Set<String> { around.blocked() ?? feed?.account.ignored ?? [] }
 
     private var feed: ChatNewsFeed?
     private var answered: Set<String> = []
@@ -108,11 +126,12 @@ public final class ChatNewsStore: ObservableObject {
     // MARK: What came in
 
     /// The server's side after an answer. `rooms`: those loaded far enough to say what is new; for
-    /// the others there is no answer yet.
-    public func show(_ feed: ChatNewsFeed, rooms: Set<String>) {
+    /// the others there is no answer yet. `current`: those the last answer was in time for; nil: all of them.
+    public func show(_ feed: ChatNewsFeed, rooms: Set<String>, current: Set<String>? = nil) {
         self.feed = feed
         answered = rooms
         if edits != feed.edits { edits = feed.edits }
+        isCurrent(current ?? rooms)
         refresh()
     }
 
@@ -121,8 +140,9 @@ public final class ChatNewsStore: ObservableObject {
         guard let feed else { return }
         var account = feed.account
         account.mentionsOn = around.steps()?.mentionsOn ?? true
-        // The switch moves the marks and no room.
-        let isSwitched = account.mentionsOn != news.account.mentionsOn
+        account.ignored = ignored
+        // The switch and a block move the marks and no room.
+        let isSwitched = account.mentionsOn != news.account.mentionsOn || account.ignored != news.account.ignored
         news = ChatNews(account: account)
         let current = feed.rooms.filter { answered.contains($0.key) }.mapValues(withOwnState)
         guard current != rooms || isSwitched else { return }
@@ -138,6 +158,7 @@ public final class ChatNewsStore: ObservableObject {
     public func forget() {
         feed = nil
         isBehind = false
+        isCurrent([])
         answered(everything: false)
         wants = nil
         answered = []
@@ -236,6 +257,13 @@ public final class ChatNewsStore: ObservableObject {
     /// Where the room or thread opens.
     public func opening(roomID: String, root: String?, loaded: ChatNews.Loaded = .toReadPosition) -> ChatNews.Opening? {
         rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
+    }
+
+    /// The same, for whoever reads by it: "nothing new" counts only while it is up to date (ios#630). A first
+    /// new post stays the first, whatever came after it.
+    public func sureOpening(roomID: String, root: String?) -> ChatNews.Opening? {
+        let opening = opening(roomID: roomID, root: root)
+        return opening == .end && !current.contains(roomID) ? nil : opening
     }
 
     /// The room or thread is about to open: its new posts are needed now, or as soon as there is an

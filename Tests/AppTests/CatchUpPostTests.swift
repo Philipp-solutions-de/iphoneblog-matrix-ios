@@ -124,6 +124,13 @@ final class CatchUpPostTests: XCTestCase {
     // MARK: The card
 
     private func card(_ events: [[String: Any]], others: [String: [String: Any]] = [:], blocked: Set<String> = []) async throws -> CatchUpCard {
+        let card = await loader(events, others: others, blocked: { blocked }).card(for: group)
+        return try XCTUnwrap(card)
+    }
+
+    private let group = CatchUpGroup(roomID: "!a:x", root: nil, newest: Date(timeIntervalSince1970: 99))
+
+    private func loader(_ events: [[String: Any]], others: [String: [String: Any]] = [:], blocked: @escaping @MainActor () -> Set<String>) -> CatchUpLoader {
         var feed = ChatNewsFeed(userID: me)
         feed.setReadBase(Date(timeIntervalSince1970: 5))
         let member: [String: Any] = ["event_id": "$0", "sender": me, "type": "m.room.member", "state_key": me, "origin_server_ts": 0,
@@ -131,17 +138,40 @@ final class CatchUpPostTests: XCTestCase {
         _ = feed.sync(["rooms": ["!a:x": ["initial": true, "timeline": events, "required_state": [member]]]])
         let store = ChatNewsStore(around: .init())
         store.show(feed, rooms: ["!a:x"])
-        let loader = CatchUpLoader(api: { _, path in
+        return CatchUpLoader(api: { _, path in
             if let id = others.keys.first(where: { path.hasSuffix("/event/\(iphoneblog.MatrixREST.segment($0))") }) {
                 return try JSONSerialization.data(withJSONObject: others[id] ?? [:])
             }
             guard path.contains("/messages?") else { throw URLError(.fileDoesNotExist) }
             return try JSONSerialization.data(withJSONObject: ["chunk": Array(events.reversed())])
         }, store: store, name: { ["@anna:x": "Anna", "@ben:x": "Ben"][$0] ?? $0 }, title: { _, _ in nil }, roomName: { _ in "Raum" },
-        blocked: { blocked }, me: me)
-        let group = CatchUpGroup(roomID: "!a:x", root: nil, newest: Date(timeIntervalSince1970: 99))
-        let card = await loader.card(for: group)
-        return try XCTUnwrap(card)
+        blocked: blocked, me: me)
+    }
+
+    /// The card behind the open one was made before the block: it is made again when its turn comes.
+    func testACardMadeBeforeABlockIsMadeAgain() async throws {
+        var blocked: Set<String> = []
+        let loader = loader([event(10, ["msgtype": "m.text", "body": "Von Anna"]), event(11, ["msgtype": "m.text", "body": "Von Ben"], sender: ben)]) { blocked }
+        let first = await loader.card(for: group)
+        XCTAssertEqual(first?.new.map(\.post.spoken), ["Von Anna", "Von Ben"])
+        blocked = [ben]
+        XCTAssertEqual(loader.cached(group)?.new.map(\.post.spoken), ["Von Anna"], "before it is made again")
+        let again = await loader.card(for: group)
+        XCTAssertEqual(again?.new.map(\.post.spoken), ["Von Anna"])
+        blocked = []
+        let back = await loader.card(for: group)
+        XCTAssertEqual(back?.new.map(\.post.spoken), ["Von Anna", "Von Ben"], "unblocked it is back")
+    }
+
+    /// The card on screen, before it is loaded again (ios#609): neither a post nor a quote of theirs.
+    func testABlockClearsTheCardAtOnce() async throws {
+        let others = ["$3": event(3, ["msgtype": "m.text", "body": "Frage"], sender: ben)]
+        let made = try await card([event(10, reply("Ja", to: "$3")), event(11, ["msgtype": "m.text", "body": "Von Ben"], sender: ben)], others: others)
+        XCTAssertEqual(made.new.map(\.post.spoken), ["Antwort auf Ben: Frage\nJa", "Von Ben"])
+        let cleared = made.without([ben])
+        XCTAssertEqual(cleared.new.map(\.post.spoken), ["Ja"])
+        XCTAssertNil(cleared.new.first?.post.quote)
+        XCTAssertEqual(made.without([]), made)
     }
 
     private func reply(_ body: String, to id: String) -> [String: Any] {

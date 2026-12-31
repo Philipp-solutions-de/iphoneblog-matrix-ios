@@ -102,6 +102,7 @@ jobs:
       - name: Test the choice
         run: |
           scripts/mac-runner/test-pick-runner.sh
+          scripts/test-ci-requeue.sh
           scripts/mac-runner/test-helper-run.sh
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user --break-system-packages pyyaml
           scripts/mac-runner/test-helper-jobs.py
@@ -114,6 +115,8 @@ jobs:
           scripts/test-ci-hosted-mac.sh
           scripts/test-ci-units-green.sh
           scripts/test-ci-xcode.sh
+          scripts/test-ui-test-count.sh
+          scripts/test-crash-reports.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
@@ -214,7 +217,11 @@ jobs:
   build:
     name: Build
     needs: pick
-    runs-on: ${{ fromJSON(needs.pick.outputs.runs-on) }}
+    # From the fourth attempt on the MacBook Pro: only a Mac somebody uses drops a job that often
+    # (docs/mac-runner.md, "A Mac in use"). The same for the shards.
+    runs-on: >-
+      ${{ fromJSON(github.run_attempt > 3 && contains(needs.pick.outputs.runs-on, 'macOS') &&
+      !contains(vars.MACS_PAUSED, 'mbp') && '["self-hosted","mbp"]' || needs.pick.outputs.runs-on) }}
     timeout-minutes: 60
     outputs:
       seconds: ${{ steps.took.outputs.seconds }}
@@ -239,6 +246,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/ci-superseded.py check
+
+      # AGENTS.md, "UI tests: at most 250". Here and not in the job before: when that one fails, this
+      # one is skipped, and GitHub takes a skipped required check for a green one. A pull request's
+      # checkout is its merge with main, whose first parent is main.
+      - name: No more UI tests than before
+        if: github.event_name == 'pull_request'
+        run: |
+          set -o pipefail   # or tee's success hides the check's failure
+          base="$(git cat-file -p HEAD | awk '$1 == "parent" { print $2; exit }')"
+          git fetch -q --depth=1 origin "$base"
+          scripts/ui-test-count.sh "$base" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Low CPU priority for everything this job starts on the Mac Studio, simulators included:
       # nice 20 on every core. The MacBook Pro runs CI at normal priority (its runner .env says
@@ -367,16 +385,10 @@ jobs:
           TESTS: ${{ needs.pick.outputs.tests }}
           # "on": an idle helper Mac takes unit tests off shard 1 (docs/mac-runner.md, "A helper
           # Mac's unit tests"); Thorsten's switch, off unless the repository variable says on.
-          # A pull request, the nightly run (its own concurrency group) or a hand run on a
-          # branch: never a push (main, tags, releases), a tag, or a hand run on main, which
-          # uploads to TestFlight.
-          # A pull request's ref is refs/pull/<n>/merge: only a hand run must be on a branch
-          # (2026-12-28, the first trial run went past the helper; test-helper-jobs.py).
-          HELPER: >-
-            ${{ (github.event_name == 'pull_request' ||
-            (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
-            (inputs.nightly || github.ref != 'refs/heads/main')))
-            && vars.HELPER_SHARDS || '' }}
+          # Every run but the weekly one, which is on GitHub's Mac: main and release tags too
+          # (decided 2026-12-31). A smoke run and a fork's pull request get none
+          # (pick-runner.sh). Which kinds of run: test-helper-jobs.py.
+          HELPER: ${{ github.event_name != 'schedule' && vars.HELPER_SHARDS || '' }}
           MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
@@ -411,7 +423,9 @@ jobs:
     # commit, so a pull request could merge on two tests of its author's choice.
     name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/{1})', matrix.shard, needs.pick.outputs.of || '4') }}
     needs: [pick, build, shards]
-    runs-on: ${{ matrix.runs-on }}
+    runs-on: >-
+      ${{ github.run_attempt > 3 && contains(toJSON(matrix.runs-on), 'macOS') &&
+      !contains(vars.MACS_PAUSED, 'mbp') && fromJSON('["self-hosted","mbp"]') || matrix.runs-on }}
     # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
     # hook takes the slot before the first step (docs/mac-runner.md, "Simulator slots"), and a
     # job's timeout-minutes counts from its start, the wait included: in v1.0.0-rc2 shard 4
@@ -538,8 +552,9 @@ jobs:
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists; a run of
       # named tests is the same with the tests its starter named.
       # **A red test does not hide the others** (#638): the sign-in and UI tests run after a red
-      # unit test too, as long as the simulator launched the app. The red step still makes the
-      # job red, so the run stays red.
+      # unit test too, as long as the simulator launched the app. The three steps with tests carry
+      # continue-on-error, and "Red tests, once more alone" then says whether the job is red: it
+      # runs whenever one of them failed, and only tests that are green alone let it pass.
       # With a helper Mac at work (docs/mac-runner.md, "A helper Mac's unit tests") only the unit
       # tests that never run there come first; the others follow the UI tests, if still needed.
       # Not with named tests on GitHub's Mac: closely timed ones turn red there for its speed alone,
@@ -548,6 +563,7 @@ jobs:
       # green already ("Send the shards" names the run); the same for the sign-in test.
       - name: Unit tests
         id: unit
+        continue-on-error: true
         if: matrix.shard == 1 && inputs.where != 'hosted' && needs.shards.outputs.units-green != 'yes'
         timeout-minutes: 30
         env:
@@ -577,6 +593,7 @@ jobs:
 
       - name: UI tests
         id: ui
+        continue-on-error: true
         if: ${{ !cancelled() && steps.enumerate.outcome == 'success' }}
         timeout-minutes: 90
         run: |
@@ -593,6 +610,7 @@ jobs:
       # they run here and this run's verdict is our Mac's.
       - name: The other unit tests, unless green on a helper Mac
         id: unit-rest
+        continue-on-error: true
         if: >-
           ${{ !cancelled() && matrix.shard == 1 && needs.shards.outputs.helper == 'yes' &&
           (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
@@ -607,11 +625,15 @@ jobs:
       # **A red test runs once more, alone** (#638), here at the end of its own job: a rerun of
       # the job could start only once the whole run had ended, hours later on a full run. The
       # job summary and the run's page then say per test "red alone", "unsteady" or, for a test that
-      # started and gave no result, "aborted, no result". The red
-      # step above keeps the job red either way; what may pass is the release gate's decision.
+      # started and gave no result, "aborted, no result". **This step makes the job red**, unless
+      # every red test was green alone (at most three, no crash, nothing left unrun): then it
+      # warns with their names. The rules: scripts/red-alone.sh. Named tests are never forgiven.
       - name: Red tests, once more alone
         if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure') }}
         timeout-minutes: 30
+        env:
+          RED_STEPS: ${{ steps.unit.outcome == 'failure' && 'test' || '' }} ${{ steps.unit-rest.outcome == 'failure' && 'test-rest' || '' }} ${{ steps.ui.outcome == 'failure' && 'ui' || '' }}
+          RED_STAYS_RED: ${{ needs.pick.outputs.tests == 'only' && '1' || '' }}
         run: |
           set -a; . build/test-homeserver.env; set +a
           scripts/red-alone.sh
@@ -651,22 +673,15 @@ jobs:
       # Every screenshot of each failed test, from the result bundle: the Mac's bundles sit in
       # the walled-off `ci` home, so the artifact is the only way to see them.
       - name: Failure screenshots
-        if: failure()
+        if: ${{ failure() || (!cancelled() && steps.ui.outcome == 'failure') }}
         timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 
-      # The app's crash reports of the last hour: a test that ends with "Terminate …:0" crashed the
-      # app (PR #192), and the reports sit in the runner user's home, which we cannot read.
+      # The crash reports of the whole job (scripts/crash-reports.sh), also when it is green: a test
+      # whose first try crashed the app and whose second passed must not hide the crash.
       - name: Crash reports
-        if: failure()
-        run: |
-          mkdir -p build/crashes
-          # Every report of the last hour, any name or case: no report at all means a kill
-          # (watchdog, jetsam), not a crash. The listing shows what was there.
-          ls -lt "$HOME/Library/Logs/DiagnosticReports" 2>&1 | head -30 || true
-          find "$HOME/Library/Logs/DiagnosticReports" -iname '*.ips' -mmin -60 \
-            -exec cp {} build/crashes/ \; 2>/dev/null || true
-          ls -l build/crashes
+        if: always()
+        run: scripts/crash-reports.sh "${TESTS_STARTED:-}" build/crashes
 
       - name: Keep the logs
         if: always()

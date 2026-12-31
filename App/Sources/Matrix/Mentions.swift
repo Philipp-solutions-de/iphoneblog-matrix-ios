@@ -56,7 +56,7 @@ final class MentionsModel: ObservableObject {
     /// **Blocked people's notifications are hidden, older ones too** (ios#492, App Review 1.2).
     /// Matrix's ignore list stops new messages from them, but `GET /notifications` still lists
     /// what arrived before the block, and the server's counts still hold its unread ones. The
-    /// list leaves them out at once (`blockedChanged`, from SessionModeration), and their unread
+    /// list leaves them out at once (`blockedChanged`, from BlockedPeople), and their unread
     /// ones come off the server's count (`hiddenUnread`, ForYouBadge).
     private(set) var hiddenUnread: [Mention] = []
     private var all: [Mention] = []
@@ -69,6 +69,7 @@ final class MentionsModel: ObservableObject {
     private var watch: AnyCancellable?
     private var readWatch: AnyCancellable?
     private var conversationWatch: AnyCancellable?
+    private var blockedWatch: AnyCancellable?
     private var loading: Task<Void, Never>?
     private let log = Logger(subsystem: Brand.bundleID, category: "mentions")
 
@@ -90,19 +91,19 @@ final class MentionsModel: ObservableObject {
         // (ios#412; before, every receipt reloaded the list 1 s and 3 s later).
         readWatch = ReadState.shared.$revision.dropFirst().removeDuplicates()
             .sink { [weak self] _ in self?.applyReadState() }
+        // The app's one list of blocked people, from here or another device (ios#609).
+        blockedWatch = session.blocked.$ids.dropFirst().removeDuplicates()
+            .sink { [weak self] ids in self?.blockedChanged(ids) }
+        blocked = session.blocked.ids
         reload()
     }
 
-    /// "Alle gelesen": every notification Für dich shows (Thorsten, 2026-11-17: in build 133 it
-    /// did nothing for thread replies). Receipts for exactly what the list shows, under "read up to here": per thread a threaded
-    /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
-    /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
+    /// Reads these notifications: all that Für dich shows ("Alle gelesen", ForYouModel.unread;
+    /// Thorsten, 2026-11-17: in build 133 it did nothing for thread replies) or one entry's. Under
+    /// "read up to here": per thread a threaded receipt on its newest unread mention, per room's own
+    /// timeline a "main" one on its newest unread mention, as the web chat sends them. Failures are
+    /// said, and the list reloads.
     /// - Returns: whether every receipt went out.
-    func markAllRead() async -> Bool {
-        await markRead(items.filter(\.unread))
-    }
-
-    /// The same for some of them: one entry's "Als gelesen markieren" in Für dich.
     @discardableResult
     func markRead(_ mentions: [Mention]) async -> Bool {
         guard let session else { return true }
@@ -198,17 +199,11 @@ final class MentionsModel: ObservableObject {
         publish()
     }
 
-    /// A block set or lifted on this device: the list follows at once, then the server's list.
-    func blockedChanged(_ userID: String, blocked isBlocked: Bool) {
-        if isBlocked { blocked.insert(userID) } else { blocked.remove(userID) }
-        publish()
-        reload()
-    }
-
-    /// The whole list, from the sync: blocked or unblocked in any client.
-    func setBlocked(_ users: Set<String>) {
-        guard users != blocked else { return }
-        blocked = users
+    /// A block set or lifted, here or on another device: the list follows at once, then the
+    /// server's list.
+    private func blockedChanged(_ ids: Set<String>) {
+        guard ids != blocked else { return }
+        blocked = ids
         publish()
         reload()
     }
@@ -255,6 +250,7 @@ final class MentionsModel: ObservableObject {
 
     /// False when the server did not answer, or could not.
     private func loadOnce(_ session: ChatSession) async -> Bool {
+        async let blockedIsKnown: Void = session.knowBlocked()
         do {
             var result: [Mention] = []
             var from: String?
@@ -274,9 +270,7 @@ final class MentionsModel: ObservableObject {
                 from = page.nextToken
                 if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
-            // The ignore list from the SDK's account data, read with every load so a block set on
-            // another device shows here too; unreadable, the last one stays.
-            if let ignored = try? await session.client.ignoredUsers() { blocked = Set(ignored) }
+            await blockedIsKnown
             guard !Task.isCancelled else { return true }
             all = result
             publish()
@@ -549,13 +543,6 @@ final class NotificationPrefs: ObservableObject {
         var defaultsSet = true
         let settings = await session.client.getNotificationSettings()
         if let blog = session.blogRoomID {
-            // Every reply in the Blog room would ring otherwise.
-            do {
-                let current = try await settings.getRoomNotificationSettings(roomId: blog, isEncrypted: false, isOneToOne: false)
-                if current.isDefault { try await settings.setRoomNotificationMode(roomId: blog, mode: .mentionsAndKeywordsOnly) }
-            } catch {
-                if !ChatSession.isRefusal(error) { defaultsSet = false }
-            }
             // New articles ring by default, once; after that the switch decides.
             // Builds up to 72 kept one flag for the device; it counts for the account signed in now,
             // so a switch someone turned off stays off.
@@ -611,6 +598,16 @@ final class NotificationPrefs: ObservableObject {
            let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] {
             hasRules = true
             takeThreads(rules: rules, read: number)
+            // Every reply in the Blog room would ring otherwise. Before `roomModes`, whose change makes
+            // StepsModel read again and give the followed discussions their overrides (ios#567).
+            if let blog = session.blogRoomID,
+               let silence = StepRules.silenceBlog(blog, rules: StepRules.rules(fromGlobal: rules)) {
+                do {
+                    _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/\(silence.path)", body: Data(StepRules.silent.utf8))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
+                }
+            }
             // The rooms the rows show (the #one list), and the channels the space gave: the
             // list and the space come from different calls, and a row whose room was not read
             // showed "Nur Erwähnungen" whatever its rule.

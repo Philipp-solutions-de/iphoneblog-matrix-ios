@@ -76,8 +76,10 @@ jobs:
       !(contains(vars.MACS_PAUSED, 'mbp') && contains(vars.MACS_PAUSED, 'mac-studio'))
     # Our own Macs, never GitHub's (no hosted fallback): the run waits for a free instance; a
     # paused Mac never (the one left by its own label, not the shared one that reaches both).
+    # From the fourth attempt on the MacBook Pro (docs/mac-runner.md, "A Mac in use").
     runs-on: >-
-      ${{ fromJSON(contains(vars.MACS_PAUSED, 'mac-studio') && '["self-hosted","mbp"]' ||
+      ${{ fromJSON((contains(vars.MACS_PAUSED, 'mac-studio') ||
+      github.run_attempt > 3 && !contains(vars.MACS_PAUSED, 'mbp')) && '["self-hosted","mbp"]' ||
       contains(vars.MACS_PAUSED, 'mbp') && '["self-hosted","mac-studio"]' || '["self-hosted","macOS"]') }}
     # Room for the wait for a simulator slot behind another run's shard (build.yml, "test").
     timeout-minutes: 180
@@ -164,6 +166,10 @@ jobs:
         timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 
+      - name: Crash reports
+        if: always()
+        run: scripts/crash-reports.sh "${STARTED:-}" build/crashes
+
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -173,6 +179,7 @@ jobs:
             build/*.log
             build/synapse/homeserver.log
             build/shots
+            build/crashes
           if-no-files-found: ignore
 
   report:
@@ -183,14 +190,20 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read
       issues: write
     steps:
+      # A Mac somebody began to use dropped the job: requeue.yml runs it again, no test was red.
       # A job that no Mac took within GitHub's 24 hours fails without a runner: no test was red.
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          job="$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | select(.name == "iPad tests") | .databaseId')" || job=""
+          if [ -n "$job" ] && gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q 'received a shutdown signal'; then
+            echo "The Mac dropped the job; it runs again." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
           gh label create ipad-failure --color B60205 --description "Nightly iPad run is red" 2>/dev/null || true
           what="$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | select(.name == "iPad tests")
             | if (.steps | length) == 0 then "No Mac took the job, so no test ran."

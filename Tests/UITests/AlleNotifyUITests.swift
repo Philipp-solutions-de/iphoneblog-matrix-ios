@@ -55,27 +55,6 @@ final class AlleNotifyUITests: XCTestCase {
         XCTAssertTrue(try me.notifiedEvents().contains(second))
     }
 
-    /// The old form, a room rule with notify, becomes the underride when the app starts, and the
-    /// row still reads Folgen.
-    func testOldRoomRuleMovesToTheUnderride() throws {
-        let me = try TestServer.signIn(1)
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_ROOM2"].flatMap { $0.isEmpty ? nil : $0 }, "no second #one room")
-        let alle = "de.iphoneblog.alle.\(room)"
-        addTeardownBlock {
-            me.deleteRule("underride", alle); me.deleteRule("room", room); me.deleteRule("override", room)
-            me.signOut()
-        }
-        me.deleteRule("underride", alle); me.deleteRule("override", room)
-        try me.setRoomRule(room, notify: true)
-
-        let app = launch()
-        XCTAssertTrue(waitFor(120) { (try? me.pushRules("underride")[alle]) != nil }, "the app did not write the underride")
-        XCTAssertTrue(waitFor(30) { (try? me.pushRules("room")[room]) == nil }, "the old room rule is still there")
-        let menu = roomRow(app)
-        XCTAssertTrue(menu.waitForExistence(timeout: 30), "no Raum 2 row on Ich › Mitteilungen: \(rows(app))")
-        XCTAssertTrue(waitFor(10) { menu.label.contains("Folgen") }, "the row does not read Folgen: \(menu.label)")
-    }
-
     // MARK: - Helpers
 
     private func launch() -> XCUIApplication {

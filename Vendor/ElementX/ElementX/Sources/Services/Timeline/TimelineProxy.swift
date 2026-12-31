@@ -42,6 +42,8 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// missing (`isFalseThreadStart`); a few times at most, so a thread whose root never comes
     /// does not page forever.
     private var falseThreadStarts = 0
+    /// iphoneblog: whether the thread's root was among the posts loaded (`checkThreadStart`).
+    private var hadThreadRoot = false
     
     private var innerTimelineItemProvider: TimelineItemProviderProtocol!
     var timelineItemProvider: TimelineItemProviderProtocol {
@@ -51,17 +53,15 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// iphoneblog: a thread's replies the SDK's own copy lacks, among its items (Shim/ChatMissingReplies, hub#203).
     var missingReplies: ChatMissingReplies?
     
-    /// iphoneblog (ios#616): whether the thread's items held a post at the last update, and their
-    /// subscription. The SDK clears every room's cache when the ignore list changes (a block, here
-    /// or on another device); an open thread is then left without posts and with its start still
-    /// marked as reached, so nothing would ask for its posts again.
-    private var hadPosts = false
-    private var clearedCancellable: AnyCancellable?
+    /// iphoneblog: loads the posts again that the SDK forgot when the block list changed (`refill`).
+    private var refilling: Task<Void, Never>?
+    private var ownItemProvider: TimelineItemProvider? { innerTimelineItemProvider as? TimelineItemProvider }
     
     deinit {
         backPaginationStatusContinuation.finish()
         backPaginationStateObservationToken?.cancel()
         fullyReadEventIDObservationToken?.cancel()
+        refilling?.cancel()
     }
     
     /// Bridge from the SDK's synchronous callback into Swift Concurrency. Yielding is safe from any
@@ -110,27 +110,59 @@ final class TimelineProxy: TimelineProxyProtocol {
         
         innerTimelineItemProvider = provider
         
-        if case .thread = kind {
-            clearedCancellable = provider.updatePublisher
-                .map { items, _ in items.contains { if case .event = $0 { true } else { false } } }
-                .removeDuplicates()
-                .sink { [weak self] hasPosts in self?.postsChanged(hasPosts) }
-        }
+        provider.onEmptied = { [weak self] in self?.refill() } // iphoneblog
+        provider.onChanged = { [weak self] in self?.checkThreadStart() } // iphoneblog
         
         Task {
             await timeline.fetchMembers()
         }
     }
     
-    /// iphoneblog (ios#616): a thread whose posts all went at once was cleared by the SDK; its
-    /// start is asked for again, as on opening.
-    private func postsChanged(_ hasPosts: Bool) {
-        defer { hadPosts = hasPosts }
-        guard hadPosts, !hasPosts else { return }
-        MXLog.info("The thread's posts were cleared; asking for its start again")
+    /// iphoneblog: the SDK forgot this timeline's posts (Shim/ChatRefill). As many as the list had are asked for
+    /// again: one that ends early, or whose start and end still count as reached, would never ask itself.
+    private func refill() {
         falseThreadStarts = 0
-        backPaginationStateSubject.send(.idle)
-        Task { [weak self] in _ = await self?.paginateBackwards(requestSize: 20) }
+        if kind != .live { backPaginationStateSubject.send(.idle) }
+        if kind == .detached { forwardPaginationStateSubject.send(.idle) }
+        guard refilling == nil else { return }
+        MXLog.info("The timeline was emptied; asking for its posts again")
+        refilling = Task { [weak self] in
+            var failures = 0, emptyPages = 0
+            while let self, let provider = ownItemProvider, provider.refill.isHolding, provider.watchers > 0, !Task.isCancelled {
+                let refill = provider.refill, count = refill.loaded.count, isBack = refill.lacksOlder
+                switch await page(isBack ? .backwards : .forwards, size: UInt16(min(max(refill.count, 20), 100))) {
+                case .failure:
+                    failures += 1
+                    try? await Task.sleep(for: .seconds(min(2 * failures, 30)))
+                case .success(let isAtEnd):
+                    failures = 0
+                    // The answer is here; its rows are in a moment.
+                    for _ in 0..<25 where refill.isHolding && refill.loaded.count == count { try? await Task.sleep(for: .milliseconds(20)) }
+                    guard refill.loaded.count == count else { emptyPages = 0; continue }
+                    emptyPages += 1
+                    if isAtEnd, refill.hasPosts || emptyPages > 2 {
+                        provider.refillReached(start: isBack)
+                        emptyPages = 0
+                    } else if emptyPages > 10 {
+                        provider.refillReached(start: nil)
+                    }
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            if let provider = ownItemProvider, provider.refill.isHolding { provider.refillReached(start: nil) }
+            refilling = nil
+        }
+    }
+    
+    /// - Returns: whether there is no more in this direction.
+    private func page(_ direction: PaginationDirection, size: UInt16) async -> Result<Bool, TimelineProxyError> {
+        if kind == .live {
+            do { return try await .success(timeline.paginateBackwards(numEvents: size)) } catch { return .failure(.sdkError(error)) }
+        }
+        let subject = direction == .backwards ? backPaginationStateSubject : forwardPaginationStateSubject
+        // The list asks too, when the reader is near its end.
+        while subject.value == .paginating, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+        return await focussedPaginate(direction, requestSize: size).map { subject.value == .endReached }
     }
     
     func fetchDetails(for eventID: String) {
@@ -247,14 +279,30 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// 2026-11-28 to 12-01). Taken back as idle, the next page finds nothing older on disk, sees
     /// no root and asks the server from the thread's end, which brings the rest.
     private func isFalseThreadStart() -> Bool {
-        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5 else { return false }
-        let hasRoot = innerTimelineItemProvider?.itemProxies.contains { item in
-            if case .event(let event) = item { return event.id.eventID == rootEventID }
-            return false
-        } ?? false
-        if hasRoot { return false }
+        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5, !isLoaded(rootEventID) else { return false }
         falseThreadStarts += 1
         return true
+    }
+    
+    /// iphoneblog: "start reached" holds only while the thread's root is loaded. After a sync that left a gap
+    /// (the app was away for a few minutes) the SDK drops all of an open thread but what came after the gap, and
+    /// tells nobody that its start is gone: the list never asked again, and the thread stayed empty, or as short
+    /// as its newest replies (hub#142). A post on its way stays through it, so a `clear` need not come.
+    private func checkThreadStart() {
+        guard case .thread(let rootEventID) = kind else { return }
+        let hasRoot = isLoaded(rootEventID)
+        defer { hadThreadRoot = hasRoot }
+        guard hadThreadRoot, !hasRoot else { return }
+        falseThreadStarts = 0
+        guard backPaginationStateSubject.value == .endReached else { return }
+        MXLog.info("The thread's start is no longer loaded; it can be asked for again")
+        backPaginationStateSubject.send(.idle)
+    }
+    
+    private func isLoaded(_ eventID: String) -> Bool {
+        ownItemProvider?.refill.loaded.contains { item in
+            if case .event(let event) = item { event.id.eventID == eventID } else { false }
+        } ?? false
     }
     
     func retryDecryption(sessionIDs: [String]?) {

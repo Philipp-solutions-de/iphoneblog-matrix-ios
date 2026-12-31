@@ -42,3 +42,5 @@ IPHONEBLOG_TAP_PUSH
 IPHONEBLOG_ACTIVE_EVERY
 # ChatEmptyRoom.swift: a list away from its messages, for the UI tests (hub#251)
 IPHONEBLOG_EMPTY_ROOM
+# ChatSession+REST.swift: the sign-in service a revoked session asks for, for the UI test (simulator only)
+IPHONEBLOG_SIGN_IN_ISSUER

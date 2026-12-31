@@ -221,13 +221,18 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
         /// How often in a row the server gave no answer.
         var failures = 0
 
-        /// An edit, a reaction, a deletion: the row shows the reply as its timeline has it now.
-        func follow(_ items: [TimelineItemProxy]) {
+        /// An edit, a reaction, a deletion: the row shows the reply as its timeline has it now. One that timeline
+        /// has no more is its author's, blocked since (ios#619).
+        /// - Parameter before: what the timeline had until now.
+        func follow(_ items: [TimelineItemProxy], before: [TimelineItemProxy]) {
             var current: [TimelineItemIdentifier: EventTimelineItemProxy] = [:]
             for case .event(let event) in items { current[event.id] = event }
+            let gone = before.reduce(into: Set<TimelineItemIdentifier>()) { gone, item in
+                if case .event(let event) = item, current[event.id] == nil { gone.insert(event.id) }
+            }
             let rows = loaded.value
-            guard rows.contains(where: { row in current[row.id].map { $0 !== row } == true }) else { return }
-            loaded.send(rows.map { row in current[row.id] ?? row })
+            guard rows.contains(where: { row in gone.contains(row.id) || current[row.id].map { $0 !== row } == true }) else { return }
+            loaded.send(rows.compactMap { row in gone.contains(row.id) ? nil : current[row.id] ?? row })
         }
     }
 
@@ -672,7 +677,8 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
         // The answer is here; its rows are in a moment.
         await wait { !Self.ids(provider.itemProxies).isEmpty }
         here.sources.append(timeline)
-        here.updates.append(provider.updatePublisher.sink { [weak here] items, _ in here?.follow(items) })
+        here.updates.append(provider.updatePublisher.map(\.0).scan((before: [TimelineItemProxy](), now: [TimelineItemProxy]())) { ($0.now, $1) }
+            .sink { [weak here] in here?.follow($0.now, before: $0.before) })
         take(provider.itemProxies)
         // The answer holds this one for certain: when others have a row and it has none, it never will.
         let rows = Self.ids(provider.itemProxies)

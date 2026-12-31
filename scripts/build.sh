@@ -74,7 +74,7 @@ run() {
     set +e
     lower_start "$device"
     lowprio xcodebuild "$@" 2>&1 | tee "$log" |
-        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) ' | red_at_once "$name"
+        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) |^left behind: ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
     lower_stop
     # **A test run that ran no test is red** (#638): every -only-testing: filter must have
@@ -83,7 +83,12 @@ run() {
     local verb="${*: -1}" filters=() arg
     if [[ "$verb" == test || "$verb" == test-without-building ]]; then
         for arg in "$@"; do [[ "$arg" == -only-testing:* ]] && filters+=("${arg#-only-testing:}"); done
-        python3 "$here/scripts/tests-ran.py" "$log" ${filters[@]+"${filters[@]}"} || (( status != 0 )) || status=1
+        # The marker tells red-alone.sh, which may turn the job green, that tests never ran.
+        rm -f "build/$name.not-run"
+        if ! python3 "$here/scripts/tests-ran.py" "$log" ${filters[@]+"${filters[@]}"}; then
+            touch "build/$name.not-run"
+            (( status != 0 )) || status=1
+        fi
     fi
     set -e
     return "$status"
@@ -166,9 +171,8 @@ keyboard_tip_off() {
     xcrun simctl spawn "$device" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
 }
 
-# The pictures the UI tests pick: an animated GIF (GifUITests), and a photo dated 2001-01-01,
-# so the picker labels it with "2001" and the Markup test finds it among the GIFs other tests
-# add (RichMessagesUITests.testPhotoMarkupIsSent).
+# The pictures in the simulator's photo library: an animated GIF, and a photo dated 2001-01-01,
+# which the picker labels with "2001".
 test_photos=(scripts/fixtures/animation.gif scripts/fixtures/markup-photo.jpg)
 
 # **A golden simulator, cloned for every test step (CI).** Erasing, booting, setting up and
@@ -486,6 +490,22 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         pass_to_tests TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 \
             TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS \
             TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG
+        # The browser sign-in has its own small server with an account service (#653): 8 s, so only
+        # a run that has the test starts it, not every shard.
+        if [[ -n "${IPHONEBLOG_TEST_HOMESERVER:-}" && "${UI_ONLY:-BrowserSignInUITests}" == BrowserSignInUITests* ]] &&
+           { [[ -z "${UI_TESTS_FILE:-}" ]] || grep -q '/BrowserSignInUITests/' "$UI_TESTS_FILE"; }; then
+            # One hook only: this one takes the place of the fixture server's above.
+            session_slot_exit_hook 'kill "$fixture" 2>/dev/null; scripts/homeserver.sh oauth stop'
+            # Without it only its own test is red, and the others run.
+            if scripts/homeserver.sh oauth start; then
+                set -a; . build/oauth-homeserver.env; set +a
+                stamp "the browser sign-in's server runs"
+            else
+                IPHONEBLOG_OAUTH_FAILED=1
+                echo "::error title=Browser sign-in::its test server did not start; BrowserSignInUITests fails, the other tests run" >&2
+            fi
+            pass_to_tests OAUTH_HOMESERVER OAUTH_USER OAUTH_PASSWORD OAUTH_FAILED
+        fi
         # RESULT_NAME (red-alone.sh): another log and result bundle than build/ui.*, so the
         # first run's, with its failure screenshots, stays.
         result="${RESULT_NAME:-ui}"

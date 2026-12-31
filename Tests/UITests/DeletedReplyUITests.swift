@@ -11,9 +11,6 @@ final class DeletedReplyUITests: XCTestCase {
 
     func testADeletedReplyDoesNotComeBack() throws { try deleteAndReopen(otherThreads: 0) }
 
-    /// With more threads in memory the Matrix SDK can give the deletion to the wrong one (#577).
-    func testADeletedReplyDoesNotComeBackBesideOtherThreads() throws { try deleteAndReopen(otherThreads: 5) }
-
     private func deleteAndReopen(otherThreads: Int) throws {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }

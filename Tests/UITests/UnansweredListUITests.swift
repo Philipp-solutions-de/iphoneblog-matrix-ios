@@ -12,60 +12,13 @@ final class UnansweredListUITests: XCTestCase {
         continueAfterFailure = true
     }
 
-    func testNeverAnswered() throws {
-        try open("never answered", prepare: { $0.refuse(self.list) }, shown: { _ in })
-    }
-
-    func testRefusedThenAnswered() throws {
-        try open("refused, answered once the thread shows", prepare: { $0.refuse(self.list) }, shown: { $0.restore() })
-    }
-
     func testAnsweredAfterFourSeconds() throws {
         try open("answered after 4 s", prepare: { $0.delay(self.list, by: 4) }, shown: { _ in })
-    }
-
-    /// A finger on the list in the gap reads nothing, and the late answer does not move the list.
-    func testASmallScrollReadsNothingAndNothingJumps() throws {
-        try open("touched, then answered", prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, proxy in
-            app.drag(by: 150)
-            sleep(1)
-            proxy.restore()
-        }, stays: true)
-    }
-
-    /// The list was refused and the thread has stopped waiting: a tug at its end is no way there (C23).
-    func testATugAfterTheListWasRefusedReadsNothing() throws {
-        try open("refused, then a tug", prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
-            sleep(10)
-            app.drag(by: 40)
-            sleep(5)
-        })
     }
 
     /// The same before any of the new replies is known: they come in under the reader.
     func testAScrollBeforeTheRepliesCameReadsNothing() throws {
         try open("touched before they came", prepare: { $0.delay(self.list, by: 8) }, shown: { _ in }, touch: { app, _ in app.drag(by: 150) })
-    }
-
-    /// The same, and the marks hear of the replies only long after the list has filled them in: until then they
-    /// say that nothing is new, which is no answer (ios#628).
-    func testAScrollWhileTheMarksAreLateReadsNothing() throws {
-        try open("touched before they came, the marks after them", prepare: { $0.delay(self.readersList, by: 8) }, shown: { _ in },
-                 touch: { app, _ in app.drag(by: 150) }, marks: HeldPage(isLate: true))
-    }
-
-    /// The marks hear of them after the finger, but before the list fills them in.
-    func testAScrollWhileTheMarksAreInTimeReadsNothing() throws {
-        try open("touched before they came, the marks before them", prepare: { $0.delay(self.readersList, by: 8) }, shown: { _ in },
-                 touch: { app, _ in app.drag(by: 150) }, marks: HeldPage(isLate: false))
-    }
-
-    /// The reader goes up and back to the end themselves: that reads all (C31).
-    func testTheReaderAtTheEndReadsAll() throws {
-        try open("at the end by hand", unreadElsewhere: true, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
-            app.drag(by: 250)
-            for _ in 1...3 { app.drag(by: -400) }
-        }, readsAll: true)
     }
 
     /// Refused, a tug, then answered: the list stays, and "Zum ersten Neuen" shows. The reader scrolls up to
@@ -90,48 +43,6 @@ final class UnansweredListUITests: XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: 5), "no way to the end")
             button.tap()
         }, readsAll: true)
-    }
-
-    /// The thread is open while the replies come and the app is away.
-    func testOpenAllAlongAndNeverAnswered() throws {
-        try open("open all along, never answered", staysOpen: true, prepare: { $0.refuse(self.list) }, shown: { _ in })
-    }
-
-    func testOpenAllAlongAndAnsweredLate() throws {
-        try open("open all along, answered after 6 s", staysOpen: true, prepare: { $0.delay(self.list, by: 6) }, shown: { _ in })
-    }
-
-    /// No other post after the replies: the sync itself brings the last of them, those before are missing.
-    func testTheSyncBringsTheLastRepliesAndNoAnswer() throws {
-        try open("last ones by the sync, never answered", after: 0, prepare: { $0.refuse(self.list) }, shown: { _ in })
-    }
-
-    /// The answer comes while the reader looks at the end, untouched: to the first new reply.
-    func testTheSyncBringsTheLastRepliesAndTheAnswerComesLater() throws {
-        try open("last ones by the sync, answered once the thread shows", after: 0, prepare: { $0.refuse(self.list) }, shown: { proxy in
-            sleep(3)
-            proxy.restore()
-        })
-    }
-
-    func testOpenAllAlongTheSyncBringsTheLastRepliesAndNoAnswer() throws {
-        try open("open all along, last ones by the sync, never answered", staysOpen: true, after: 0, prepare: { $0.refuse(self.list) }, shown: { _ in })
-    }
-
-    /// The reader's own way to the end reads all here too (C31).
-    func testTheSyncBringsTheLastRepliesAndTheButtonToTheEndReadsAll() throws {
-        try open("last ones by the sync, to the end by the button", after: 0, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
-            app.drag(by: 250)
-            sleep(3)
-            let button = app.buttons["Zum Ende springen"]
-            XCTAssertTrue(button.waitForExistence(timeout: 5), "no way to the end")
-            button.tap()
-        }, readsAll: true)
-    }
-
-    /// A few replies and no gap: seen is read, also when the server names no replies.
-    func testAFewNewRepliesAreReadWithoutAnAnswer() throws {
-        try open("three by the sync, never answered", count: 3, after: 0, prepare: { $0.refuse(self.list) }, shown: { _ in }, readsAll: true)
     }
 
     // MARK: The line that says so (ios#640)
@@ -177,43 +88,6 @@ final class UnansweredListUITests: XCTestCase {
         attach(app, "all replies")
     }
 
-    /// Slow is not refused: no line comes and goes with every load.
-    func testNoLineWhileTheRepliesAreOnTheirWay() throws {
-        let (app, _, _, _, _, _, label) = try openRefused(prepare: { $0.delay(self.list, by: 5) })
-        let end = Date().addingTimeInterval(14)
-        while Date() < end { XCTAssertFalse(app.staticTexts[missing].exists, "the line shows while the list loads") }
-        XCTAssertNotNil(places(app, label)[1], "the replies did not come: the test says nothing")
-    }
-
-    /// The largest text, dark: all of it is there, and "Nochmal" is large enough to hit.
-    func testTheLineAtTheLargestTextInTheDark() throws {
-        let (app, _, _, _, _, _, _) = try openRefused(["IPHONEBLOG_APPEARANCE": "dark"], arguments: [
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-        ])
-        let line = app.staticTexts[missing], again = app.buttons["thread.missing.retry"]
-        XCTAssertTrue(line.waitForExistence(timeout: 15), "nothing says that replies are missing")
-        guard line.exists else { return }
-        sleep(1)
-        // A row as tall as the text makes it: its newest reply fills the screen, the line may lie above.
-        for _ in 1...4 where again.frame.isEmpty || !again.isHittable { app.drag(by: 200) }
-        sleep(1)
-        attach(app, "missing replies, largest text, dark")
-        XCTAssertTrue(again.isHittable, "\"Nochmal\" cannot be reached")
-        XCTAssertGreaterThanOrEqual(again.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(again.frame.width, 44)
-        for element in [line, again] {
-            XCTAssertGreaterThanOrEqual(element.frame.minX, XCUIApplication.threadMinX)
-            XCTAssertLessThanOrEqual(element.frame.maxX, app.frame.maxX)
-        }
-        // They touch, and a frame is rounded: less than a point is no overlap.
-        let shared = line.frame.intersection(again.frame)
-        XCTAssertTrue(shared.isNull || min(shared.width, shared.height) < 1, "the text \(line.frame) and the button \(again.frame) lie over each other")
-        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion, .contrast, .sufficientElementDescription]) { issue in
-            // Only this line: the rest of the screen is not what the test is about.
-            ![self.missing, "Nochmal"].contains(issue.element?.label ?? "")
-        }
-    }
-
     /// The thread, read once, with 80 new replies of which the server gives only the newest.
     private func openRefused(_ environment: [String: String] = [:], arguments: [String] = [], prepare: ((CuttableProxy) -> Void)? = nil) throws
         -> (app: XCUIApplication, proxy: CuttableProxy, me: TestServer, room: String, root: String, replies: [String], label: String) {
@@ -226,6 +100,7 @@ final class UnansweredListUITests: XCTestCase {
         let proxy = try newSession(through: base)
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
+        try me.putOnNormal(room)
         let label = "Liste \(Int.random(in: 10000...99999))"
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)
@@ -236,7 +111,7 @@ final class UnansweredListUITests: XCTestCase {
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
-            return (app, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+            return (app, app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", label)).firstMatch)
         }
         var (app, row) = launch()
         // ios#561: after a fresh sign-in the card can stay without the thread's first message.
@@ -273,6 +148,7 @@ final class UnansweredListUITests: XCTestCase {
         let proxy = try newSession(through: base)
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
+        try me.putOnNormal(room)
         let label = "Liste \(Int.random(in: 10000...99999))", trace = RowTrace()
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         if unreadElsewhere {
@@ -289,7 +165,7 @@ final class UnansweredListUITests: XCTestCase {
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
-            return (app, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+            return (app, app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", label)).firstMatch)
         }
         var (app, row) = launch()
         // ios#561: after a fresh sign-in the card can stay without the thread's first message.

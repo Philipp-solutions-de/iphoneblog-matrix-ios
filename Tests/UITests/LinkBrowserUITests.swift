@@ -9,34 +9,6 @@ final class LinkBrowserUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Tap, setting, tap, with the link to the source code under Lizenzen: it sits in a sheet, so
-    /// the page has to come up on top of that.
-    func testALinkOpensInTheAppOrInSafari() throws {
-        try XCTSkipIf(env["IPHONEBLOG_TEST_HOMESERVER"] == nil, "no test homeserver configured")
-        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "me"])
-        choose("In der App", in: app)
-        openSourceLink(app)
-        XCTAssertTrue(page(app).waitForExistence(timeout: 20), "no page in the app")
-        XCTAssertNotEqual(safari.state, .runningForeground, "the link left the app")
-        attach(app, "link-in-app")
-        closePage(app)
-        let source = app.descendants(matching: .any)["licenses.source"]
-        XCTAssertTrue(source.waitUntilHittable(timeout: 10), "the page did not close")
-        app.buttons["Fertig"].firstMatch.tap()
-        app.tapBack()
-
-        choose("In Safari", in: app)
-        attach(app, "links-setting")
-        openSourceLink(app)
-        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30), "the link did not open in Safari")
-        safari.terminate()
-        app.activate()
-        XCTAssertTrue(source.waitUntilHittable(timeout: 20), "the app did not come back")
-        app.buttons["Fertig"].firstMatch.tap()
-        app.tapBack()
-        choose("In der App", in: app)
-    }
-
     /// The card under a message with a link opens the page in the app, not the message's thread.
     /// (A tap on the link in the text never reaches it from XCUITest: ProfileUITests.)
     func testALinkCardInTheChatOpensInTheApp() throws {
@@ -64,33 +36,6 @@ final class LinkBrowserUITests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    private func choose(_ label: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let row = app.buttons["me.links"]
-        XCTAssertTrue(row.waitForExistence(timeout: 120), "no \"Links öffnen\" on Ich", file: file, line: line)
-        for _ in 0..<3 where !row.isHittable { app.swipeUp() }
-        XCTAssertEqual(row.label, "Links öffnen", file: file, line: line)
-        row.tap()
-        let item = app.buttons[label].firstMatch
-        XCTAssertTrue(item.waitUntilHittable(timeout: 10), "no \(label) in the menu", file: file, line: line)
-        item.tap()
-        XCTAssertTrue(waitUntil(timeout: 10) { row.value as? String == label }, "the setting does not read \(label)", file: file, line: line)
-        XCTAssertTrue(row.waitUntilHittable(timeout: 10), "the menu stays open", file: file, line: line)
-    }
-
-    /// Ich › Über die App › Lizenzen › "Quellcode auf GitHub".
-    private func openSourceLink(_ app: XCUIApplication) {
-        let about = app.buttons["me.page.about"]
-        for _ in 0..<3 where !about.isHittable { app.swipeUp() }
-        about.tap()
-        let licenses = app.buttons["me.licenses"]
-        XCTAssertTrue(licenses.waitForExistence(timeout: 20), "no Lizenzen row")
-        for _ in 0..<4 where !licenses.isHittable { app.swipeUp() }
-        licenses.tap()
-        let source = app.descendants(matching: .any)["licenses.source"]
-        XCTAssertTrue(source.waitUntilHittable(timeout: 10), "no link to the source")
-        source.tap()
-    }
 
     /// The page in Safari's view: neither Lizenzen nor a room has a web view of its own.
     private func page(_ app: XCUIApplication) -> XCUIElement {

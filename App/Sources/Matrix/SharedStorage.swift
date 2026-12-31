@@ -48,6 +48,13 @@ enum SharedStorage {
         set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue.sorted(), forKey: "conversations") }
     }
 
+    /// What the server counts and the app does not: the unread messages of people blocked since, as the
+    /// app last knew it. The extension takes it off a push's number (PushBadge, ios#624).
+    static var blockedUnread: Int {
+        get { UserDefaults(suiteName: Brand.appGroupID)?.integer(forKey: "blockedUnread") ?? 0 }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "blockedUnread") }
+    }
+
     /// The rooms many read, #one's and the Blog's, as the app last knew them: only there a receipt is
     /// a public one (ReceiptRule).
     static var sharedRooms: Set<String> {

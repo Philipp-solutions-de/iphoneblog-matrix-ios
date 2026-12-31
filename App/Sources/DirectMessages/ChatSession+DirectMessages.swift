@@ -37,10 +37,8 @@ extension ChatSession {
                 return await mentions.name(of: person, session: self)
             },
             openRequests: { open in Task { await RequestPushes.sweep(open: open, shelf: DeliveredPushes()) } }))
-        // Blocked in another client too: the marks of that person's messages go (C127).
-        ignoredHandle = client.subscribeToIgnoredUsers(listener: IgnoredListener { [weak self] users in
-            Task { @MainActor in self?.mentions.setBlocked(Set(users)) }
-        })
+        // Blocked in another client too: the marks of that person's messages go (C127), through
+        // the app's one list (BlockedPeople, ios#609), which MentionsModel.blocked follows.
         router.isConversation = { [weak self] in self?.directMessages.isConversation($0) == true }
         // @Published tells before the new value is in place; the next turn has it.
         directMessagesWatch = directMessages.objectWillChange.map { _ in () }
@@ -139,17 +137,25 @@ extension ChatSession {
         }
     }
 
+    /// The newest message of each conversation, neither muted nor with someone blocked, with the line
+    /// it has under "Direkt". `known`: while a message is on its way the room names none.
+    func talks(known: [String: ForYouModel.Talk]) -> [String: ForYouModel.Talk] {
+        let steps = forYouSteps
+        let summaries = Dictionary(rooms.rooms.map { ($0.id, $0) }) { first, _ in first }
+        return partners.reduce(into: [:]) { talks, partner in
+            let (room, person) = partner
+            guard steps.shows(conversation: room) else { return }
+            guard let summary = summaries[room], let time = summary.lastActivity else { return talks[room] = known[room] }
+            talks[room] = .init(partner: person, line: DirectMessagesTexts.lastLine(summary.lastLine, isMine: summary.lastSenderID == userID),
+                                date: Date(timeIntervalSince1970: Double(time) / 1000))
+        }
+    }
+
     /// All of a conversation as read: "Als gelesen markieren", and setting it to Stumm or back.
     func readConversation(_ roomID: String) async {
         guard let newest = await newestInConversation(roomID) else { return }
         await news.sender.read(.seen(newest.eventID, root: nil), roomID: roomID, date: newest.date)
         countsAsk.moved()
     }
-}
-
-private final class IgnoredListener: IgnoredUsersListener, @unchecked Sendable {
-    let onChange: ([String]) -> Void
-    init(_ onChange: @escaping ([String]) -> Void) { self.onChange = onChange }
-    func call(ignoredUserIds: [String]) { onChange(ignoredUserIds) }
 }
 #endif

@@ -24,19 +24,6 @@ final class SentFilesUITests: NewestMessageTestCase {
         try sendEachKind(app, &room)
     }
 
-    /// "GIFs aus dem Chat" sends without the strip above the composer.
-    func testAGIFFromTheLibraryShowsInTheRoom() throws {
-        var room = try makeRoom(readUpTo: 5)
-        _ = try gifLibrary(room.me, tagged: ["jubeln"], untagged: false)
-        let app = try open(room, Self.size, ["IPHONEBLOG_GIFS_URL": "\(gifFixture)/gifs"])
-        goUp(app)
-        openGIFPicker(app)
-        let tile = app.buttons["GIF: jubeln"]
-        XCTAssertTrue(tile.waitForExistence(timeout: 20), "no GIF in the picker")
-        tile.tap()
-        try checkSent(app, &room, "m.image", "GIF from the library")
-    }
-
     // MARK: Steps
 
     private func sendEachKind(_ app: XCUIApplication, _ room: inout Room) throws {

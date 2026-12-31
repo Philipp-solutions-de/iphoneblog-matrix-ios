@@ -637,7 +637,9 @@ final class ReaderPlaceTests: XCTestCase {
     /// The rows that stand on screen as a message comes are the same afterwards: none is built anew, hidden or faded for a frame.
     func testTheRowsOnScreenStayAsAMessageComes() async throws {
         try await read(at: .middle)
-        let cells = table.visibleCells.compactMap { $0 as? TimelineItemCell }.filter { $0.item?.identifier.eventID != nil }
+        // The table also keeps a cell right above or below the screen, of which nothing shows, and drops it as it likes.
+        let cells = table.visibleCells.compactMap { $0 as? TimelineItemCell }
+            .filter { $0.item?.identifier.eventID != nil && $0.frame.intersection(table.bounds).height > 0 }
         let ids = cells.map { $0.item?.identifier.eventID }
         XCTAssertGreaterThan(cells.count, 5)
         var frames = 0, broken: Set<String> = []
@@ -686,20 +688,35 @@ final class ReaderPlaceTests: XCTestCase {
         try await read(at: .middle)
         let end = -table.adjustedContentInset.top, start = table.contentOffset.y
         XCTAssertGreaterThan(start, end + 500, "the list is too near its end")
-        store.state.timelineState.scrollToBottomPublisher.send(())
-        for _ in 0..<200 where table.contentOffset.y == start { try await wait(0.005) }
-        store.show(Array(101...181), lines: short(101...181), block: 101)
-        var came = false, onItsWay = false
-        for _ in 0..<200 where !came {
-            came = table.numberOfRows(inSection: 1) == 81
-            onItsWay = came && table.isScrollAnimating && table.contentOffset.y > end + 80
-            if !came { try await wait(0.002) }
+        // The message goes off with the glide's first step. On a busy Mac the glide can be over before the table has
+        // taken it: that round proves nothing, and the next one follows, six at most.
+        var onItsWay = false
+        for number in 181...186 {
+            let lines = short(101...number)
+            var isSent = false
+            let moves = table.observe(\.contentOffset) { [store] table, _ in
+                MainActor.assumeIsolated {
+                    guard table.isScrollAnimating else { return }
+                    if !isSent {
+                        isSent = true
+                        store?.show(Array(101...number), lines: lines, block: 101)
+                    } else if table.contentOffset.y > end + 80, table.numberOfRows(inSection: 1) == number - 100 {
+                        onItsWay = true
+                    }
+                }
+            }
+            defer { moves.invalidate() }
+            store.state.timelineState.scrollToBottomPublisher.send(())
+            try await until("the list is on its way") { isSent }
+            try await arrived(number - 100)
+            try await wait(2)
+            XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "round \(number - 180)")
+            XCTAssertNotNil(top(of: number), "round \(number - 180): the new message is not on screen: \(shown())")
+            guard !onItsWay else { break }
+            table.contentOffset.y = start
+            try await wait(0.2)
         }
-        XCTAssertTrue(came, "the message did not come")
-        XCTAssertTrue(onItsWay, "the message did not come during the scroll, so this proves nothing: \(table.contentOffset.y) from \(start)")
-        try await wait(2)
-        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
-        XCTAssertNotNil(top(of: 181), "the new message is not on screen: \(shown())")
+        XCTAssertTrue(onItsWay, "in no round did the message come during the scroll, so this proves nothing")
     }
 
     // MARK: A row changes its height
@@ -863,6 +880,114 @@ final class ReaderPlaceTests: XCTestCase {
     private func covered(by inset: CGFloat, line: UInt = #line) async throws {
         cover.bottom = inset
         try await until("the inset \(inset)", line: line) { table.contentInset.top == inset }
+    }
+
+    // MARK: The room opened at its first new message, and all of them fit (ios#632)
+
+    /// Late thread cards make the rows taller, and with them the new messages do not fit any more. The list
+    /// stands at its end and grows upwards: the first new one goes up to the bar at most, never out.
+    func testLateCardsLeaveTheFirstNewMessageOnScreenAtTheEnd() async throws {
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 3)
+        let before = try XCTUnwrap(top(of: first))
+        var highest = before
+        for number in first...180 {
+            try grow(number, to: 3)
+            try await wait(0.02)
+            highest = min(highest, top(of: first) ?? -.infinity)
+        }
+        try await wait(1)
+        XCTAssertGreaterThan(table.contentSize.height, table.bounds.height + 200, "the cards fit, so this proves nothing")
+        let after = try XCTUnwrap(top(of: first), "the first new message has left the screen: \(shown())")
+        XCTAssertGreaterThanOrEqual(after, bar - 2, "the first new message is under the bar")
+        XCTAssertGreaterThanOrEqual(highest, bar - 2, "the first new message was out of sight for a moment")
+        XCTAssertLessThanOrEqual(after, before + 2, "the cards moved it down")
+    }
+
+    /// The same when all cards come in one update of the timeline, as from the server's list of threads.
+    func testCardsInOneUpdateLeaveTheFirstNewMessageOnScreen() async throws {
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 3)
+        var lines = short(101...180)
+        for number in first...180 { lines[number] = 3 }
+        store.show(Array(101...180), lines: lines, block: 101)
+        try await until("the rows have grown") { height(of: first).map { $0 > 60 } ?? (top(of: first) == nil) }
+        try await wait(1)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(top(of: first), "the first new message has left the screen: \(shown())"), bar - 2)
+    }
+
+    /// With their cards the new ones still fit: the end stays, and the newest one stands above the composer.
+    func testLateCardsThatFitLeaveTheEnd() async throws {
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 12)
+        let end = table.contentOffset.y, old = try XCTUnwrap(height(of: 180))
+        try grow(180, to: 3)
+        try await until("the row has grown") { height(of: 180) ?? 0 > old + 20 }
+        try await wait(1)
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
+        XCTAssertNotNil(top(of: first))
+    }
+
+    /// New messages come into view at the end as ever, also when they push the first new one out. After that
+    /// cards do not bring it back.
+    func testNewMessagesStillComeIntoViewAtTheEnd() async throws {
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 3)
+        let end = table.contentOffset.y
+        for newest in 181...186 {
+            store.show(Array(101...newest), lines: short(101...newest), block: 101)
+            try await arrived(newest - 100)
+            try await wait(0.5)
+            XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "message \(newest) did not come into view")
+        }
+        XCTAssertLessThan(top(of: first) ?? -.infinity, bar - 2, "the first new one is still there, so this proves nothing")
+        let old = try XCTUnwrap(height(of: 184))
+        try grow(184, to: 3)
+        try await until("the row has grown") { height(of: 184) ?? 0 > old + 20 }
+        try await wait(1)
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
+    }
+
+    /// The reader has moved the list since, and is back at its end: that stays, whatever the cards do.
+    func testAfterTheReadersOwnWayTheEndStays() async throws {
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 3)
+        let end = table.contentOffset.y
+        table.delegate?.scrollViewWillBeginDragging?(table)
+        table.delegate?.scrollViewDidEndDragging?(table, willDecelerate: false)
+        try await wait()
+        for number in first...180 { try grow(number, to: 3) }
+        try await until("the rows have grown") { height(of: 180) ?? 0 > 60 }
+        try await wait(1)
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "the list has left its end")
+    }
+
+    /// The reader taps the input field: the keyboard takes the room, and the newest message stands above it.
+    /// Cards that come then leave it there.
+    func testWithTheKeyboardOpenTheEndStays() async throws {
+        try await covered(by: 60)
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 3)
+        try await covered(by: 380)
+        try await wait()
+        XCTAssertEqual(table.contentOffset.y, -380, accuracy: 2, "the keyboard covers the newest message")
+        XCTAssertLessThan(top(of: first) ?? -.infinity, bar - 2, "the first new one is still there, so this proves nothing")
+        let old = try XCTUnwrap(height(of: 178))
+        try grow(178, to: 3)
+        try await until("the row has grown") { height(of: 178) ?? 0 > old + 20 }
+        try await wait(1)
+        XCTAssertEqual(table.contentOffset.y, -380, accuracy: 2)
+    }
+
+    /// The timeline's visual top: nothing floats over it here.
+    private var bar: CGFloat { window.safeAreaInsets.top }
+
+    /// Eighty short messages, and the room opens at the first new one (`ChatReadStart`): so near the end that
+    /// the list stands there, with the first new message so many rows from the top. Returns its number.
+    private func opensAtTheFirstNewMessage(fromTheTop row: Int) async throws -> Int {
+        try await read(at: .end)
+        let end = table.contentOffset.y
+        let first = try XCTUnwrap(messagesOnScreen().sorted().dropFirst(row - 1).first)
+        store.state.timelineState.focussedEvent = .init(eventID: try XCTUnwrap(ChatReadStart.shared.start("$\(first)")), appearance: .immediate)
+        try await until("the room has opened there") { store.state.timelineState.focussedEvent?.appearance == .hasAppeared }
+        try await wait(1)
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "setup: the list does not stand at its end")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(top(of: first), "setup: the first new message is not on screen"), bar - 2)
+        return first
     }
 
     // MARK: Rows come and go

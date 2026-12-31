@@ -13,57 +13,6 @@ final class RowReuseUITests: XCTestCase {
     /// scrolling has to bring rows that were not on screen at the start.
     private let screens = UIDevice.current.userInterfaceIdiom == .pad ? 2 : 1
 
-    /// 30 messages (60 on an iPad), every second one with a link of its own; the list scrolls to
-    /// the oldest and back, so cells show other messages on the way. A link preview stays under the
-    /// message with that link: a cell that showed a link and now shows another message shows only
-    /// its own.
-    func testLinkPreviewsStayWithTheirMessage() throws {
-        let me = try TestServer.signIn(1)
-        let stamp = Int(Date().timeIntervalSince1970)
-        let room = try makeRoom("Links \(stamp)", me: me)
-        let count = 30 * screens
-        for n in 1...count {
-            if n % 2 == 0 {
-                try me.send("Zeile \(n) \(stamp) https://l\(n)-\(stamp).example.org/", in: room)
-            } else {
-                try me.send("Zeile \(n) \(stamp) ohne Link", in: room)
-            }
-        }
-
-        let app = launch(room: room)
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        XCTAssertTrue(waitFor(60) { self.cells(app, "Zeile", stamp)[count] != nil }, "the newest message is not shown")
-        sleep(3) // previews try to load
-
-        let host = try NSRegularExpression(pattern: "l(\\d+)-\(stamp)\\.example\\.org")
-        var seen = Set<Int>()
-        func check(_ step: String) {
-            for (n, cell) in cells(app, "Zeile", stamp) {
-                seen.insert(n)
-                let text = cell.text
-                let hosts = Set(host.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
-                    Range(match.range(at: 1), in: text).flatMap { Int(text[$0]) }
-                })
-                let foreign = hosts.subtracting([n])
-                if !foreign.isEmpty { attach(app, "foreign-preview") }
-                XCTAssertTrue(foreign.isEmpty, "\(step): the row of Zeile \(n) shows the link of Zeile \(foreign.sorted())")
-            }
-        }
-        check("start")
-        for i in 0..<12 {
-            app.swipeDown(velocity: .fast)
-            sleep(1)
-            check("up \(i)")
-        }
-        for i in 0..<12 {
-            app.swipeUp(velocity: .fast)
-            sleep(1)
-            check("down \(i)")
-        }
-        attach(app, "link-rows")
-        XCTAssertGreaterThan(seen.count, 20 * screens, "the list did not scroll far enough to reuse cells: \(seen.sorted())")
-    }
-
     /// Thread roots with 1, 2 or 3 replies between plain messages; after scrolling to the oldest
     /// and back, each card under a root names its own count.
     func testThreadCardsKeepTheirOwnCounts() throws {

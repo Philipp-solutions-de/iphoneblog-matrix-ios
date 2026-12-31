@@ -100,12 +100,12 @@ final class ChatThreadNewest {
     private static func date(_ event: ThreadListItemEvent) -> Date { Date(timeIntervalSince1970: TimeInterval(event.timestamp) / 1000) }
 
     /// The item with its newest reply. Where every known one is deleted the last stays: when the
-    /// next one was written is not known here.
-    func corrected(_ item: ThreadListItem, deleted: Set<String> = []) -> ThreadListItem {
+    /// next one was written is not known here. The same for one by a person this account blocked.
+    func corrected(_ item: ThreadListItem, deleted: Set<String> = [], blocked: Set<String> = []) -> ThreadListItem {
         take(item)
         guard let known = replies[item.rootEvent.eventId] else { return item }
         var item = item
-        item.latestEvent = known.first { !deleted.contains($0.eventId) } ?? known.first
+        item.latestEvent = known.first { !deleted.contains($0.eventId) && !blocked.contains($0.sender) } ?? known.first
         return item
     }
 }

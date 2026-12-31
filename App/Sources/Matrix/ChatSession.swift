@@ -19,6 +19,8 @@ final class ChatSession: ObservableObject, ChatHost {
         await MainActor.run { try? self?.client.session().accessToken }
     }, refresh: self.tokenRefresh))
     let mentions = MentionsModel()
+    /// Who this account blocked: one list for the whole app (ios#609).
+    let blocked = BlockedPeople()
     /// "Für dich": mentions, threads you are in, rooms with news.
     let forYou = ForYouModel()
     /// Thread names (de.iphoneblog.thread.name), for the thread screen, Threads and "Für dich".
@@ -76,7 +78,6 @@ final class ChatSession: ObservableObject, ChatHost {
     var badgeWatch: AnyCancellable?
     var stepsWatch: AnyCancellable?
     var directMessagesWatch: AnyCancellable?
-    var ignoredHandle: TaskHandle?
     var sharedRoomsWatch: AnyCancellable?
     private var oneRoomNames: AnyCancellable?
     /// Called once AuthGuard is sure the session is over (AppModel signs out).
@@ -139,6 +140,9 @@ final class ChatSession: ObservableObject, ChatHost {
     /// Starts sliding sync and the room list. Safe to call again after `stop()`.
     func start() async throws {
         StartTrace.mark("session start")
+        // The kept list before anything counts (direct messages, Für dich), then every change
+        // from the sync (ios#609).
+        await blocked.follow(client)
         if syncService == nil {
             // Asks for nothing yet: "Gespeichert" is read when a list or a player shows it.
             SavedVideos.shared.attach(to: self)
@@ -399,6 +403,7 @@ final class ChatSession: ObservableObject, ChatHost {
         switch state {
         case .running:
             restartAttempt = 0
+            blocked.syncRuns(client)
             restartTask?.cancel()
         case .error, .terminated:
             // A stopped session's sync ends as .terminated: that is the end, not an outage.
@@ -943,7 +948,7 @@ final class ChatSession: ObservableObject, ChatHost {
         directMessages.stop()
         activePeople.stop()
         memberSearch.stop()
-        ignoredHandle?.cancel()
+        blocked.stop()
         readPushes.detach()
         articleReads.stop()
         SavedVideos.shared.detach(from: self)

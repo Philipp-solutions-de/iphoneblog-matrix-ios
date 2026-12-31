@@ -35,7 +35,24 @@ class TimelineItemProvider: TimelineItemProviderProtocol {
     var updatePublisher: AnyPublisher<([TimelineItemProxy], TimelinePaginationState), Never> {
         itemProxiesSubject
             .combineLatest(paginationStateSubject)
+            .handleEvents(receiveSubscription: { [weak self] _ in self?.watchers += 1 }, receiveCancel: { [weak self] in self?.watchers -= 1 }) // iphoneblog
             .eraseToAnyPublisher()
+    }
+    
+    /// iphoneblog: the SDK empties a timeline when the block list changes; the list keeps its rows until the
+    /// posts are loaded again (Shim/ChatRefill, ios#616).
+    let refill = ChatRefill()
+    /// Asked to load them.
+    var onEmptied: (() -> Void)?
+    /// Told after each change of what is loaded.
+    var onChanged: (() -> Void)?
+    /// How many have the timeline open.
+    private(set) var watchers = 0
+    
+    /// There is no more to load in this direction; nil: it is given up.
+    func refillReached(start: Bool?) {
+        if let start { refill.reached(start: start) } else { refill.finish() }
+        itemProxies = refill.shown
     }
     
     let kind: TimelineKind
@@ -86,9 +103,15 @@ class TimelineItemProvider: TimelineItemProviderProtocol {
         
         // Building the item proxies and computing/applying the CollectionDifference can be
         // expensive, so run it off the main actor and only hop back to publish the result.
-        let result = await Self.processDiffs(diffs, on: itemProxies, spanName: "process_timeline_list_diffs:\(kind)")
+        // iphoneblog: the diffs count the timeline's own rows, not those shown meanwhile (ChatRefill).
+        let result = await Self.processDiffs(diffs, on: refill.loaded, spanName: "process_timeline_list_diffs:\(kind)")
         
-        itemProxies = result.itemProxies
+        let wasEmptied = diffs.contains { if case .clear = $0 { true } else { false } }
+        let asks = refill.changed(to: result.itemProxies, wasEmptied: wasEmptied, isWatched: watchers > 0 && kind.isLoadedAgain,
+                                  isAroundAPost: kind == .detached)
+        itemProxies = refill.shown
+        if asks { onEmptied?() }
+        onChanged?() // iphoneblog
         
         if result.hasMembershipChange {
             membershipChangeSubject.send(())
@@ -182,6 +205,16 @@ class TimelineItemProvider: TimelineItemProviderProtocol {
         }
         
         return CollectionDifference(changes)
+    }
+}
+
+private extension TimelineKind {
+    /// iphoneblog: rooms and threads; the pinned messages and the media come back by themselves.
+    var isLoadedAgain: Bool {
+        switch self {
+        case .live, .detached, .thread: true
+        case .pinned, .media: false
+        }
     }
 }
 

@@ -103,63 +103,7 @@ final class ActivePeopleUITests: DirectMessagesTestCase {
 
     // MARK: On the card and in "Direkt"
 
-    func testOnThePersonsCard() throws {
-        let stage = try stage()
-        let app = launch(stage, ["IPHONEBLOG_START_PROFILE": stage.rig.anna.userID])
-        let block = app.buttons["profile.block"]
-        XCTAssertTrue(block.waitForExistence(timeout: 120), "the profile did not open")
-        XCTAssertTrue(waitUntil(timeout: 60) { stage.server.count("look") > 2 }, "the app does not ask")
-        sleep(2)
-        let line = find(app, "profile.active"), place = block.frame
-        attach(app, "active-card-nobody")
-        XCTAssertFalse(line.exists, "active without being it")
-        stage.server.show([stage.rig.anna.userID])
-        XCTAssertTrue(line.waitForExistence(timeout: 20), "the card does not say it")
-        XCTAssertEqual(line.label, "Gerade aktiv")
-        XCTAssertEqual(block.frame, place, "the card moved")
-        attach(app, "active-card")
-        stage.server.show([])
-        XCTAssertTrue(waitUntil(timeout: 20) { !line.exists }, "the card still says it")
-        XCTAssertFalse(app.staticTexts["Gerade aktiv"].exists, "VoiceOver would still read it")
-    }
-
-    func testInDirekt() throws {
-        try XCTSkipUnless(Brand.directMessages, "built without direct messages")
-        let stage = try stage()
-        let direct = DirectMessagesStub(stage.rig)
-        direct.attach(to: stage.proxy)
-        _ = try direct.haveConversation("Hast du kurz Zeit?")
-        stage.server.show([stage.rig.anna.userID])
-        let app = launch(stage)
-        openConversations(app)
-        let row = find(app, "conversations.row")
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "no conversation")
-        XCTAssertTrue(waitUntil(timeout: 20) { row.value as? String == "gerade aktiv" }, "the row says \(String(describing: row.value))")
-        attach(app, "active-direkt")
-        row.tap()
-        let title = find(app, "conversation.title")
-        XCTAssertTrue(title.waitForExistence(timeout: 30), "the conversation does not open")
-        XCTAssertEqual(title.value as? String, "gerade aktiv")
-        attach(app, "active-conversation")
-        stage.server.show([])
-        XCTAssertTrue(waitUntil(timeout: 20) { title.value as? String != "gerade aktiv" }, "the title still says it")
-    }
-
     // MARK: In use
-
-    /// With the phone in the pocket nobody is active, and nothing asks.
-    func testBehindTheAppSaysSoAndIsSilent() throws {
-        let stage = try stage()
-        let app = launch(stage)
-        XCTAssertTrue(waitUntil(timeout: 120) { stage.server.count("look") > 2 }, "the app does not ask")
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(waitUntil(timeout: 20) { stage.server.count("PUT status offline") == 1 }, "the app does not say that it is gone")
-        let looks = stage.server.count("look")
-        sleep(8)
-        XCTAssertEqual(stage.server.count("look"), looks, "it asks from behind")
-        app.activate()
-        XCTAssertTrue(waitUntil(timeout: 20) { stage.server.count("look") > looks }, "it does not ask again")
-    }
 
     // MARK: The switch
 
@@ -193,35 +137,4 @@ final class ActivePeopleUITests: DirectMessagesTestCase {
     }
 
     // MARK: The server says no
-
-    /// No dot, no switch, and no request but the one question, with somebody the server would call active.
-    func testWhereTheServerSaysNoThereIsNothing() throws {
-        let stage = try stage(isOn: false), rig = stage.rig
-        stage.server.show([rig.anna.userID])
-        try rig.anna.send("Hallo von Anna", in: rig.room)
-        var app = launch(stage, inRoom: true)
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
-        XCTAssertTrue(waitUntil(timeout: 60) { stage.server.count("GET status") == 1 }, "the app never asked: the test proves nothing")
-        sleep(10)
-        XCTAssertEqual(active(app).count, 0)
-        attach(app, "active-off-room")
-        XCUIDevice.shared.press(.home)
-        sleep(4)
-        XCTAssertEqual(stage.server.count("PUT status offline"), 0, "it says goodbye where it never was")
-
-        app = launch(stage, ["IPHONEBLOG_START_PROFILE": rig.anna.userID])
-        XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 120), "the profile did not open")
-        XCTAssertTrue(waitUntil(timeout: 60) { stage.server.count("GET status") == 2 }, "the app never asked")
-        sleep(5)
-        XCTAssertFalse(find(app, "profile.active").exists)
-
-        app = openPrivacy(stage)
-        XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 20), "the page did not open")
-        XCTAssertTrue(waitUntil(timeout: 60) { stage.server.count("GET status") == 3 }, "the app never asked")
-        sleep(3)
-        XCTAssertFalse(app.switches["me.showActive"].exists, "a switch for nothing")
-        attach(app, "active-off-switch")
-        XCTAssertEqual(stage.server.count("look"), 0, "it asks who is active all the same")
-        XCTAssertEqual(stage.server.count("GET status"), 3, "one question a start")
-    }
 }

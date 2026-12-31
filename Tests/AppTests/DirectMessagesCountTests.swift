@@ -80,6 +80,14 @@ final class DirectMessagesCountTests: XCTestCase {
         }
     }
 
+    /// What the icon leaves out of a push's number (ios#624): a blocked person's, a thread's reply included.
+    func testWhatTheServerStillCountsAfterABlock() {
+        let server = Counts(rooms: [talk: 2, one: 1], threads: [Timeline(roomID: talk, root: "$t"): 1, Timeline(roomID: one, root: "$u"): 4])
+        func steps(_ blocked: Set<String>) -> ForYouSteps { .init(settings: .init(), rooms: [one], blog: nil, conversations: [talk], blocked: blocked) }
+        XCTAssertEqual(steps([talk]).blockedUnread(server), 3)
+        XCTAssertEqual(steps([]).blockedUnread(server), 0)
+    }
+
     func testReadGoesDownEverywhere() {
         let shown = shown(.followed, [note(1, talk, unread: false)], server: Counts(rooms: [talk: 1, one: 0]))
         assertAgree(shown, 0, "read, and the server's count is older")
@@ -123,6 +131,72 @@ final class DirectMessagesCountTests: XCTestCase {
         XCTAssertFalse(SharedStorage.reportsFollowed(in: one))
         SharedStorage.reportsFollowed = true
         XCTAssertTrue(SharedStorage.reportsFollowed(in: one))
+    }
+
+    // MARK: Read conversations stay (ios#686)
+
+    private let now = Date(timeIntervalSince1970: 100 * 24 * 3600)
+
+    private func rows(_ notes: [Note], talkAt date: Date, counted: [Timeline: Int]?) -> [ForYouModel.Conversation] {
+        let rico = ForYouModel.Conversation.Person(id: "@rico:x", name: "Rico")
+        return ForYouModel.conversations(notes, threads: [], names: [:], me: "@me:x", counted: counted, partners: [talk: rico],
+                                         talks: [talk: .init(partner: rico, line: "Du: Bis dann", date: date)], now: now)
+    }
+
+    private func counts(_ here: Int?) -> [Timeline: Int] {
+        [Timeline(roomID: one, root: nil): 0].merging(here.map { [Timeline(roomID: talk, root: nil): $0] } ?? [:]) { $1 }
+    }
+
+    func testAReadConversationHasARowWithoutAnEntry() {
+        let rows = rows([], talkAt: now - 60, counted: counts(0))
+        XCTAssertEqual(rows.map(\.roomID), [talk])
+        XCTAssertEqual(rows.first?.unread, 0)
+        XCTAssertEqual(rows.first?.uncovered, 0, "\"Alle gelesen\" has nothing to read there")
+        XCTAssertEqual(rows.first?.latest?.text, "Du: Bis dann")
+        XCTAssertEqual(rows.first?.open, .room(talk))
+    }
+
+    /// The same row before and after the server drops the entry.
+    func testAReadEntryAndTheListGiveOneRow() {
+        let listed = rows([note(1, talk, unread: false)], talkAt: now - 60, counted: counts(0))
+        XCTAssertEqual(listed, rows([], talkAt: now - 60, counted: counts(0)))
+        XCTAssertEqual(listed.count, 1)
+    }
+
+    func testAnUnreadConversationKeepsItsEntry() {
+        let rows = rows([note(1, talk)], talkAt: now - 60, counted: counts(1))
+        XCTAssertEqual(rows.map(\.unread), [1])
+        XCTAssertEqual(rows.first?.latest?.text, "Text 1")
+    }
+
+    func testThirtyDaysAndNoLonger() {
+        let days = 24 * 3600.0
+        XCTAssertEqual(rows([], talkAt: now - 30 * days, counted: counts(0)).count, 1)
+        XCTAssertEqual(rows([], talkAt: now - 30 * days - 1, counted: counts(0)).count, 0)
+    }
+
+    /// Nothing before the counts: it could be unread. Nothing for a conversation that was left.
+    func testNoRowWithoutACount() {
+        XCTAssertEqual(rows([], talkAt: now - 60, counted: nil).count, 0)
+        XCTAssertEqual(rows([], talkAt: now - 60, counted: counts(nil)).count, 0)
+    }
+
+    /// Among the others by its newest message.
+    func testItStandsByItsTime() {
+        let earlier = Note(id: "$e", roomID: one, place: .room(roomID: one, name: nil), senderID: "@rico:x", senderName: "Rico", body: "Früher",
+                           date: now - 120, threadRoot: nil, unread: false, highlight: true)
+        XCTAssertEqual(rows([earlier], talkAt: now - 60, counted: counts(0)).map(\.roomID), [talk, one])
+        XCTAssertEqual(rows([earlier], talkAt: now - 180, counted: counts(0)).map(\.roomID), [one, talk])
+    }
+
+    func testMutedBlockedAndNotYetKnownShowNoRead() {
+        func shows(_ settings: ChatSteps.Settings?, blocked: Set<String> = []) -> Bool {
+            ForYouSteps(settings: settings, rooms: [one], blog: nil, conversations: [talk], blocked: blocked).shows(conversation: talk)
+        }
+        XCTAssertTrue(shows(.init()))
+        XCTAssertFalse(shows(.init(rooms: [talk: .muted])))
+        XCTAssertFalse(shows(.init(), blocked: [talk]))
+        XCTAssertFalse(shows(nil))
     }
 }
 

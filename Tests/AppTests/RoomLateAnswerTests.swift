@@ -64,6 +64,16 @@ final class RoomLateAnswerTests: XCTestCase {
 
     // MARK: The move
 
+    /// Someone writes, in a thread too: the late answer does not take the list away (ios#611).
+    func testAListStaysWhileSomeoneWrites() {
+        ChatVisits.shared.writes[place] = { true }
+        XCTAssertFalse(ChatVisits.shared.goesLate(place, to: "$16", from: [.fallback]))
+        XCTAssertEqual(went, [])
+        XCTAssertEqual(rule?.arrival, .fallback)
+        ChatVisits.shared.writes[place] = { false }
+        XCTAssertTrue(ChatVisits.shared.goesLate(place, to: "$16", from: [.fallback]))
+    }
+
     func testAnUntouchedListGoesThereOnce() {
         XCTAssertTrue(ChatVisits.shared.goesLate(place, to: "$16", from: [.fallback]))
         XCTAssertEqual(went, ["$16"])

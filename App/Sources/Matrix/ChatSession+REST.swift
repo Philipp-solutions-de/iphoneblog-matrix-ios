@@ -102,7 +102,11 @@ extension ChatSession {
                 return (answer.status, answer.data)
             },
             issuerUp: {
-                let issuer = Brand.oauthIssuerURL.hasSuffix("/") ? Brand.oauthIssuerURL : Brand.oauthIssuerURL + "/"
+                var issuer = Brand.oauthIssuerURL.hasSuffix("/") ? Brand.oauthIssuerURL : Brand.oauthIssuerURL + "/"
+                // SessionUITests: the fixture server in its place, so no test asks the real sign-in service.
+                #if DEBUG && targetEnvironment(simulator)
+                if let local = TestSwitches.value("IPHONEBLOG_SIGN_IN_ISSUER") { issuer = local }
+                #endif
                 guard let url = URL(string: issuer + ".well-known/openid-configuration") else { return false }
                 let request = URLRequest(url: url, timeoutInterval: 15)
                 guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }

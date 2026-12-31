@@ -330,9 +330,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         }
         .contentShape(Rectangle())
-        .timelineItemAccessibility(timelineItem) {
+        .modifier(ChatRowAccessibility(timelineItem: timelineItem) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
-        }
+        })
         .accessibilityActions {
             ForEach(swipeActions) { Button($0.title, action: $0.run) }
         }
@@ -347,6 +347,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             taps.linkOpened()
             return .handled
         })
+        .environment(\.chatRowTapTaken) { taps.linkTapped() }
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
@@ -408,6 +409,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             if summary != nil || listed != nil {
                 ChatThreadSummary(roomID: context.viewState.roomID,
                                   rootEventID: timelineItem.id.eventID ?? "",
+                                  starter: timelineItem.sender,
                                   latestSender: summary?.latestSender,
                                   numberOfReplies: summary?.numberOfReplies ?? 0,
                                   isReported: summary != nil,
@@ -528,12 +530,15 @@ struct ThreadRootCount: View {
 struct ChatThreadSummary: View {
     let roomID: String
     let rootEventID: String
+    /// Who wrote the start post (ChatThreadFaces).
+    let starter: TimelineItemSender
     /// The newest reply's sender, when the SDK has it loaded.
     let latestSender: TimelineItemSender?
     /// The timeline's count; 0 while the SDK has not loaded the thread.
     let numberOfReplies: Int
-    /// The SDK reports the thread. Else only the server's list does (`listed`), and the card asks
-    /// the server nothing: a channel can show many of them.
+    /// The SDK reports the thread. Else only the server's list does (`listed`), which names the newest
+    /// replier alone: the card asks for the others once it has stood on screen for a moment, and the
+    /// device keeps the answer until the count changes. A channel can show many of them.
     let isReported: Bool
     /// The thread in the server's list (ChatThreadRoots), and its repliers.
     let listed: ChatThreadRoots.Thread?
@@ -545,6 +550,7 @@ struct ChatThreadSummary: View {
     @ObservedObject private var names = ChatKitThreadNames.shared
     @ObservedObject private var news = ChatNewsStore.shared
     @ObservedObject private var steps = ChatSteps.shared
+    @ObservedObject private var blocked = ChatKitBlocked.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
     @Environment(\.chatKitWide) private var wide
 
@@ -560,8 +566,8 @@ struct ChatThreadSummary: View {
     private var repliers: [TimelineItemSender] {
         let known = thread?.repliers ?? []
         // The SDK's thread list knows only the last one; the server's list may know more.
-        if known.count > 1 || listedRepliers.isEmpty { return Array((known.isEmpty ? (latestSender.map { [$0] } ?? []) : known).prefix(3)) }
-        return listedRepliers
+        let all = known.count > 1 || listedRepliers.isEmpty ? (known.isEmpty ? (latestSender.map { [$0] } ?? []) : known) : listedRepliers
+        return ChatThreadFaces.shown(all, starter: starter, blocked: blocked.ids)
     }
     /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
@@ -625,6 +631,22 @@ struct ChatThreadSummary: View {
         .onChange(of: rootEventID) { load() }
         // The first reply since the app started: the SDK knows the thread from here on.
         .onChange(of: isReported) { load() }
+        // Blocked or unblocked, here or on another device: the server's answer is another one.
+        .onChange(of: blocked.ids) { load() }
+        // By the thread too: a reused cell can show another one with the same count.
+        .task(id: listedToAsk.map { [rootEventID, "\($0)"] }) {
+            guard let count = listedToAsk else { return }
+            // Not for the cards a fling runs past.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: count)
+        }
+    }
+
+    /// The count to ask the repliers for, of a thread only the server's list knows.
+    private var listedToAsk: Int? {
+        guard !isReported, let listed, listed.lacksRepliers else { return nil }
+        return listed.count
     }
 
     private func load() {
@@ -639,10 +661,11 @@ struct ChatThreadSummary: View {
         count == 0 && latestSender == nil && thread?.serverReplies == nil ? ChatKitStrings.repliesUnknown : ChatKitStrings.replies(count)
     }
 
-    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, neu, Letzte Antwort vor 5 Min."
+    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, mit Alex und Bea, neu, Letzte Antwort vor 5 Min."
     private var accessibilityText: String {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]
+        if let names = ChatThreadFaces.spoken(repliers) { parts.append(names) }
         if let spoken = mark.spoken { parts.append(spoken) }
         if let spoken = ChatStepSign.spoken(step?.step, throughRoom: step?.throughRoom == true) { parts.append(spoken) }
         if let last = lastReply { parts.append(ChatKitStrings.lastReply(last)) }

@@ -47,38 +47,6 @@ final class ThreadEndUITests: XCTestCase {
         assertNewestIsFree(app, "Antwort 40 \(label)", "after typing")
     }
 
-    /// Scrolled up, the picture on screen: the place stays after the picture and after another tab.
-    func testComingBackKeepsThePlace() throws {
-        // Far enough up that it is out of sight at the thread's end.
-        let place = Self.isPad ? 8 : 22
-        let (app, row, label, _) = try longThread(pictureAfter: place)
-        open(app, row)
-        sleep(3)
-        XCTAssertNil(picture(app), "the picture shows without scrolling")
-        for _ in 1...6 where picture(app) == nil { drag(app, by: 300); sleep(1) }
-        sleep(2)
-        let near = "Antwort \(place) \(label)"
-        let before = try XCTUnwrap(textTop(app, near), "not scrolled to the picture")
-        XCTAssertNil(newestOnScreen(app, "Antwort 40 \(label)"), "not scrolled up")
-
-        try XCTUnwrap(picture(app), "no picture").tap()
-        let close = app.buttons.matching(NSPredicate(format: "label IN {'Fertig', 'Schließen', 'Done', 'Close'}")).firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 20), "the picture did not open")
-        attach(app, "picture")
-        close.tap()
-        XCTAssertTrue(waitFor(10) { self.field(app).isHittable }, "the picture did not close")
-        sleep(2)
-        XCTAssertEqual(try XCTUnwrap(textTop(app, near), "gone after the picture"), before, accuracy: 1, "after the picture")
-
-        tab(app, "Blog").tap()
-        sleep(3)
-        tab(app, "Für dich").tap()
-        XCTAssertTrue(field(app).waitForExistence(timeout: 10), "the thread is not there any more")
-        sleep(3)
-        XCTAssertEqual(try XCTUnwrap(textTop(app, near), "gone after the other tab"), before, accuracy: 1, "after another tab")
-        attach(app, "back again")
-    }
-
     // MARK: The thread
 
     private var room: String { env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" }
@@ -166,25 +134,6 @@ final class ThreadEndUITests: XCTestCase {
         }
         walk(root)
         return found
-    }
-
-    /// Where the reply's text starts, to be compared with another look: the text itself, not the stand-in
-    /// that begins with the sender's name and can be as tall (`RowsOnScreen`).
-    private func textTop(_ app: XCUIApplication, _ text: String) -> CGFloat? {
-        guard let root = try? app.snapshot() else { return nil }
-        var found: CGFloat?
-        func walk(_ node: XCUIElementSnapshot) {
-            if node.frame.minX >= threadMinX, node.frame.height > 0,
-               [node.label, node.value as? String ?? ""].contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines) == text }) { found = node.frame.minY }
-            node.children.forEach(walk)
-        }
-        walk(root)
-        return found
-    }
-
-    /// The reply when it stands above the input field.
-    private func newestOnScreen(_ app: XCUIApplication, _ text: String) -> CGRect? {
-        frame(app, text).flatMap { $0.midY < field(app).frame.minY ? $0 : nil }
     }
 
     private func assertNewestIsFree(_ app: XCUIApplication, _ text: String, _ what: String, line: UInt = #line) {

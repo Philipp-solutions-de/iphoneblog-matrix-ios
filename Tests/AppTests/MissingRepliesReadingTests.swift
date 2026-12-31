@@ -352,6 +352,22 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(rule?.arrival, .fallback, "Zum ersten Neuen shows")
     }
 
+    /// The thread is open and nobody was away. More than 100 new ones come at once, and the marks cannot be asked:
+    /// their "nothing new" is older than the answer that names new ones (ios#630).
+    func testWhatTheMarksKnowDoesNotCountOnceTheServerNamedNewReplies() async {
+        marksKnowNothingNew()
+        server.answer = .silent
+        open(81...100, at: .end)
+        move(10)
+        server.answer = .names(1...260)
+        await until("the new replies") { self.shown.last == 260 && self.hold == .no }
+        look()
+        XCTAssertEqual(read, 0, "replies nobody has seen")
+        XCTAssertEqual(rule?.arrival, .fallback, "Zum ersten Neuen shows")
+        upAndBack()
+        XCTAssertEqual(read, 260, "the reader's own way to the end does not read")
+    }
+
     /// Asked again the server is silent: the answer at hand says where the first new reply is (ios#620).
     func testOneAnswerIsEnoughToFindTheFirstNewReply() async {
         server.answersOnce = true
@@ -370,6 +386,15 @@ final class MissingRepliesReadingTests: XCTestCase {
         await rest()
         XCTAssertNil(ChatThreadActivity.shared.threads[ChatThreadActivity.key(room, root)])
         XCTAssertNil(rule?.target)
+    }
+
+    /// Filled in, and then their author is blocked: the timeline that brought it has it no more (ios#619).
+    func testAFilledInReplyGoesWithItsBlockedAuthor() async {
+        server.answer = .names(1...160)
+        open(81...100, at: .notFound)
+        await until("the replies") { self.shown == Array(81...160) }
+        server.rows.show((1...160).filter { $0 != 150 })
+        XCTAssertEqual(shown, (81...160).filter { $0 != 150 })
     }
 
     /// B15: the answer says that nothing is new.

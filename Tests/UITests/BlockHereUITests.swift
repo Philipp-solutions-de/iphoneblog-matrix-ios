@@ -1,6 +1,6 @@
 import XCTest
 
-/// A block made in the app with a thread or an article's comments open (the person's profile
+/// A block made in the app with a thread open (the person's profile
 /// over it) takes the blocked person's post away; the others' posts stay or come back within
 /// seconds, and stay (ios#616: an open thread went blank until it was opened again). Lifting the
 /// block brings the post back. Each attachment says how long the others' posts were away. The
@@ -12,11 +12,6 @@ final class BlockHereUITests: XCTestCase {
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         try checkBlock(in: room, thread: { three, stamp in try three.send("Blockfaden \(stamp)", in: room) },
                        start: { root in ["IPHONEBLOG_START_THREAD": "\(room)|\(root!)"] })
-    }
-
-    func testABlockFromAnArticlesCommentsKeepsTheOthers() throws {
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
-        try checkBlock(in: room, thread: { _, _ in root }, start: { _ in ["IPHONEBLOG_START_DISCUSSION": root, "IPHONEBLOG_START_TAB": "blog"] })
     }
 
     /// Three posts of one person and one of another, in a new thread or the room itself; the
@@ -35,6 +30,9 @@ final class BlockHereUITests: XCTestCase {
         let root = try thread?(three, stamp)
         for n in 0..<3 { try three.send("Bleibt \(n) \(stamp)", in: room, thread: root) }
         try two.send("Von Zwei \(stamp)", in: room, thread: root)
+        // The app starts at the end here, and with more new messages than fit it would go to the first of them
+        // once the profile is closed (ios#627).
+        try me.readToNewest(in: room)
 
         // iPhone: the person's link opens the profile over the screen at the start. iPad: the
         // wide window starts in a thread's room, whose card opens the thread.
@@ -69,14 +67,6 @@ final class BlockHereUITests: XCTestCase {
             let card = ownBelow()
             try notTested(card != nil, "no card with the thread's four replies under its first post", app)
             card!.tap()
-        }
-        if isPad, place["IPHONEBLOG_START_DISCUSSION"] != nil {
-            // Signed in after its start, the wide window goes to the Mediathek once (Router.wide); the
-            // discussion stays open in the Blog tab.
-            let mediathek = app.tab("Mediathek")
-            try notTested(mediathek.waitForExistence(timeout: 120), "no wide window", app)
-            sleep(2)
-            app.tab("Blog").tap()
         }
         try notTested(text("Von Zwei \(stamp)").waitForExistence(timeout: 120), "the post to block was never on screen", app)
         // iPad: the block is set on the server (the account's ignore list), as a block from

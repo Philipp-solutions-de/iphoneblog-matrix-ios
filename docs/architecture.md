@@ -79,7 +79,9 @@ Unencrypted rooms make this simple: no keys to share with the extension.
 **A tap never opens another room** (`RoomFinder`, ios#659). A push, a shortcut or a link can lead to
 a room the app does not know: a request, a conversation accepted on another device, a room the
 account has left. The app then asks the server what it is, opens it once that is known, and otherwise
-stays where it is and says so. Before, #one showed its first room, a public one, in its place.
+stays where it is and says so. Before, #one showed its first room, a public one, in its place. A
+thread tapped in the iPhone's Threads list or its search opens over that list without asking: no room
+shows under it, and a room an admin took out of #one keeps its members and its threads.
 
 **A push for a request** (`RequestPush`, hub#234) carries `"request": true` beside Sygnal's room and
 event, a fixed text and `mutable-content`, and names nobody. The extension reads the name from this
@@ -296,7 +298,20 @@ Every way into the chat (a link, a mention, a search hit, a push, a row) names a
 lands by origin and layout; `RouterPlacesTests` holds it. All stacks and selections are one value,
 `Router.places`, which a sign-out resets in one assignment.
 
-**Threads work as in Slack.** Under a message with replies, a row shows up to three repliers,
+**One list of blocked people** (ios#609). `BlockedPeople` holds the account's ignore list, from the
+device at the start and from the sync after it (before anything is counted the server says it once,
+asked or with the first news, for a block made elsewhere while the app was closed, ios#625; the SDK's
+listener opens with an empty list at every start, which is nobody's word), and tells
+every place each change once: the comments
+under articles (`DiscussionStore`), the conversations, "Für dich", "Aufholen", and through
+`ChatKitBlocked` the dots, the cards and "Threads". So a block or an unblock on another device
+shows here without a restart. Each place first leaves the person out of what it has. Then it asks
+the server again where the answer depends on the list: Synapse leaves ignored people out of a
+thread's replies, its count and the room's list of threads. An open card of "Aufholen" with nothing
+new left goes from the stack; nothing counts as read because of a block.
+
+**Threads work as in Slack.** Under a message with replies, a row shows up to three people who
+wrote in the thread, the newest first and who started it last (`ChatThreadFaces`, as the web chat),
 "n Antworten" in teal and when the last reply came; unread replies make it bold with a dot. A
 tap on a message opens its thread, also to start one (links, mentions and pictures keep their
 own tap), and the long-press menu offers "Im Thread antworten" first. The visible way in is the
@@ -315,7 +330,9 @@ forgotten at sign-out. Cards that come late leave the reader's top message where
 every other row that changes its height, comes or goes (`Shim/ChatPlace.swift`): the timeline's
 table looks after each layout whether the message has moved, and puts the list back before a frame
 shows it, at most four times per layout. It holds nothing at the newest messages, while the list
-moves, and while a jump holds its own message. Every change of the rows goes through
+moves, and while a jump holds its own message. One message counts at the newest ones too: the first
+new one, where the room opened on it. Cards that come late push it up to its place under the bar and
+no further, then the list leaves its end; a new message may push it out (ios#632). Every change of the rows goes through
 `ChatPlace.rowsChange`; a change made past it is taken for a move by the reader. A new message slides
 in only at the newest messages: while a place is held the table would slide rows that come on screen
 over the ones that stand (ios#566). One case is left
@@ -721,7 +738,11 @@ Folgen writes this rule:
 Off deletes the rule. An underride, not an override: a user's override runs before the server's
 own overrides, so on Synapse it took the highlight off a mention in the thread; after them a
 mention keeps its highlight, and reactions, edits and notices stay quiet. A room set to "Aus"
-(an override) silences its followed threads too. The app reads the followed threads back from
+(an override) silences its followed threads too. The Blog room has a silent `room` rule of the app's
+own, which comes before every underride: there a followed discussion rings only through the two
+overrides `StepRules` adds, on the choice and at every start. The app writes that `room` rule itself
+(`StepRules.silenceBlog`), because the SDK's `setRoomNotificationMode` also deletes every other rule that names the
+room, followed discussions with them (ios#567). The app reads the followed threads back from
 the rules' conditions (`NotificationPrefs.followedThreads`), so a rule the web wrote counts.
 
 **Saved videos** ("Gespeichert", hub#153). #one videos and Wochenrückblicke kept for later, a
@@ -884,6 +905,21 @@ small steps, by machine, and a person only looks when something breaks.
 
 Expected effort: most weeks nothing; a red bump an hour of agent time. Weekly steps keep each
 API change small, which costs less than a monthly jump over eight releases.
+
+### The test server's Synapse
+
+The UI, sign-in and performance tests run against a throwaway Synapse, one exact version in
+`scripts/homeserver.sh` (`synapse_version`). Newer releases can count unread messages, sort threads
+or apply push rules in another way, and an old test server would hide that. So **within a week of
+each stable release** the session that works on the app then raises the number, never to a release
+candidate:
+
+1. Change `synapse_version` in a pull request with the label `full-tests`, so the whole UI suite and
+   the sign-in test run against it.
+2. A test that turns red shows a real difference. It gets its own issue; the test is not bent to
+   pass.
+3. Compare that pull request's performance table with the last one on `main`. If the numbers moved,
+   write new baselines from runs after the change ([performance.md](performance.md)).
 
 ## Build and CI
 

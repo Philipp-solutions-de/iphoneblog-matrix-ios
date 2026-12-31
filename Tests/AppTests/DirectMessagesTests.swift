@@ -445,6 +445,20 @@ final class DirectMessagesTests: XCTestCase {
         XCTAssertEqual(model.waiting, [])
     }
 
+    /// With the list open: its row goes at that moment, not with the server's next word (ios#621).
+    func testALapsingRequestRedrawsTheList() async throws {
+        home.asked("!s:test", madeTS: 1000)
+        now = Date(timeIntervalSince1970: 1 + 14 * 86_400 - 0.3)
+        let model = await looked()
+        XCTAssertEqual(model.waiting.map(\.id), ["!s:test"])
+        var redraws = 0
+        let watch = model.objectWillChange.sink { redraws += 1 }
+        defer { watch.cancel() }
+        now += 1
+        try await until("nobody told the list") { redraws > 0 }
+        XCTAssertEqual(model.waiting, [])
+    }
+
     /// A no given in another client leaves the room. It is not shown: the request goes on waiting.
     func testANoFromAnotherClientStillWaits() async {
         home.asked("!s:test", membership: "leave")

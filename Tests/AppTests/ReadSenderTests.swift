@@ -97,6 +97,24 @@ final class ReadSenderTests: XCTestCase {
         XCTAssertEqual(sent.count, 2)
     }
 
+    /// On an iPad all that is new often fits on the screen: opened without a network it is read untouched,
+    /// the marks go at once, and the receipt goes out after a restart.
+    func testC31AndC45WhatFitsOnTheScreenIsReadWithoutANetworkToo() async throws {
+        answer = Offline()
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 3)
+        var visit = ChatVisitRule()
+        let rows = [30, 20, 10].enumerated().map { ChatVisitRule.Row(id: "$\($1)", bottom: 1200 - CGFloat($0) * 40) }
+        let look = visit.look(rows: rows, visible: 100...1206, newest: "$30", firstNew: "$10")
+        await sender().read(.seen(try XCTUnwrap(look.reads), root: nil), roomID: room)
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 0)
+        XCTAssertEqual(sent, [])
+        XCTAssertEqual(notices, [])
+
+        answer = nil
+        await sender().sendWaiting()
+        XCTAssertEqual(sent, ["$30 main"])
+    }
+
     /// The step on screen waits for the reading here, never for the network.
     func testC61OffStummReadsHereWithoutWaitingForTheServer() async {
         steps = ChatSteps.Settings(rooms: [room: .muted])
@@ -390,7 +408,7 @@ final class ReadSenderTests: XCTestCase {
             sent = []
             state.forgetAll()
             var feed = feed()
-            _ = feed.sync(["extensions": ["receipts": ["rooms": [room: ["content": ["$x": ["m.read": [me: ["ts": 1000, "thread_id": "main"]]]]]]]]])
+            _ = feed.sync(["extensions": ["receipts": ["rooms": [room: ["content": ["$x": ["m.read": [me: ["ts": 30_000, "thread_id": "main"]]]]]]]]])
             store.show(feed, rooms: [room])
             let sender = sender()
             await sender.read(.seen("$20", root: "$20"), roomID: room, date: at(20))
