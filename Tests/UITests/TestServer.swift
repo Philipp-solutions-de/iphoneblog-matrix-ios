@@ -290,7 +290,7 @@ struct TestServer {
 
     /// The room on Normal, whatever a test before this one left. On Folgen it has a row of its own in "Für dich",
     /// above the threads'. What it finds goes into the job's log (scripts/build.sh shows "left behind:").
-    @MainActor func putOnNormal(_ room: String) throws {
+    func putOnNormal(_ room: String) throws {
         // An app still open from the test before may be writing the rule right now.
         XCUIApplication().terminate()
         let ids = [room, "de.iphoneblog.alle.\(room)"]
