@@ -120,9 +120,9 @@ layout) and takes the best of the other four, because a shared runner only ever 
 fails when that best is more than twice its baseline in `scripts/perf-baseline.json`
 (`tolerance.relative` 1.0) *and* over the absolute slack there. A test that did not run, a
 metric it did not report, a log without numbers and a file without baselines fail too, and so does
-a gated metric that was measured and has no baseline: a new test needs one before it merges. Two
-tests, `testOneChatAfterLaunch` and `testScrollSearch`, still wait for theirs (#591); the list
-`no_baseline_yet` in the file names them, and the table shows their numbers without judging them.
+a gated metric that was measured and has no baseline: a new test needs one before it merges. The
+list `no_baseline_yet` in the file, empty today, names tests that still wait for theirs: the table
+shows their numbers without judging them.
 The file can hold hard budgets per test; it holds none, because the simulator's hitches are its own.
 
 **A regression is measured three times.** A test the gate finds regressed or over budget is not
@@ -143,10 +143,13 @@ launch of 3.25 to 3.37 s. No threshold near a good run's number holds on that ru
 simulator draws at 60 Hz anyway.
 
 **The baselines are CI's**: the median of the per-run bests of those ten runs, on the pinned
-model. A failed test runs once more (`-retry-tests-on-failure`), because the loaded runner's
-XCUITest now and then times out reading the screen. The simulator also hides WebKit's content
-from XCUITest there, so the Blog test waits for the web view's scroll bar, not a word on the
-page. Xcode's own baselines are tied to one machine's id and cannot follow GitHub's runners.
+model. Two came later, from the CI runs of 2026-12-21 to 31 (#591): `testOneChatAfterLaunch`
+15.2 s (76 runs, 7.3 to 26.5 s) and `testScrollSearch` 34.3 ms/s (77 runs, 9.9 to 49.8). Both
+spread widely, but none of those runs reached twice the baseline. A failed test runs once more
+(`-retry-tests-on-failure`), because the loaded runner's XCUITest now and then times out reading
+the screen. The simulator also hides WebKit's content from XCUITest there, so the Blog test
+waits for the web view's scroll bar, not a word on the page. Xcode's own baselines are tied to
+one machine's id and cannot follow GitHub's runners.
 After a change that makes the app faster, write new baselines from that change's CI run, and
 commit the file:
 
