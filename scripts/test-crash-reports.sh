@@ -6,7 +6,9 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 fails=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 now="$(date +%s)"
-report() { mkdir -p "$tmp/from/$(dirname "$1")"; echo x > "$tmp/from/$1"; touch -t "$(date -r $((now - $2)) +%Y%m%d%H%M.%S)" "$tmp/from/$1"; }
+# macOS's date, else Linux's: CI runs this on Linux.
+stamp() { date -r "$1" +%Y%m%d%H%M.%S 2>/dev/null || date -d "@$1" +%Y%m%d%H%M.%S; }
+report() { mkdir -p "$tmp/from/$(dirname "$1")"; echo x > "$tmp/from/$1"; touch -t "$(stamp $((now - $2)))" "$tmp/from/$1"; }
 report "iphoneblog-early.ips" 5000      # 83 minutes ago, in a job of 90
 report "Other App-late.ips" 60
 report "iphoneblog-before.ips" 9000     # before the job

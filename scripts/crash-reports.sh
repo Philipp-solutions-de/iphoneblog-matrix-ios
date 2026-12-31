@@ -19,7 +19,8 @@ if [[ ! "$started" =~ ^[0-9]+$ ]]; then
     started=$(( $(date +%s) - 4 * 3600 ))
 fi
 mark="$(mktemp)"; trap 'rm -f "$mark"' EXIT
-touch -t "$(date -r "$started" +%Y%m%d%H%M.%S)" "$mark"
+# macOS's date, else Linux's: the script's own test runs on Linux too.
+touch -t "$(date -r "$started" +%Y%m%d%H%M.%S 2>/dev/null || date -d "@$started" +%Y%m%d%H%M.%S)" "$mark"
 find "$from" -iname '*.ips' -newer "$mark" -exec cp -p {} "$out"/ \; 2>/dev/null
 echo "kept since the job's start:"
 ls -l "$out"
