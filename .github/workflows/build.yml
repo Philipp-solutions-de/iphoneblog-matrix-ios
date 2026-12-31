@@ -116,6 +116,7 @@ jobs:
           scripts/test-ci-units-green.sh
           scripts/test-ci-xcode.sh
           scripts/test-ui-test-count.sh
+          scripts/test-crash-reports.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
@@ -384,16 +385,10 @@ jobs:
           TESTS: ${{ needs.pick.outputs.tests }}
           # "on": an idle helper Mac takes unit tests off shard 1 (docs/mac-runner.md, "A helper
           # Mac's unit tests"); Thorsten's switch, off unless the repository variable says on.
-          # A pull request, the nightly run (its own concurrency group) or a hand run on a
-          # branch: never a push (main, tags, releases), a tag, or a hand run on main, which
-          # uploads to TestFlight.
-          # A pull request's ref is refs/pull/<n>/merge: only a hand run must be on a branch
-          # (2026-12-28, the first trial run went past the helper; test-helper-jobs.py).
-          HELPER: >-
-            ${{ (github.event_name == 'pull_request' ||
-            (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
-            (inputs.nightly || github.ref != 'refs/heads/main')))
-            && vars.HELPER_SHARDS || '' }}
+          # Every run but the weekly one, which is on GitHub's Mac: main and release tags too
+          # (decided 2026-12-31). A smoke run and a fork's pull request get none
+          # (pick-runner.sh). Which kinds of run: test-helper-jobs.py.
+          HELPER: ${{ github.event_name != 'schedule' && vars.HELPER_SHARDS || '' }}
           MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
@@ -682,18 +677,11 @@ jobs:
         timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 
-      # The app's crash reports of the last hour: a test that ends with "Terminate …:0" crashed the
-      # app (PR #192), and the reports sit in the runner user's home, which we cannot read.
+      # The crash reports of the whole job (scripts/crash-reports.sh), also when it is green: a test
+      # whose first try crashed the app and whose second passed must not hide the crash.
       - name: Crash reports
-        if: ${{ failure() || (!cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure')) }}
-        run: |
-          mkdir -p build/crashes
-          # Every report of the last hour, any name or case: no report at all means a kill
-          # (watchdog, jetsam), not a crash. The listing shows what was there.
-          ls -lt "$HOME/Library/Logs/DiagnosticReports" 2>&1 | head -30 || true
-          find "$HOME/Library/Logs/DiagnosticReports" -iname '*.ips' -mmin -60 \
-            -exec cp {} build/crashes/ \; 2>/dev/null || true
-          ls -l build/crashes
+        if: always()
+        run: scripts/crash-reports.sh "${TESTS_STARTED:-}" build/crashes
 
       - name: Keep the logs
         if: always()

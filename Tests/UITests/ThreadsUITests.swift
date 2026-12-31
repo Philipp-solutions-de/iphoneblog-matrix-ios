@@ -31,27 +31,27 @@ final class ThreadsUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    /// Scrolls the channel towards older messages until the element is on screen.
-    /// On screen means inside the window, below the Threads row and above the composer; the list
-    /// keeps rows it has scrolled away, with frames outside.
-    private func scrollTo(_ target: XCUIElement, in app: XCUIApplication) {
-        // Inside the band between the header and the composer. A target below the band, such
-        // as a message just sent, needs a swipe up; one not loaded yet, a swipe down.
+    /// Scrolls until the element stands between the header and the composer, where a tap reaches it;
+    /// whether it does. One not loaded yet, or above, needs a swipe down; one below, a swipe up.
+    private func scrollTo(_ target: XCUIElement, in app: XCUIApplication) -> Bool {
+        let composer = app.textViews["room-message_composer"].firstMatch
         func place() -> Int {
             guard target.exists else { return -1 }
             let frame = target.frame, window = app.windows.firstMatch.frame
             if frame.minY <= window.minY + 160 { return -1 }
-            if frame.maxY >= window.maxY - 180 { return 1 }
+            // 24: the composer's field has a frame of its own around it.
+            if frame.maxY >= (composer.exists ? composer.frame.minY - 24 : window.maxY - 180) { return 1 }
             return 0
         }
         for _ in 0..<20 {
             switch place() {
-            case 0: return
+            case 0: return true
             case 1: app.swipeUp(velocity: .slow)
             default: app.swipeDown(velocity: .slow)
             }
             sleep(1) // older messages page in
         }
+        return place() == 0
     }
 
     func testThreadRowShowsCountAndOpensTheThread() throws {
@@ -100,8 +100,11 @@ final class ThreadsUITests: XCTestCase {
         try other.send("Tipptest danach 2", in: room)
         let app = try openChannel()
         let message = app.otherElements.matching(NSPredicate(format: "label == %@", text)).firstMatch
-        scrollTo(message, in: app)
-        XCTAssertTrue(message.exists, "message not found")
+        // Without this the test tapped wherever the message was, and said "a tap did not open the
+        // thread" (2026-12-28, after 20 swipes).
+        guard scrollTo(message, in: app) else {
+            return XCTFail("the message does not come between header and composer: \(message.exists ? "\(message.frame)" : "not there"); \(ScreenReport.make(app, "message-not-reached"))")
+        }
         message.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "a tap did not open the thread")
         sleep(2)
