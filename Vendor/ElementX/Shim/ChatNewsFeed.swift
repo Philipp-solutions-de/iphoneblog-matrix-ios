@@ -524,11 +524,11 @@ public nonisolated struct ChatNewsFeed {
                 guard rooms[id]?.receipts.contains(where: { $0.scope == scope && $0.eventID == eventID }) == false else { continue }
                 let time = time(of: eventID, room: id)
                 var receipt = ChatNews.Receipt(scope, eventID: eventID, time: time)
-                if case .thread = scope {
-                    // Mostly it does not matter when its event was: `missing` says where it does.
-                    if time == nil { receipt.sent = sent[eventID] }
-                } else if time == nil {
-                    needs.append(.time(room: id, event: eventID))
+                if time == nil {
+                    // What was written after it was sent is new all the same (hub#257).
+                    receipt.sent = sent[eventID]
+                    // For a thread it mostly does not matter when its event was: `missing` says where it does.
+                    if case .thread = scope {} else { needs.append(.time(room: id, event: eventID)) }
                 }
                 rooms[id]?.receipts.append(receipt)
             }

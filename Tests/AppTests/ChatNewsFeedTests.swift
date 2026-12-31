@@ -171,7 +171,7 @@ final class ChatNewsFeedTests: XCTestCase {
         var feed = ChatNewsFeed(userID: me)
         let needs = feed.sync(answer([event(50)], initial: true, receipts: [(20, "main", 40)]))
         XCTAssertTrue(needs.contains(.time(room: room, event: "$20")), "\(needs)")
-        XCTAssertEqual(feed.rooms[room]?.receipts, [.init(.main, eventID: "$20", time: nil)], "unknown until then")
+        XCTAssertEqual(feed.rooms[room]?.receipts, [.init(.main, eventID: "$20", time: nil, sent: at(40))], "unknown until then")
         var gone = feed
         feed.time(at(20), of: "$20")
         XCTAssertEqual(feed.rooms[room]?.receipts.first?.time, at(20))

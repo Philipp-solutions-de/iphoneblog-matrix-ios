@@ -23,6 +23,8 @@ final class ChatNewsRoomAskTests: XCTestCase {
         var ignored: [String] = []
         var muted: [String] = []
         var failures: [String: Error] = [:]
+        /// Events no page and no answer holds, by their time.
+        var known: [String: Int] = [:]
         var log: [String] = []
         /// Called before each answer.
         var watch: ((String) -> Void)?
@@ -82,6 +84,7 @@ final class ChatNewsRoomAskTests: XCTestCase {
                 answer = ["notifications": all.map { ["room_id": $0.0, "ts": time($0.1), "event": served($0.1, in: $0.0), "actions": ["notify"], "read": false] as [String: Any] }]
             case "event":
                 let wanted = path.components(separatedBy: "/event/").last?.removingPercentEncoding
+                if let time = wanted.flatMap({ known[$0] }) { answer = ["event_id": wanted ?? "", "origin_server_ts": time]; break }
                 guard let event = events.first(where: { self.id($0) == wanted }) else { throw Refusal(status: 404) }
                 answer = served(event, in: id)
             default: throw Refusal(status: 404)
@@ -873,6 +876,33 @@ final class ChatNewsRoomAskTests: XCTestCase {
         await started.loader.refresh()
         XCTAssertEqual(started.store.mark(roomID: Self.room), .dot, "after a start")
         XCTAssertEqual(cards(started.store), ["room"])
+    }
+
+    /// Read on another device up to an event this one does not have, and the server does not say when that
+    /// was: a post from after that reading is new all the same, not only a reply in a thread. One from
+    /// before it may be read, and shows once the server has answered.
+    func testC1ANewPostIsNewThoughTheTimeOfTheLastReceiptIsNotKnown() async {
+        for thread in ["main", nil] {
+            server = Server()
+            readRoom()
+            let app = session()
+            await app.loader.refresh()
+            // Receipts here are sent at second 9000.
+            server.failures["event"] = Server.Refusal(status: 500)
+            server.receipts[Self.room] = [(500, thread)]
+            server.add([Self.event(800)])
+            await app.loader.refresh()
+            XCTAssertEqual(cards(app.store), [], "read or not, nobody knows")
+            server.add([Self.event(9001), Self.event(9002, in: 1)])
+            await app.loader.refresh()
+            XCTAssertEqual(cards(app.store), ["$1", "room"], thread ?? "all")
+            XCTAssertEqual(app.store.newCount(roomID: Self.room, root: nil), 1)
+            // The answer comes: read up to second 500.
+            server.failures = [:]
+            server.known["$500"] = 500_000
+            await app.loader.refresh()
+            XCTAssertEqual(app.store.newCount(roomID: Self.room, root: nil), 2)
+        }
     }
 
     /// What does take it away, as the rules have it.
