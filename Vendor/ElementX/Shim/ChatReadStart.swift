@@ -230,6 +230,22 @@ public final class ChatReadStart: @unchecked Sendable {
         return .notFound
     }
 
+    /// The first new post for the reader's tap, as soon as anybody knows it, at the latest when the marks have
+    /// asked for all they lack. They say what they know only then, seconds later on a slow server; an open
+    /// thread has its own answer long before (ios#626).
+    /// - Parameter asking: the marks' requests. They go on when this is back earlier.
+    @MainActor
+    static func firstNew(in place: ChatNewsStore.Place, while asking: Task<Void, Never>) async -> String? {
+        func known() -> String? {
+            if case .firstNew(let eventID) = ChatNewsStore.shared.opening(roomID: place.roomID, root: place.root) { return eventID }
+            return ChatMissingReplies.of(place)?.firstNew
+        }
+        while known() == nil, ChatVisits.shared.visits[place]?.rule.arrival == .fallback {
+            if await ChatOpeningWait.answer(within: .milliseconds(100), { await asking.value }) != nil { break }
+        }
+        return known()
+    }
+
     /// The messages after the receipt's event (about 50; a room further behind opens on the
     /// oldest of these that is someone else's).
     private static func eventsAfter(client: Client, roomID: String, eventID: String) async -> [Event]? {

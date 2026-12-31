@@ -182,7 +182,7 @@ verdicts go into the job summary, an annotation each, and `build/red-alone.txt` 
 artifact.
 
 **Green alone blocks nothing** (#638). When every red test of a job was green alone, the job ends
-green, with the warning "Green with unsteady tests" that names them; each goes on the list in #694,
+green, with the warning "Green with unsteady tests" that names them; each goes on the list in #638,
 and one that is there twice within 7 days is repaired or deleted. The job stays red with more than
 three such tests, a red sign-in test, a crash, a test over its time limit, a step stopped at its
 limit, a test that never ran, or a repeat that gave no result. A run of named tests forgives none.
@@ -284,7 +284,11 @@ slot 2 uses "iPhone 17 Pro (slot 2)", one in slot 3 "iPhone 17 Pro (slot 3)", cr
 newest runtime the first time (`simulator-slot.sh held` gives the number, `simulator-slot.sh
 device <udid>` records the simulator in the slot, so giving the slot back shuts down only that
 one). `DEVICE=<udid>` or `DEVICE_NAME` still win, and without a slot (CI, a Mac without the
-shared directory) the name stays the device type. `UNIT_ONLY=Class[/test]` runs a part of the
+shared directory) the name stays the device type. `build.sh test` resets the keychain and the
+app's settings first, as `ui` does, because the UI tests leave the app signed in; it does so only on
+a slot's simulator and stops with a message on any other (`simulator_is_own`). A Mac without slots
+names one: `DEVICE_NAME="iPhone 17 Pro (slot 1)"`. Every action that boots a
+simulator refuses the owner's own two, by udid or name (`simulator_not_private`). `UNIT_ONLY=Class[/test]` runs a part of the
 unit tests, as `UI_ONLY` does for the UI tests. `perf.sh` and `store-screenshots.sh` take their
 simulator the same way (#406): perf "iPhone 17 Pro (slot 2)", the store shots "iPhone 17 Pro Max
 (slot 2)" or "iPad Pro 13-inch (M5) (slot 2)". One block does it for all three,

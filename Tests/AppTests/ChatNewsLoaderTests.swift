@@ -236,6 +236,82 @@ final class ChatNewsLoaderTests: XCTestCase {
         XCTAssertEqual(store.newCount(roomID: room, root: nil), 2)
     }
 
+    /// ios#626: who taps "Zum ersten Neuen" after a request failed, asks for the older posts again. A
+    /// direct message is a room like any other here.
+    func testARoomWantedAgainAfterAFailureAsksAgain() async {
+        var first = sync([event(40)], pos: "1", receipt: (10, "main"), base: 5)
+        first["rooms"] = [room: (first["rooms"] as? [String: [String: Any]] ?? [:])[room]!.merging(["limited": true, "prev_batch": "a"]) { $1 }]
+        server.answers = ["POST sync": [.success(first)], "threads": [.success(threads([]))], "event": [.success(event(10))],
+                          "messages": [.failure(URLError(.networkConnectionLost))]]
+        await assertAsksAgain("messages", root: nil, then: ["chunk": [event(20), event(10)]])
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 2)
+    }
+
+    /// The same in a thread, for its replies.
+    func testAThreadWantedAgainAfterAFailureAsksAgain() async {
+        let latest: [String: Any] = ["m.relations": ["m.thread": ["count": 3, "latest_event": event(40, in: 10)]]]
+        server.answers = ["POST sync": [.success(sync([event(10)], pos: "1", base: 5))],
+                          "threads": [.success(["chunk": [event(10).merging(["unsigned": latest]) { $1 }]])],
+                          "replies": [.failure(URLError(.networkConnectionLost))]]
+        await assertAsksAgain("replies", root: "$10", then: ["chunk": [event(40, in: 10), event(30, in: 10), event(20, in: 10)]])
+        XCTAssertEqual(store.newCount(roomID: room, root: "$10"), 3)
+    }
+
+    private func assertAsksAgain(_ request: String, root: String?, then answer: [String: Any], line: UInt = #line) async {
+        let loader = loader(), place = ChatNewsStore.Place(roomID: room, root: root)
+        func asked() -> Int { server.log.count { $0 == request } }
+        await loader.refresh()
+        await loader.want(place)
+        let before = asked()
+        XCTAssertGreaterThan(before, 0, "void: it was not asked for", line: line)
+        var tapped: [String] = []
+        loader.isTapped = { tapped.append($0 + " " + $1) }
+        await loader.want(place)
+        XCTAssertEqual(asked(), before, "the screen itself asks once", line: line)
+        await loader.askAgain(place)
+        XCTAssertEqual(asked(), before + 1, "a tap asks nothing", line: line)
+        XCTAssertEqual(tapped.count, 1, "the app's own pause would hold the tap's request back, or others go through with it", line: line)
+        XCTAssertTrue(tapped.first?.contains(root == nil ? "/messages?" : "/m.thread?") == true, "\(tapped)", line: line)
+        server.answers[request] = [.success(answer)]
+        await loader.askAgain(place)
+        XCTAssertEqual(asked(), before + 2, "a tap after the server is back asks nothing", line: line)
+        await loader.askAgain(place)
+        XCTAssertEqual(asked(), before + 2, "all is there: nothing more to ask", line: line)
+    }
+
+    /// Taps while a request runs wait for it: one at a time, and what they asked for comes with it.
+    func testTapsDuringARequestSendNoSecondOne() async {
+        var first = sync([event(40)], pos: "1", receipt: (10, "main"), base: 5)
+        first["rooms"] = [room: (first["rooms"] as? [String: [String: Any]] ?? [:])[room]!.merging(["limited": true, "prev_batch": "a"]) { $1 }]
+        server.answers = ["POST sync": [.success(first)], "threads": [.success(threads([]))], "event": [.success(event(10))],
+                          "messages": [.failure(URLError(.networkConnectionLost)), .success(["chunk": [event(20), event(10)]])]]
+        let loader = loader(), place = ChatNewsStore.Place(roomID: room, root: nil)
+        await loader.refresh()
+        let before = server.log.count
+        server.holds = true
+        server.gate = nil
+        let taps = (1...3).map { _ in Task { await loader.askAgain(place) } }
+        for _ in 0..<1000 where server.gate == nil { await Task.yield() }
+        XCTAssertEqual(server.log.count, before + 1, "\(server.log)")
+        server.holds = false
+        server.gate?.resume()
+        for tap in taps { await tap.value }
+        XCTAssertEqual(server.log.dropFirst(before).count { $0 == "messages" }, 1, "\(server.log)")
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 2)
+    }
+
+    func testFailuresWithinOnePauseCountOnce() {
+        var pause = RetryPause()
+        XCTAssertEqual(pause.length, .seconds(5))
+        XCTAssertEqual(pause.length, .seconds(5), "asked for again before it is over")
+        pause.isOver()
+        XCTAssertEqual(pause.length, .seconds(10))
+        for _ in 0..<20 { pause.isOver() }
+        XCTAssertEqual(pause.length, .seconds(300))
+        pause.reset()
+        XCTAssertEqual(pause.length, .seconds(5))
+    }
+
     func testLaterItAsksOnlyForWhatCameSince() async {
         server.answers = ["POST sync": [.success(sync([event(10)], pos: "1", base: 5)), .success(sync([event(41, in: 10)], pos: "2", initial: false))],
                           "threads": [.success(threads([]))]]

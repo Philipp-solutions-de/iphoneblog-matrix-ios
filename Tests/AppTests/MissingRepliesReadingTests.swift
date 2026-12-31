@@ -263,6 +263,40 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 0)
     }
 
+    /// The reply is filled in, and the list has no row for it yet: the thread does not give its place up. It did when
+    /// it looked just then, and stayed at the end with all the replies there.
+    func testTheThreadWaitsForTheRowOfAReplyFilledIn() async {
+        var hasRow = false, isThere = false
+        server.answer = .refused
+        open([0, 100, 160], at: .notFound)
+        ChatVisits.shared.ways[place] = { [place] in
+            ChatThreadPlace.load($0, of: place, isThere: { hasRow }, isComplete: { true }, older: { true }, then: { isThere = true })
+        }
+        await until("the second refusal") { self.server.asked > 1 }
+        look()
+        XCTAssertEqual(rule?.arrival, .fallback)
+        server.answer = .names(1...160)
+        await until("the replies") { self.shown.contains(101) }
+        await rest()
+        await rest()
+        XCTAssertEqual(rule?.target, "$101", "given up while its row was on the way")
+        XCTAssertFalse(isThere)
+        hasRow = true
+        await until("the first new reply") { isThere }
+        XCTAssertEqual(read, 0)
+    }
+
+    /// One that nobody knows of is not waited for.
+    func testTheThreadGivesUpAReplyThatIsNowhere() async {
+        open(81...100, at: .end)
+        await until("the answer") { self.hold == .no }
+        ChatVisits.shared.goes(place, to: "$999", as: .readPosition)
+        ChatThreadPlace.load("$999", of: place, isThere: { false }, isComplete: { true }, older: { true })
+        await rest()
+        XCTAssertNil(rule?.target)
+        XCTAssertEqual(rule?.arrival, .fallback)
+    }
+
     /// The thread stands at its first new reply, and those on screen are read before the server has
     /// answered: its answer names one further down, and the list stays. It went there, and eight new
     /// replies nobody had looked at yet were gone from the screen, read.
@@ -316,6 +350,43 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(rule?.arrival, .fallback)
         look()
         tug()
+        XCTAssertEqual(read, 0)
+    }
+
+    /// "Zum ersten Neuen" after a refusal (ios#626): the thread's own answer is enough for the tap. The marks
+    /// still ask for other places, and tell nobody before they are through.
+    func testTheTapGoesOnceTheThreadKnowsItsFirstNewReply() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        tug()
+        let marks = Task { while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) } }
+        var found: String?, isBack = false
+        let tap = Task {
+            found = await ChatReadStart.firstNew(in: place, while: marks)
+            isBack = true
+        }
+        await rest()
+        XCTAssertFalse(isBack, "nobody knows it yet")
+        server.answer = .names(1...160)
+        replies?.retry()
+        await until("the first new reply") { isBack }
+        XCTAssertEqual(found, "$101")
+        XCTAssertEqual(read, 0, "the wait reads")
+        marks.cancel()
+        await tap.value
+    }
+
+    /// The marks are through and know nothing either: the tap ends, and the list stays.
+    func testTheTapEndsWithTheMarksWhenNobodyKnows() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        let found = await ChatReadStart.firstNew(in: place, while: Task { })
+        XCTAssertNil(found)
+        XCTAssertEqual(rule?.arrival, .fallback)
         XCTAssertEqual(read, 0)
     }
 

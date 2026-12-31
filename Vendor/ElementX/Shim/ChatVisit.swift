@@ -1096,17 +1096,27 @@ extension RoomTimelineItemType {
 enum ChatThreadPlace {
     static func load(_ eventID: String, of place: ChatNewsStore.Place, in controller: TimelineControllerProtocol,
                      then: (@MainActor () -> Void)? = nil) {
+        load(eventID, of: place, isThere: { controller.timelineItems.contains { $0.id.eventID == eventID } },
+             isComplete: { !controller.timelineItems.isEmpty && controller.paginationState.backward == .endReached },
+             older: { if case .success = await controller.paginateBackwards(requestSize: 50) { true } else { false } }, then: then)
+    }
+
+    /// - Parameters:
+    ///   - isThere: the list has the reply's row.
+    ///   - isComplete: the thread's own copy has nothing older.
+    static func load(_ eventID: String, of place: ChatNewsStore.Place, isThere: @escaping @MainActor () -> Bool,
+                     isComplete: @escaping @MainActor () -> Bool, older: @escaping @MainActor () async -> Bool, then: (@MainActor () -> Void)? = nil) {
         Task {
             for _ in 0..<80 {
                 guard ChatVisits.shared.visits[place]?.rule.target == eventID else { return }
-                if controller.timelineItems.contains(where: { $0.id.eventID == eventID }) { then?(); return }
+                if isThere() { then?(); return }
                 // Not on the phone, but on its way (hub#203).
                 if ChatMissingReplies.of(place)?.isLoading(eventID) == true {
                     ChatVisits.shared.isLoading(place)
-                } else if !controller.timelineItems.isEmpty, controller.paginationState.backward == .endReached {
+                } else if isComplete() {
                     break
                 }
-                if case .success = await controller.paginateBackwards(requestSize: 50) { ChatVisits.shared.isLoading(place) }
+                if await older() { ChatVisits.shared.isLoading(place) }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             ChatVisits.shared.gaveUp(place, on: eventID)
@@ -1152,9 +1162,10 @@ struct ChatTimelineButtons: View {
             let isAtEnd = !context.viewState.shouldShowScrollToBottomButton
             let count = news.newCount(roomID: place.roomID, root: place.root)
             VStack {
-                if visits.visits[place]?.rule.arrival == .fallback,
-                   news.sureOpening(roomID: place.roomID, root: place.root) != .end {
-                    belowDate { pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew") { goToFirstNew(place) } }
+                // While it looks or loads, also once the place is known: the reader sees that it works on it (ios#626).
+                if isSearching || visits.visits[place]?.rule.arrival == .fallback
+                    && news.sureOpening(roomID: place.roomID, root: place.root) != .end {
+                    belowDate { pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew", isBusy: isSearching) { goToFirstNew(place) } }
                         .disabled(isSearching)
                 } else if isAtEnd, place.root == nil, count == 0, case let threads = news.threadsWithNews(roomID: place.roomID),
                           let first = threads.first {
@@ -1183,9 +1194,14 @@ struct ChatTimelineButtons: View {
         }
     }
 
-    private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+    /// - Parameter isBusy: a spinner stands in the icon's place.
+    private func pill(_ title: String, icon: String, id: String, isBusy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label { Text(title) } icon: {
+                Image(systemName: icon)
+                    .opacity(isBusy ? 0 : 1)
+                    .overlay { if isBusy { ProgressView().controlSize(.small) } }
+            }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ChatKitStyle.current.colors.news)
                 .padding(.horizontal, 16)
@@ -1194,6 +1210,7 @@ struct ChatTimelineButtons: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+        .accessibilityValue(isBusy ? "Lädt" : "")
         .accessibilityIdentifier(id)
     }
 
@@ -1210,17 +1227,35 @@ struct ChatTimelineButtons: View {
         .transition(.opacity)
     }
 
+    /// So long at least a tap that finds nothing holds the button: tapping fast is no flood of requests.
+    private static let pause: Duration = .seconds(2)
+
     private func goToFirstNew(_ place: ChatNewsStore.Place) {
         guard !isSearching else { return }
         isSearching = true
         Task {
             defer { isSearching = false }
-            guard let start = await ChatKitAccount.session?.start(of: place) else { return }
+            // What is missing is asked for at once, not only when the next try is due (ios#626).
+            let asked = Task { await news.askAgain(place) }
+            // The thread asks for its replies by itself. While it has none, it does not know where the new
+            // ones begin, and the button came back at the first new reply.
+            ChatMissingReplies.of(place)?.retry()
+            let pause = Task { try? await Task.sleep(for: Self.pause) }
+            guard var start = await ChatKitAccount.session?.start(of: place) else { return }
+            if start == .notFound {
+                // The request may take longer than a room waits to open; the button shows it until then.
+                if let eventID = await ChatReadStart.firstNew(in: place, while: asked) { start = .at(eventID) } else { _ = await pause.value }
+            }
+            // Found otherwise, or left, meanwhile.
+            guard visits.visits[place]?.rule.arrival == .fallback else { return }
             switch start {
             case .at(let eventID):
                 _ = ChatReadStart.shared.start(eventID)
                 ChatVisits.shared.goes(place, to: eventID, as: .readPosition)
                 visits.ways[place]?(eventID)
+                // There, given up, or left. The room gives up after 20 s by itself (`gaveUp`).
+                for _ in 1...250 where visits.visits[place]?.rule.target == eventID { try? await Task.sleep(for: .milliseconds(100)) }
+                if visits.visits[place]?.rule.arrival == .fallback || ChatMissingReplies.lacks(place) { _ = await pause.value }
             case .end: context.send(viewAction: .scrollToBottom)
             case .notFound: break // the button stays
             }

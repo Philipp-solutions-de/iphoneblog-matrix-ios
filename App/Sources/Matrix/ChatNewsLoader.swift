@@ -28,6 +28,9 @@ final class ChatNewsLoader {
     var blockedAnswered: ((Set<String>) -> Void)?
     /// A room or thread opened and not all it needs could be asked for (`want`).
     var leftOpen: () -> Void = { }
+    /// Told before a request the reader asked for by a tap: it goes out though the app's own requests
+    /// wait after a failure (`RequestPause`).
+    var isTapped: (_ method: String, _ path: String) -> Void = { _, _ in }
 
     private var feed: ChatNewsFeed
     private var position: String?
@@ -39,6 +42,8 @@ final class ChatNewsLoader {
     private var hasFailed = false
     /// `ChatNewsStore.timesBehind` when the last answer was asked for.
     private var asked = 0
+    /// What the reader's tap asks for, until its turn comes; then the next request is the tap's.
+    private var tapped: ChatNewsFeed.Need?, isNextTapped = false
     /// Where the joins found are kept (`ChatNewsFeed.Join`).
     private let defaults: UserDefaults?
     private static let joinsPrefix = "chatkit.joins"
@@ -100,6 +105,35 @@ final class ChatNewsLoader {
         isRunning = false
         if again { await refresh() }
         if isIncomplete, !stopped { leftOpen() }
+    }
+
+    /// The reader taps "Zum ersten Neuen" (ios#626): what is missing is asked for now, also when that
+    /// failed before and the next try is planned for later. Never two requests at a time: while one
+    /// runs, this waits for its turn. Back once there is an answer, or none.
+    func askAgain(_ place: ChatNewsStore.Place) async {
+        guard !stopped else { return }
+        // Nothing is known of the room itself yet.
+        guard feed.rooms[place.roomID] != nil else {
+            if !isRunning { isNextTapped = true }
+            await refresh()
+            return await wait { !isRunning }
+        }
+        guard let need = feed.want(room: place.roomID, root: place.root, again: true) else { return }
+        open.removeAll { $0 == need }
+        open.insert(need, at: 0)
+        tapped = need
+        await wait { !isRunning || !open.contains(need) }
+        // Here by now, or what ran before it failed and it had no turn.
+        guard !isRunning, open.contains(need), !stopped else { return }
+        isRunning = true
+        await work()
+        isRunning = false
+        if again { await refresh() }
+        if isIncomplete, !stopped { leftOpen() }
+    }
+
+    private func wait(until isDone: () -> Bool) async {
+        while !stopped, !Task.isCancelled, !isDone() { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     func stop() { stopped = true }
@@ -180,6 +214,7 @@ final class ChatNewsLoader {
 
     /// What more it needs; nil when the server could not be asked.
     private func fetch(_ need: ChatNewsFeed.Need) async -> [ChatNewsFeed.Need]? {
+        if need == tapped { (tapped, isNextTapped) = (nil, true) }
         let room = "/rooms/" + Self.segment(need.room)
         func from(_ token: String?) -> String { token.map { "&from=" + Self.query($0) } ?? "" }
         do {
@@ -237,6 +272,7 @@ final class ChatNewsLoader {
     }
 
     private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+        if isNextTapped { isNextTapped = false; isTapped(method, path) }
         let data = try await api(method, path, body.map { try JSONSerialization.data(withJSONObject: $0) })
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }

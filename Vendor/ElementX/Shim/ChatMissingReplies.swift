@@ -281,6 +281,9 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     /// The server has named the thread's replies since the thread opened or the app came back, and the
     /// first new one is known.
     private var isAnswered = false
+    /// The first new reply, once an answer names it. The reader may have the list by then, and it stays where
+    /// it is; "Zum ersten Neuen" goes there (`ChatReadStart.firstNew`).
+    private(set) var firstNew: String?
     /// It gave no answer at least once.
     private var hasFailed = false
     /// The replies were refused, and some are still missing: until none is, the thread says so.
@@ -348,6 +351,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
 
     private func askNow() {
         asking?.cancel()
+        firstNew = nil
         let (roomID, root) = (place.roomID, root)
         asking = Task { [weak self] in
             for round in 1... {
@@ -493,6 +497,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     private func findFirstNew(in fetched: ChatThreadActivity.Fetched) async {
         let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root, answer: fetched)
         guard !isClosed, !Task.isCancelled, ChatVisits.shared.visits[place] != nil else { return }
+        firstNew = start.eventID
         if start == .end {
             _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
             return
@@ -571,9 +576,11 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     // MARK: Which are missing
 
     /// Whether the reply is known and on its way (ChatThreadPlace waits for it): a request runs,
-    /// or none has failed yet. Between two tries the reader is not kept waiting.
+    /// or none has failed yet. Between two tries the reader is not kept waiting. Filled in, it is still on
+    /// its way: the list builds its rows a moment later. Asked just then, the thread gave its place up
+    /// and stayed at the end, with all the replies there (ios#640).
     func isLoading(_ eventID: String) -> Bool {
-        (loading != nil || here.failures == 0) && missing.contains { $0.id == eventID }
+        Self.ids(itemProxies).contains(eventID) || (loading != nil || here.failures == 0) && missing.contains { $0.id == eventID }
     }
 
     /// The thread shows once the replies known to be missing are here, so the list does not move
