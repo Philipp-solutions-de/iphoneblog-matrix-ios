@@ -45,6 +45,9 @@ public nonisolated struct ChatNewsFeed {
         public let date: Date
     }
     public private(set) var edits: [String: Edit] = [:]
+    /// Per room what the server said is deleted, by whomever, whether it is known here or not: the SDK
+    /// can lose a deletion in a thread (`ChatDeletedReplies`, ios#577).
+    public private(set) var deleted: [String: Set<String>] = [:]
 
     /// Server times fetched for receipts (`time`), and what the receipts say themselves.
     private var times: [String: Date] = [:]
@@ -622,11 +625,13 @@ public nonisolated struct ChatNewsFeed {
         newestEvent = max(newestEvent ?? date, date)
         let content = event["content"] as? [String: Any] ?? [:]
         let isDeleted = (event["unsigned"] as? [String: Any])?["redacted_because"] != nil
+        if isDeleted { deleted[id, default: []].insert(eventID) }
         if place(of: eventID, in: room) != nil {
             if isDeleted { delete(eventID, in: id) }
             return
         }
         if event["type"] as? String == "m.room.redaction", let target = content["redacts"] as? String ?? event["redacts"] as? String {
+            deleted[id, default: []].insert(target)
             delete(target, in: id)
         }
 
