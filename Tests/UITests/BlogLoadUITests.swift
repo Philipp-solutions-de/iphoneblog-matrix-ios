@@ -117,7 +117,10 @@ final class BlogLoadUITests: XCTestCase {
                                  "the last card ends at \(lowest), under the mini player from \(mini.frame.minY)")
 
         // A thread: its reply field sits above the mini player.
-        try XCTUnwrap(cards.allElementsBoundByIndex.last { $0.isHittable && $0.frame.maxY <= mini.frame.minY }, "no card to tap").tap()
+        // One of #Allgemein's: earlier tests took their rooms out of #one, and those do not open.
+        try XCTUnwrap(cards.allElementsBoundByIndex.last {
+            $0.isHittable && $0.frame.maxY <= mini.frame.minY && $0.label.hasPrefix("#Allgemein")
+        }, "no card to tap").tap()
         let reply = app.textViews["Antworten…"]
         XCTAssertTrue(reply.waitForExistence(timeout: 60), "no reply field in the thread")
         sleep(1)
