@@ -545,8 +545,9 @@ jobs:
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists; a run of
       # named tests is the same with the tests its starter named.
       # **A red test does not hide the others** (#638): the sign-in and UI tests run after a red
-      # unit test too, as long as the simulator launched the app. The red step still makes the
-      # job red, so the run stays red.
+      # unit test too, as long as the simulator launched the app. The three steps with tests carry
+      # continue-on-error, and "Red tests, once more alone" then says whether the job is red: it
+      # runs whenever one of them failed, and only tests that are green alone let it pass.
       # With a helper Mac at work (docs/mac-runner.md, "A helper Mac's unit tests") only the unit
       # tests that never run there come first; the others follow the UI tests, if still needed.
       # Not with named tests on GitHub's Mac: closely timed ones turn red there for its speed alone,
@@ -555,6 +556,7 @@ jobs:
       # green already ("Send the shards" names the run); the same for the sign-in test.
       - name: Unit tests
         id: unit
+        continue-on-error: true
         if: matrix.shard == 1 && inputs.where != 'hosted' && needs.shards.outputs.units-green != 'yes'
         timeout-minutes: 30
         env:
@@ -584,6 +586,7 @@ jobs:
 
       - name: UI tests
         id: ui
+        continue-on-error: true
         if: ${{ !cancelled() && steps.enumerate.outcome == 'success' }}
         timeout-minutes: 90
         run: |
@@ -600,6 +603,7 @@ jobs:
       # they run here and this run's verdict is our Mac's.
       - name: The other unit tests, unless green on a helper Mac
         id: unit-rest
+        continue-on-error: true
         if: >-
           ${{ !cancelled() && matrix.shard == 1 && needs.shards.outputs.helper == 'yes' &&
           (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
@@ -614,11 +618,15 @@ jobs:
       # **A red test runs once more, alone** (#638), here at the end of its own job: a rerun of
       # the job could start only once the whole run had ended, hours later on a full run. The
       # job summary and the run's page then say per test "red alone", "unsteady" or, for a test that
-      # started and gave no result, "aborted, no result". The red
-      # step above keeps the job red either way; what may pass is the release gate's decision.
+      # started and gave no result, "aborted, no result". **This step makes the job red**, unless
+      # every red test was green alone (at most three, no crash, nothing left unrun): then it
+      # warns with their names. The rules: scripts/red-alone.sh. Named tests are never forgiven.
       - name: Red tests, once more alone
         if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure') }}
         timeout-minutes: 30
+        env:
+          RED_STEPS: ${{ steps.unit.outcome == 'failure' && 'test' || '' }} ${{ steps.unit-rest.outcome == 'failure' && 'test-rest' || '' }} ${{ steps.ui.outcome == 'failure' && 'ui' || '' }}
+          RED_STAYS_RED: ${{ needs.pick.outputs.tests == 'only' && '1' || '' }}
         run: |
           set -a; . build/test-homeserver.env; set +a
           scripts/red-alone.sh
@@ -658,14 +666,14 @@ jobs:
       # Every screenshot of each failed test, from the result bundle: the Mac's bundles sit in
       # the walled-off `ci` home, so the artifact is the only way to see them.
       - name: Failure screenshots
-        if: failure()
+        if: ${{ failure() || (!cancelled() && steps.ui.outcome == 'failure') }}
         timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 
       # The app's crash reports of the last hour: a test that ends with "Terminate …:0" crashed the
       # app (PR #192), and the reports sit in the runner user's home, which we cannot read.
       - name: Crash reports
-        if: failure()
+        if: ${{ failure() || (!cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure')) }}
         run: |
           mkdir -p build/crashes
           # Every report of the last hour, any name or case: no report at all means a kill

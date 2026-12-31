@@ -83,7 +83,12 @@ run() {
     local verb="${*: -1}" filters=() arg
     if [[ "$verb" == test || "$verb" == test-without-building ]]; then
         for arg in "$@"; do [[ "$arg" == -only-testing:* ]] && filters+=("${arg#-only-testing:}"); done
-        python3 "$here/scripts/tests-ran.py" "$log" ${filters[@]+"${filters[@]}"} || (( status != 0 )) || status=1
+        # The marker tells red-alone.sh, which may turn the job green, that tests never ran.
+        rm -f "build/$name.not-run"
+        if ! python3 "$here/scripts/tests-ran.py" "$log" ${filters[@]+"${filters[@]}"}; then
+            touch "build/$name.not-run"
+            (( status != 0 )) || status=1
+        fi
     fi
     set -e
     return "$status"

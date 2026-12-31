@@ -252,6 +252,74 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertFalse(app.textViews["room-message_composer"].firstMatch.exists)
     }
 
+    /// Read under "Direkt", it stays in "Für dich" as read, also when the server has dropped its
+    /// notification (ios#686). On Stumm it goes.
+    func testAReadConversationStaysInForYou() throws {
+        let stage = try stage(), member = stage.rig.member
+        let room = try stage.stub.haveConversation(text)
+        let app = launch(stage)
+        openConversations(app)
+        let line = "Bleibt \(stage.rig.stamp)"
+        let event = try stage.rig.anna.send(line, in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "a message")
+        XCTAssertTrue(try member.notifiedEvents().contains(event), "the server does not list it")
+        find(app, "conversations.row").tap()
+        expectBadges(app, "foryou=0 icon=0", "after reading")
+        XCTAssertTrue(waitUntil(timeout: 90) { (try? member.notifiedEvents().contains(event)) == false }, "the server still lists it")
+
+        openForYou(app)
+        let rows = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.room' AND label CONTAINS %@", line))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "the read conversation is not in \"Für dich\"")
+        XCTAssertEqual(rows.count, 1, "it is there twice")
+        XCTAssertFalse(rows.firstMatch.label.contains("ungelesen"), rows.firstMatch.label)
+        XCTAssertFalse(app.buttons["foryou.markAllRead"].firstMatch.exists, "\"Alle gelesen\" with nothing unread")
+        XCTAssertEqual(badges(app), "foryou=0 icon=0", "it counts")
+        attach(app, "dm-read-stays")
+
+        // A new message makes the same row unread.
+        try stage.rig.anna.send("Neu \(line)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "a new message")
+        XCTAssertTrue(waitUntil(timeout: 20) { rows.count == 1 && rows.firstMatch.label.contains("1 ungelesene Nachricht") }, "not one unread row: \(rows.count)")
+
+        backToDirekt(app)
+        let row = find(app, "conversations.row")
+        if !row.waitForExistence(timeout: 5) { backToList(app) }
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "no list under \"Direkt\"")
+        row.press(forDuration: 1)
+        let mute = app.buttons["Stumm"].firstMatch
+        XCTAssertTrue(mute.waitForExistence(timeout: 10), "no Stumm")
+        mute.tap()
+        expectBadges(app, "foryou=0 icon=0", "muting reads it")
+        openForYou(app)
+        XCTAssertTrue(waitUntil(timeout: 30) { rows.count == 0 }, "a muted conversation is in \"Für dich\"")
+    }
+
+    /// Blocked on another device while the app was closed, with a message unread. After the restart there
+    /// is no number at any moment, whatever a slow connection brings first (ios#625).
+    func testSomeoneBlockedHasNoNumberWhenTheCountsComeFirst() throws {
+        let first = "/v3/sync?timeout=0", late = "/v3/notifications"
+        let stage = try stage(), member = stage.rig.member
+        let room = try stage.stub.haveConversation(text)
+        var app = launch(stage)
+        showDirekt(app)
+        try stage.rig.anna.send("Vorher \(stage.rig.stamp)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "before")
+        app.terminate()
+        try member.setAccountData("m.ignored_user_list", ["ignored_users": [stage.rig.anna.userID: [String: Any]()]])
+
+        // The device learns of the block with the sync, which is late too.
+        for part in ["simplified_msc3575/sync", late] { stage.proxy.delay(part, by: 8) }
+        for part in [first, late] { stage.proxy.count(part) }
+        app = launch(stage)
+        var seen: Set<String> = []
+        let end = Date.now + 35
+        while Date.now < end { seen.insert(badges(app)) }
+        stage.proxy.restore()
+        XCTAssertTrue(seen.contains("foryou=0 icon=0"), "no numbers to look at: \(seen.sorted())")
+        XCTAssertTrue(seen.isSubset(of: ["", "foryou=0 icon=0"]), "a number from someone blocked: \(seen.sorted())")
+        for part in [first, late] { XCTAssertGreaterThan(stage.proxy.counts(of: part), 0, "\(part) was never asked") }
+    }
+
     /// Stumm reads what there is, then nothing: no number, no dot, also when a message names the member.
     func testAMutedConversationSaysNothing() throws {
         let stage = try stage()
@@ -804,6 +872,55 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         stage.stub.refuse(403, "DE.IPHONEBLOG.DM_OFF")
         let note = tapAsk(launchOnProfile(stage))
         XCTAssertTrue(note.label.contains("empfängt keine Anfragen"), note.label)
+    }
+
+    /// A block from "Direkt" (her request's "Ablehnen und blockieren") and one from her profile
+    /// show at once in all three places: her post's mark in the room list, Für dich's number and
+    /// Direkt's request, through the app's one list of blocked people (ios#609).
+    func testABlockFromDirektShowsAtOnceEverywhere() throws { try blockShowsAtOnce(fromProfile: false) }
+    func testABlockFromTheProfileShowsAtOnceEverywhere() throws { try blockShowsAtOnce(fromProfile: true) }
+
+    private func blockShowsAtOnce(fromProfile: Bool) throws {
+        let stage = try stage()
+        _ = try stage.rig.anna.send("Erwähnung \(text)", in: stage.rig.room, mention: stage.rig.member.userID)
+        try stage.stub.ask(text)
+        let app = launch(stage)
+        let entry = stage.rig.roomEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isMarked(entry) }, "no mark for her post: the test proves nothing")
+        XCTAssertTrue(waitUntil(timeout: 60) { self.badges(app).hasPrefix("foryou=1 ") && self.badges(app).contains("direct=") },
+                      "before the block: \(badges(app))")
+        openConversations(app)
+        let requests = find(app, "conversations.requests")
+        XCTAssertTrue(requests.waitForExistence(timeout: 30), "no request")
+        requests.tap()
+        if fromProfile {
+            app.buttons["request.person"].tap()
+            let block = app.buttons["profile.block"]
+            XCTAssertTrue(block.waitForExistence(timeout: 60), "the profile did not open")
+            block.tap()
+            XCTAssertTrue(app.alerts.buttons["Blockieren"].waitForExistence(timeout: 10), "no question before blocking")
+            app.alerts.buttons["Blockieren"].tap()
+            XCTAssertTrue(waitUntil(timeout: 20) { (try? stage.rig.member.accountData("m.ignored_user_list"))
+                .flatMap { $0["ignored_users"] as? [String: Any] }?[stage.rig.anna.userID] != nil }, "not blocked on the server")
+            app.buttons["Fertig"].firstMatch.tap()
+        } else {
+            let decline = app.buttons["request.decline"]
+            XCTAssertTrue(decline.waitForExistence(timeout: 10), "no Ablehnen")
+            decline.tap()
+            let block = app.buttons["decline.block"]
+            XCTAssertTrue(block.waitForExistence(timeout: 10), "no Ablehnen und blockieren")
+            block.tap()
+        }
+        let way = fromProfile ? "profile" : "Direkt"
+        // At once: no reload, no new start, no waiting for the next sync to bring the list.
+        XCTAssertTrue(waitUntil(timeout: 10) { self.badges(app).hasPrefix("foryou=0 icon=0") && !self.badges(app).contains("direct=") },
+                      "\(way): Für dich or Direkt still count her: \(badges(app))")
+        if fromProfile { XCTAssertTrue(waitUntil(timeout: 10) { !requests.exists || !self.find(app, "request.person").exists }, "profile: the request stays") }
+        attach(app, "dm-block-\(way)-direkt")
+        if isWide(app) { tab("Foyer", app).tap() } else { tab("one", app).tap(); tab("one", app).tap() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 20), "\(way): the room list did not come back")
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isClear(entry) }, "\(way): her post still marks the room: \(entry.label)")
+        attach(app, "dm-block-\(way)-rooms")
     }
 
     /// Off on the server, or built without them: the app is as it was, also with an invitation open.

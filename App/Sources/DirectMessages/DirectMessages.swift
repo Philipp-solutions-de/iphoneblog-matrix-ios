@@ -88,6 +88,8 @@ final class DirectMessages: ObservableObject {
     private var asking: Task<Void, Never>?
     private var askingSwitch: Task<Void, Never>?
     private var looking: Task<Void, Never>?
+    /// Waits for the next request of this account to lapse.
+    private var lapsing: Task<Void, Never>?
     private var inFront = false
     private(set) var host: Host?
     private let isBuiltIn: Bool
@@ -135,6 +137,7 @@ final class DirectMessages: ObservableObject {
         inFront = false
         looking?.cancel()
         asking?.cancel()
+        lapsing?.cancel()
         host = nil
         answer = nil
         limits = nil
@@ -327,6 +330,25 @@ final class DirectMessages: ObservableObject {
         // Also while direct messages are off: receipts there stay private (ReceiptRule).
         if host != nil { SharedStorage.conversations = rooms }
         keep()
+        waitForLapse()
+    }
+
+    /// `waiting` leaves a lapsed request out by itself, but nobody would look at that moment (ios#621).
+    private func waitForLapse() {
+        lapsing?.cancel()
+        guard let host, let next = waiting.map(\.lapsesTS).min() else { return lapsing = nil }
+        lapsing = Task { [weak self] in
+            while !Task.isCancelled {
+                let left = Double(next) / 1000 - host.now().timeIntervalSince1970
+                guard left > 0 else { self?.lapsed(); return }
+                try? await Task.sleep(for: .seconds(left))
+            }
+        }
+    }
+
+    private func lapsed() {
+        objectWillChange.send()
+        waitForLapse()
     }
 
     func setBlocked(_ people: Set<String>) {
@@ -514,6 +536,7 @@ final class DirectMessages: ObservableObject {
     static func forget(userID: String) {
         Kept.forget(userID: userID)
         SharedStorage.conversations = []
+        SharedStorage.blockedUnread = 0
     }
 
     /// The last answer for this account, for a start without a network. Gone at sign-out.

@@ -70,6 +70,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatSteps.shared.reset()
         // Deleted accounts and erased thread replies (Konto löschen) of the last account.
         ChatKitDeletedAccounts.ids = []
+        ChatKitBlocked.shared.forget()
         ChatKitOwnProfile.set(userID: nil, displayName: nil)
         ChatErasedReplies.shared.reset()
         ChatThreadRenames.shared.reset()
@@ -150,6 +151,7 @@ final class ElementXChatScreens: ChatScreenProviding {
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
     func setDeletedAccounts(_ ids: Set<String>) { ChatKitDeletedAccounts.ids = ids }
+    func setBlockedAccounts(_ ids: Set<String>) { ChatKitBlocked.shared.set(ids) }
     func setOwnProfile(userID: String, displayName: String?) { ChatKitOwnProfile.set(userID: userID, displayName: displayName) }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
     func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {
@@ -248,6 +250,7 @@ final class HostAdapter: ChatKitHost {
         await host?.erasedReplies(roomID: roomID, rootEventID: rootEventID)
             .map { ChatErasedReply(eventID: $0.eventID, date: $0.date) } ?? []
     }
+    func waitToAskAgain(_ pause: Duration) async { await host?.waitToAskAgain(pause) }
 }
 
 /// "Noch keine Antworten. Schreib die erste." under an article discussion's header while its

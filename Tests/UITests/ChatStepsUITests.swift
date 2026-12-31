@@ -140,7 +140,7 @@ final class ChatStepsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Ausblenden"].exists)
         keep(app, "thread-swipe")
         follow.tap()
-        XCTAssertTrue(waitUntil { row.value as? String == "Du folgst" }, "the swipe did not set Folgen")
+        XCTAssertTrue(waitUntil { (row.value as? String ?? "").hasSuffix("Du folgst") }, "the swipe did not set Folgen: \(row.value ?? "")")
 
         row.tap()
         let header = app.buttons["thread.header"]

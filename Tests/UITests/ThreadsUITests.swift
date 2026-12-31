@@ -337,6 +337,9 @@ final class ThreadsUITests: XCTestCase {
         if button.waitForExistence(timeout: 2) { button.tap() }
     }
 
+    /// A row says who wrote in its thread, then "angepinnt" (ios#608).
+    private static let pinned = NSPredicate(format: "value == %@ OR value ENDSWITH %@", "angepinnt", ", angepinnt")
+
     /// A swipe to the right pins a thread: it moves to the top, says "angepinnt", and the pin is
     /// in the account data the web reads (asked for on 2026-12-05).
     func testASwipePinsAThreadOnTop() throws {
@@ -356,8 +359,7 @@ final class ThreadsUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen alt \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
         swipeAction(row, right: true, in: app)
-        let pinned = NSPredicate(format: "value == %@", "angepinnt")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: Self.pinned, object: row)], timeout: 15), .completed,
                        "the swipe did not pin the thread")
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen")).firstMatch
         XCTAssertTrue(first.label.contains("Pinnen alt \(stamp)"), "the pinned thread is not on top: \(first.label)")
@@ -371,7 +373,7 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["threads.section.recent"].exists, "no header Neueste beside Angeheftet")
 
         swipeAction(row, right: true, in: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "angepinnt"), object: row)], timeout: 15),
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSCompoundPredicate(notPredicateWithSubpredicate: Self.pinned), object: row)], timeout: 15),
                        .completed, "the second swipe did not unpin it")
 
         // The same from a long press.
@@ -379,7 +381,7 @@ final class ThreadsUITests: XCTestCase {
         let pin = app.buttons["Anpinnen"]
         XCTAssertTrue(pin.waitForExistence(timeout: 5), "no Anpinnen in the long press menu")
         pin.tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: Self.pinned, object: row)], timeout: 15), .completed,
                        "the long press menu did not pin it")
         // The pinned thread went to the top; in a list longer than the screen that is above what shows.
         for _ in 0..<5 where !row.isHittable { app.swipeDown() }
@@ -449,17 +451,16 @@ final class ThreadsUITests: XCTestCase {
         let threads = app.buttons["one.threads"]
         XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
         threads.tap()
-        let pinned = NSPredicate(format: "value == %@", "angepinnt")
         let oldRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Web-Pin alt \(stamp)")).firstMatch
         XCTAssertTrue(oldRow.waitForExistence(timeout: 60), "the web's pin of an older thread does not show")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: oldRow)], timeout: 15), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: Self.pinned, object: oldRow)], timeout: 15), .completed,
                        "the web's pin does not show as angepinnt")
 
         // The web pins another while the list is open.
         try me.setAccountData(type, ["pins": [pin(old, now), pin(live, now + 1000)], "web_only": "bleibt"])
         let liveRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Web-Pin live \(stamp)")).firstMatch
         XCTAssertTrue(liveRow.waitForExistence(timeout: 45), "a pin from the web does not show while the list is open")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: liveRow)], timeout: 15), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: Self.pinned, object: liveRow)], timeout: 15), .completed,
                        "the live pin does not show as angepinnt")
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Web-Pin")).firstMatch
         XCTAssertTrue(first.label.contains("Web-Pin live \(stamp)"), "the newest pin is not on top: \(first.label)")

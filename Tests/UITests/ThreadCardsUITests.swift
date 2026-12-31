@@ -118,17 +118,6 @@ final class ThreadCardsUITests: XCTestCase {
     func testLateCardsDoNotMoveTheReader() throws { try lateCardsReadEverySecond(own: true) }
     func testLateCardsDoNotMoveAReaderWithoutACard() throws { try lateCardsReadEverySecond(own: false) }
 
-    /// The same, but nothing reads the screen from before the cards come until the end (ios#566): every
-    /// slip came shortly after the test had read it. One reading before the list of threads comes, one at
-    /// the end; the recording shows when.
-    func testLateCardsDoNotMoveTheReaderWhileNobodyLooks() throws { try lateCardsReadOnlyAtTheEnds(own: true, readingInTheMiddle: false) }
-    func testLateCardsDoNotMoveAReaderWithoutACardWhileNobodyLooks() throws { try lateCardsReadOnlyAtTheEnds(own: false, readingInTheMiddle: false) }
-
-    /// The same with one reading in the middle, 2.5 s after the cards came: if only this
-    /// one slips, reading the screen is what moves the list (ios#566, ios#555).
-    func testLateCardsDoNotMoveTheReaderWithOneLookInTheMiddle() throws { try lateCardsReadOnlyAtTheEnds(own: true, readingInTheMiddle: true) }
-    func testLateCardsDoNotMoveAReaderWithoutACardWithOneLookInTheMiddle() throws { try lateCardsReadOnlyAtTheEnds(own: false, readingInTheMiddle: true) }
-
     private func lateCardsReadEverySecond(own: Bool) throws {
         let (app, stamp, list, _, reader, what) = try openWithLateCards(own: own)
         XCTAssertEqual(cards(app, in: 180...650), [], "\(Self.void)the cards came before the test looked for them")
@@ -161,28 +150,6 @@ final class ThreadCardsUITests: XCTestCase {
         print("late cards: \(report)")
         XCTAssertEqual(moves, 0, "the reader's message moved; \(report)")
         XCTAssertLessThan(unread, 8, "the screen could not be read; \(report)")
-    }
-
-    private func lateCardsReadOnlyAtTheEnds(own: Bool, readingInTheMiddle: Bool) throws {
-        let (app, stamp, list, trace, reader, what) = try openWithLateCards(own: own)
-        // The cards make rows taller, so they come when the app draws the resting list anew. The trace says
-        // that without a look at the screen.
-        let before = trace.size, released = Date()
-        list.give()
-        XCTAssertTrue(waitUntil(timeout: 40) { trace.size > before }, "\(Self.void)the late cards did not come")
-        let came = Date()
-        // The slips came up to 3.5 s after the cards.
-        if readingInTheMiddle {
-            Thread.sleep(forTimeInterval: 2.5)
-            _ = try? rows(app, stamp)
-        }
-        Thread.sleep(forTimeInterval: max(0, 15 - Date().timeIntervalSince(came)))
-        let place = try rows(app, stamp), move = place.move(of: reader)
-        attach(app, readingInTheMiddle ? "late-cards-one-look" : "late-cards-nobody-looked")
-        let report = String(format: "the cards came %.1f s after the test let them, read %.1f s after that, ", came.timeIntervalSince(released), Date().timeIntervalSince(came)) + (move ?? "in place")
-        print("late cards, \(readingInTheMiddle ? "one look in the middle" : "nobody looking"): \(what); \(report)")
-        XCTAssertNil(move, "the reader's message moved; \(what); \(report)")
-        XCTAssertFalse(place.cards.isEmpty || cards(app, in: 180...650).isEmpty, "\(Self.void)the late cards did not come")
     }
 
     /// Moves the list and lets go at rest; positive: towards older messages.

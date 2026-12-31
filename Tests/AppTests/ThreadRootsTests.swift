@@ -84,6 +84,60 @@ final class ThreadRootsTests: XCTestCase {
         XCTAssertEqual(count(again, "$a"), 3)
     }
 
+    /// Blocked on another device, with the app open or closed (ios#609): the server's list is another
+    /// one, so it is read again from its top, however fresh it is, and once.
+    func testABlockReadsTheListAgainOnce() async {
+        server = [("$a", thread(3, 5)), ("$b", thread(2, 9))]
+        var blocked: Set<String>? = []
+        let roots = start()
+        roots.blocked = { blocked }
+        roots.needs(roomID: room, since: at(60))
+        await settle(roots)
+        XCTAssertEqual(asked.count, 1)
+        blocked = ["@bert:test"]
+        server = [("$a", thread(1, 7)), ("$b", thread(2, 9))]
+        roots.needs(roomID: room, since: at(60))
+        await settle(roots)
+        XCTAssertEqual(asked.count, 2, "not read again after a block")
+        XCTAssertEqual(count(roots, "$a"), 1)
+
+        let again = start()
+        again.blocked = { nil }
+        again.needs(roomID: room, since: at(60))
+        await settle(again)
+        XCTAssertEqual(asked.count, 2, "asked although nobody said yet who is blocked")
+        blocked = []
+        server = [("$a", thread(3, 5)), ("$b", thread(2, 9))]
+        again.blocked = { blocked }
+        again.needs(roomID: room, since: at(60))
+        await settle(again)
+        XCTAssertEqual(asked.count, 3, "unblocked while the app was closed")
+        XCTAssertEqual(count(again, "$a"), 3)
+    }
+
+    /// Only the newest replier is in the list: a card asks for the others once per count (ios#608).
+    func testTheRepliersAreAskedForOncePerCount() async {
+        server = [("$a", thread(3, 5)), ("$one", thread(1, 6))]
+        let roots = start()
+        roots.needs(roomID: room, since: at(60))
+        await settle(roots)
+        func lacks(_ roots: Roots, _ root: String) -> Bool? { roots.thread(roomID: room, rootEventID: root)?.lacksRepliers }
+        XCTAssertEqual(lacks(roots, "$a"), true)
+        XCTAssertEqual(lacks(roots, "$one"), false, "the one reply is the newest one")
+        roots.note(roomID: room, rootEventID: "$a", count: 3, last: at(5), repliers: ["@bea:test", "@chris:test"])
+        roots.flush()
+        XCTAssertEqual(lacks(start(), "$a"), false, "asked again after a start")
+        clock += Roots.freshFor
+        roots.needs(roomID: room, since: at(60))
+        await settle(roots)
+        XCTAssertEqual(lacks(roots, "$a"), false, "the list, read again, forgot it")
+        server[0].thread = thread(4, 1)
+        clock += Roots.freshFor
+        roots.needs(roomID: room, since: at(60))
+        await settle(roots)
+        XCTAssertEqual(lacks(roots, "$a"), true, "a new reply can be somebody else's")
+    }
+
     /// The app closed and opened again without a connection: the cards are there, with the last count.
     func testTheListIsThereWithoutAConnection() async {
         server = [("$a", thread(3, 5)), ("$b", thread(12, 500))]

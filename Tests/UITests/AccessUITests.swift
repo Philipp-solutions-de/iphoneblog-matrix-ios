@@ -84,7 +84,9 @@ final class AccessUITests: XCTestCase {
         save(app, "article-video-before-the-refusal")
 
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended, "the app is still in front")
+        // Not the app's state: on an iPad the video goes on in Picture in Picture, and XCUITest calls the app in front
+        // all that time. That the app was away shows at the end, when #one says that the episodes were refused.
+        sleep(2)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the app is not back in front")
         assertStays(for: 8, "the refusal closed the article's video") { title.exists }
@@ -94,9 +96,13 @@ final class AccessUITests: XCTestCase {
         app.swipeDownTheVideo()
         if RedDotsRig.isPad { app.buttons["Mediathek"].firstMatch.tap() } else { app.tabBars.buttons["one"].firstMatch.tap() }
         XCTAssertTrue(app.descendants(matching: .any)["one.videos.notice"].waitForExistence(timeout: 20), "the episodes were not refused")
-        let close = app.buttons["miniplayer.close"]
-        XCTAssertTrue(close.exists, "the article's video is gone from the mini player")
-        close.tap()
+        // On an iPad the video plays on in Picture in Picture, and beside that small window there is no mini player
+        // (MiniPlayerHost.isShown). The window is the system's: the test cannot see it, its pictures show it.
+        if !RedDotsRig.isPad {
+            let close = app.buttons["miniplayer.close"]
+            XCTAssertTrue(close.exists, "the article's video is gone from the mini player")
+            close.tap()
+        }
         // The episode list is refused for the rest of this launch.
         SharedApp.drop()
     }

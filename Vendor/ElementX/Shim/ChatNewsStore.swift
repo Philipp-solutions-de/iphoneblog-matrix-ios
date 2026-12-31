@@ -27,6 +27,9 @@ public final class ChatNewsStore: ObservableObject {
         /// The roots of the room's threads marked "ungelesen".
         public var markedThreads: (_ roomID: String) -> Set<String>
         public var isHidden: (_ roomID: String, _ root: String) -> Bool
+        /// The app's one list of blocked people (ios#609), which every list leaves out; nil until it is
+        /// said. Then the sync's own counts.
+        public var blocked: () -> Set<String>?
 
         public init(readUpTo: @escaping (String, ChatNews.Scope) -> (date: Date, event: String?)? = { _, _ in nil },
                     steps: @escaping () -> ChatSteps.Settings? = { nil },
@@ -34,7 +37,8 @@ public final class ChatNewsStore: ObservableObject {
                     isMuted: @escaping (String) -> Bool = { _ in false },
                     isRoomMarked: @escaping (String) -> Bool = { _ in false },
                     markedThreads: @escaping (String) -> Set<String> = { _ in [] },
-                    isHidden: @escaping (String, String) -> Bool = { _, _ in false }) {
+                    isHidden: @escaping (String, String) -> Bool = { _, _ in false },
+                    blocked: @escaping () -> Set<String>? = { nil }) {
             self.readUpTo = readUpTo
             self.steps = steps
             self.serverCount = serverCount
@@ -42,6 +46,7 @@ public final class ChatNewsStore: ObservableObject {
             self.isRoomMarked = isRoomMarked
             self.markedThreads = markedThreads
             self.isHidden = isHidden
+            self.blocked = blocked
         }
     }
 
@@ -98,6 +103,9 @@ public final class ChatNewsStore: ObservableObject {
     /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
     public var wants: ((Place) -> Void)?
 
+    /// The people this account has blocked: the app's one list, before it said it the sync's own.
+    var ignored: Set<String> { around.blocked() ?? feed?.account.ignored ?? [] }
+
     private var feed: ChatNewsFeed?
     private var answered: Set<String> = []
     private var news = ChatNews(account: .init(userID: ""))
@@ -121,8 +129,9 @@ public final class ChatNewsStore: ObservableObject {
         guard let feed else { return }
         var account = feed.account
         account.mentionsOn = around.steps()?.mentionsOn ?? true
-        // The switch moves the marks and no room.
-        let isSwitched = account.mentionsOn != news.account.mentionsOn
+        account.ignored = ignored
+        // The switch and a block move the marks and no room.
+        let isSwitched = account.mentionsOn != news.account.mentionsOn || account.ignored != news.account.ignored
         news = ChatNews(account: account)
         let current = feed.rooms.filter { answered.contains($0.key) }.mapValues(withOwnState)
         guard current != rooms || isSwitched else { return }

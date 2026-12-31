@@ -72,6 +72,7 @@ final class SessionNews {
         session.threadMarks.hint = hint
         sender.during = { [hint] in await hint.action($0) }
         loader.hintAnswered = { [hint] in if let ts = ReadHint.ts($0) { hint.answered(ts) } }
+        loader.blockedAnswered = { [weak session] in session?.blocked.heard($0) }
         told.sink { [weak self] in self?.update() }.store(in: &watches)
         sender.leftWaiting = { [weak self] in self?.tryAgainLater() }
         // Until the next change of the room list nothing else would ask, and a thread that does not
@@ -90,7 +91,8 @@ final class SessionNews {
             markedThreads: { [weak session] id in
                 Set((session?.threadMarks.marked ?? []).filter { $0.hasPrefix(id + "|") }.map { String($0.dropFirst(id.count + 1)) })
             },
-            isHidden: { ChatThreadHidden.shared.isHidden(roomID: $0, rootEventID: $1) })
+            isHidden: { ChatThreadHidden.shared.isHidden(roomID: $0, rootEventID: $1) },
+            blocked: { ChatKitBlocked.shared.isKnown ? ChatKitBlocked.shared.ids : nil })
         store.wants = { [weak loader] place in Task { await loader?.want(place) } }
         guard watches.isEmpty else { return }
         watchMarks()

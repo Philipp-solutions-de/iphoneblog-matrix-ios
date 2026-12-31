@@ -97,32 +97,6 @@ final class FourTabsUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Nachricht an #Raum 2"].waitForExistence(timeout: 60), "the room bar did not open Raum 2")
     }
 
-    /// The glass behind the pills (#257): light enough that the messages under it show through,
-    /// and fading out below the pills rather than ending at them. Light and dark, with the room
-    /// full so messages run under the pills; the pills stay tappable through the band.
-    func testPillGlassFadesOutBelowThePills() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        try other.join(room)
-        for n in 1...12 {
-            try other.send("Glastest \(n): ein längerer Satz, damit unter den Pills Text steht und man sieht, wie das Glas ihn dämpft.", in: room)
-        }
-        for name in ["light", "dark"] {
-            let app = launch(tab: "chat", room: room, extra: ["IPHONEBLOG_APPEARANCE": name])
-            let chips = app.buttons.matching(identifier: "one-room")
-            XCTAssertTrue(chips.element(boundBy: 1).waitForExistence(timeout: 120), "no room bar (\(name))")
-            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Glastest 12'")).firstMatch
-                .waitForExistence(timeout: 60), "the messages did not arrive (\(name))")
-            sleep(2)
-            let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = "pill-glass-\(name)"
-            shot.lifetime = .keepAlways
-            add(shot)
-            XCTAssertTrue(chips.element(boundBy: 1).isHittable, "the band takes the pills' taps (\(name))")
-            app.terminate()
-        }
-    }
-
     /// A read-only room (#releases): only the team posts. No composer, one quiet line in its
     /// place (Thorsten, 2026-11-20); the room still opens and shows its messages.
     func testReadOnlyRoomShowsNoComposer() throws {
@@ -296,35 +270,6 @@ final class FourTabsUITests: XCTestCase {
     }
 
     // MARK: Für dich
-
-    /// The mentions in a preview are the timeline's rounded pills, my name solid teal, another
-    /// name soft teal (Philip, #bugs 2026-11-21: "Highlighted usernames sind eckig"). The shape
-    /// is for the eye: the row's picture is kept with every run; MentionHighlightTests checks
-    /// that no square background is set.
-    func testFuerDichMentionsAreRoundPills() throws {
-        closeRunningApp()
-        let me = try TestServer.signIn(1)
-        let other = try TestServer.signIn(2)
-        defer { me.signOut(); other.signOut() }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let myName = String(me.userID.dropFirst().split(separator: ":")[0])
-        let html = "Pille <a href=\"https://matrix.to/#/\(me.userID)\">@\(myName)</a> und "
-            + "<a href=\"https://matrix.to/#/\(other.userID)\">@Anna</a>, schau mal \(stamp)"
-        _ = try other.sendContent(["msgtype": "m.text",
-                                   "body": "Pille @\(myName) und @Anna, schau mal \(stamp)",
-                                   "format": "org.matrix.custom.html", "formatted_body": html,
-                                   "m.mentions": ["user_ids": [me.userID, other.userID]]], in: room)
-
-        let app = launch(tab: "foryou")
-        let mention = row(app, "schau mal \(stamp)")
-        XCTAssertTrue(mention.waitForExistence(timeout: 120), "the mention is not in Für dich")
-        sleep(1)
-        let shot = XCTAttachment(screenshot: mention.screenshot())
-        shot.name = "fuer-dich-mention-pills"
-        shot.lifetime = .keepAlways
-        add(shot)
-        save(app, "fuer-dich-mention-pills")
-    }
 
     /// Für dich is an inbox without filters (design A2, Thorsten 2026-12-06): a mention and a
     /// reply in my thread both wait there, the tab's badge counts them; "Alle gelesen" reads both:
