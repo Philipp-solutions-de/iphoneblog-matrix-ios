@@ -28,17 +28,48 @@ final class DeletedElsewhereRowTests: XCTestCase {
         XCTAssertEqual(edited?.properties.isEdited, true)
     }
 
-    private func row(_ id: String, isEdited: Bool = false) -> RoomTimelineItemProtocol? {
+    /// A reply quotes it: the quote loses the text too, and any other quote keeps it.
+    func testTheQuoteOfADeletedMessageLosesItsText() {
+        func quote() -> TimelineItemReplyDetails? { factory.buildTimelineItemReply(Quoted(id)).details }
+        guard case .loaded(_, _, .message(.text(let text))) = quote() else { return XCTFail("no quote to begin with") }
+        XCTAssertEqual(text.body, "Hallo")
+        ChatDeletedReplies.heard(["!a:test": [id]])
+        guard case .loaded(let sender, id, .redacted) = quote() else { return XCTFail("the quote still shows the text") }
+        XCTAssertEqual(sender.id, "@anna:test")
+    }
+
+    private let factory = RoomTimelineItemFactory(userID: "@me:test", attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                  stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@me:test"))
+
+    private nonisolated static func content(isEdited: Bool = false) -> TimelineItemContent {
         let message = MessageContent(msgType: .text(content: .init(body: "Hallo", formatted: nil)), body: "Hallo", isEdited: isEdited, mentions: nil)
-        let content = MsgLikeContent(kind: .message(content: message), inReplyTo: nil, threadRoot: "$root", threadSummary: nil)
+        return .msgLike(content: MsgLikeContent(kind: .message(content: message), inReplyTo: nil, threadRoot: "$root", threadSummary: nil))
+    }
+
+    private func row(_ id: String, isEdited: Bool = false) -> RoomTimelineItemProtocol? {
         let item = EventTimelineItem(isRemote: true, eventOrTransactionId: .eventId(eventId: id), sender: "@anna:test", senderProfile: .pending,
-                                     forwarder: nil, forwarderProfile: nil, isOwn: false, isEditable: false, content: .msgLike(content: content),
+                                     forwarder: nil, forwarderProfile: nil, isOwn: false, isEditable: false, content: Self.content(isEdited: isEdited),
                                      reactions: [], eventTypeRaw: nil, timestamp: 1000, localSendState: nil, editSendState: nil,
                                      redactionSendState: nil, redactionReason: nil, localCreatedAt: nil, readReceipts: [:], origin: nil,
                                      canBeRepliedTo: true, lazyProvider: Source(noHandle: .init()))
-        let factory = RoomTimelineItemFactory(userID: "@me:test", attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
-                                              stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@me:test"))
         return factory.buildTimelineItem(for: EventTimelineItemProxy(item: item, uniqueID: .init(id)), isDM: false)
+    }
+
+    private final class Quoted: InReplyToDetails, @unchecked Sendable {
+        private let id: String
+
+        init(_ id: String) {
+            self.id = id
+            super.init(noHandle: .init())
+        }
+
+        required init(unsafeFromHandle handle: UInt64) { fatalError("not from the SDK") }
+
+        override func eventId() -> String { id }
+        override func event() -> EmbeddedEventDetails {
+            .ready(content: DeletedElsewhereRowTests.content(), sender: "@anna:test", senderProfile: .pending, timestamp: 1000,
+                   eventOrTransactionId: .eventId(eventId: id))
+        }
     }
 
     /// What the SDK would be asked for one message.

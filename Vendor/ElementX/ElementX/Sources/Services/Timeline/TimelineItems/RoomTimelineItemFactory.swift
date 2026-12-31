@@ -97,6 +97,8 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
             let replyContent: TimelineEventContent
             
             switch timelineItem {
+            case .msgLike where ChatDeletedReplies.contains(details.eventId()): // iphoneblog: as in its own row (ios#577)
+                replyContent = .redacted
             case .msgLike(let messageLikeContent):
                 switch messageLikeContent.kind {
                 case .message(let messageContent):
