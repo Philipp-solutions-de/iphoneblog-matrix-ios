@@ -73,9 +73,12 @@ run() {
     local name="$1" log="build/$1.log"; shift
     set +e
     lower_start "$device"
+    local watcher=""
+    if [[ "${*: -1}" == test* && "$name" == ui && "${GITHUB_ACTIONS:-}${WATCH_APP:-}" != "" ]]; then : > "$log"; "$here/scripts/watch-app.sh" "$log" "$device" & watcher=$!; fi
     lowprio xcodebuild "$@" 2>&1 | tee "$log" |
-        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) |^left behind: ' | red_at_once "$name"
+        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) |^left behind: |^mini: ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
+    if [[ -n "$watcher" ]]; then kill "$watcher"; wait "$watcher"; fi
     lower_stop
     # **A test run that ran no test is red** (#638): every -only-testing: filter must have
     # matched a test that ran, and the count goes into the log and the job summary.
@@ -476,6 +479,10 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         fresh_simulator
         if [[ "${CI:-}" != true ]]; then
             for photo in "${test_photos[@]}"; do add_photo "$photo"; done
+        fi
+        # Throwaway: GitHub's Mac runs no unit tests, so the correction's go first.
+        if [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && -z "${RESULT_NAME:-}" ]]; then
+            if UNIT_ONLY=RoomFinderTests RESULT_NAME=unit-rooms "$here/scripts/build.sh" test; then echo "mini: UNIT green"; else echo "mini: UNIT RED"; fi
         fi
         stamp "photos imported"
         fixture_port="${FIXTURE_PORT:-8793}" # another port beside a running one (docs/mac-runner.md)
