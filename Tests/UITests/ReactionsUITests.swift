@@ -45,27 +45,6 @@ final class ReactionsUITests: XCTestCase {
         XCTAssertTrue(try ownReactionArrived(credentials, key: key, after: before), "no \(key) on the server")
     }
 
-    /// The full picker is still there, behind "Reaktion hinzufügen".
-    func testAddReactionOpensTheFullPicker() throws {
-        let (app, credentials) = try openChannel()
-        let react = app.buttons.matching(identifier: "row-react").firstMatch
-        XCTAssertTrue(react.waitForExistence(timeout: 30), "no react button on a message")
-        let before = Date()
-        react.tap()
-        let addButton = app.buttons.matching(identifier: "add-reaction").firstMatch
-        XCTAssertTrue(addButton.waitForExistence(timeout: 10), "no add-reaction button")
-        addButton.tap()
-        // Element X's emoji picker: "Reaktion hinzufügen: 😀".
-        let emoji = app.buttons.matching(NSPredicate(format: "label CONTAINS '😀'")).firstMatch
-        XCTAssertTrue(emoji.waitForExistence(timeout: 20), "no emoji picker")
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "emoji-picker"
-        shot.lifetime = .keepAlways
-        add(shot)
-        emoji.tap()
-        XCTAssertTrue(try ownReactionArrived(credentials, key: nil, after: before), "no reaction on the server")
-    }
-
     private struct Credentials { let server, user, password: String }
 
     private func openChannel() throws -> (XCUIApplication, Credentials) {

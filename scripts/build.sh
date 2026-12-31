@@ -171,9 +171,8 @@ keyboard_tip_off() {
     xcrun simctl spawn "$device" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
 }
 
-# The pictures the UI tests pick: an animated GIF (GifUITests), and a photo dated 2001-01-01,
-# so the picker labels it with "2001" and the Markup test finds it among the GIFs other tests
-# add (RichMessagesUITests.testPhotoMarkupIsSent).
+# The pictures in the simulator's photo library: an animated GIF, and a photo dated 2001-01-01,
+# which the picker labels with "2001".
 test_photos=(scripts/fixtures/animation.gif scripts/fixtures/markup-photo.jpg)
 
 # **A golden simulator, cloned for every test step (CI).** Erasing, booting, setting up and

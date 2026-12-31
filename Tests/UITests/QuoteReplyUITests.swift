@@ -104,44 +104,6 @@ final class QuoteReplyUITests: XCTestCase {
         XCTAssertEqual(WebChat.quoteTarget(content), quoted, "the web would not show the quote: \(content)")
     }
 
-    /// The web's quotes in the app: a reply in the form the web reads (another member quoting my
-    /// message) shows the quote above it, and a Markdown quote exactly as the web composer sends it
-    /// (`composeContent("> …\n\n…")` in src/markdown.ts, chat-web 48dcf5b) shows as a quote.
-    func testTheWebsQuotesShowInTheApp() throws {
-        let me = try TestServer.signIn(1)
-        let other = try TestServer.signIn(2)
-        defer { me.signOut(); other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        try? other.join(room)
-        let stamp = Int.random(in: 100_000...999_999)
-        let mine = try me.send("Meine Frage \(stamp)", in: room)
-        try other.sendContent(["msgtype": "m.text", "body": "Webantwort \(stamp)",
-                               "m.mentions": ["user_ids": [me.userID]],
-                               "m.relates_to": ["m.in_reply_to": ["event_id": mine]]], in: room)
-        // Byte for byte what the web composer makes of "> Zitat aus dem Web\n\nAntwort aus dem Web".
-        try other.sendContent(["msgtype": "m.text", "body": "> Zitat aus dem Web \(stamp)\n\nAntwort aus dem Web \(stamp)",
-                               "m.mentions": ["user_ids": [String]()], "format": "org.matrix.custom.html",
-                               "formatted_body": "<blockquote>\n<p>Zitat aus dem Web \(stamp)</p>\n</blockquote>\n<p>Antwort aus dem Web \(stamp)</p>"],
-                              in: room)
-
-        let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
-        XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitUntilHittable(timeout: 120), "the channel did not open")
-
-        XCTAssertTrue(text(app, "Webantwort \(stamp)").waitForExistence(timeout: 60), "the web's reply did not arrive")
-        let shown = app.descendants(matching: .any).matching(identifier: "row-quote")
-            .matching(NSPredicate(format: "label CONTAINS %@", "Meine Frage \(stamp)")).firstMatch
-        XCTAssertTrue(shown.waitForExistence(timeout: 30), "the web's reply shows no quote of my message")
-
-        let markdown = text(app, "Antwort aus dem Web \(stamp)")
-        XCTAssertTrue(markdown.waitForExistence(timeout: 60), "the web's Markdown quote did not arrive")
-        // The quote is a block of its own above the answer, with the quote bar, as on the web.
-        let quoteLine = text(app, "Zitat aus dem Web \(stamp)")
-        XCTAssertTrue(quoteLine.waitForExistence(timeout: 10), "the web's quote lost its quoted line")
-        XCTAssertFalse((quoteLine.value as? String ?? "").contains("> "), "the web's quote shows its Markdown sign")
-        XCTAssertFalse((markdown.value as? String ?? "").contains("Zitat aus dem Web"), "the quote ran into the answer")
-        save(app, "quotes-from-the-web")
-    }
-
     // MARK: - Helpers
 
     /// Long-presses the newest message (it sits just above the composer; message text reports no

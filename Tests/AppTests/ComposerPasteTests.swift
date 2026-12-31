@@ -7,7 +7,7 @@ import XCTest
 
 /// A GIF on the pasteboard, a still JPEG beside it as Gboard and Safari put it: the message field
 /// offers to paste it and hands it over as a GIF, every time. ⌘V and "Einsetzen" both call
-/// `paste(_:)`; RichMessagesUITests.testPastedGifIsSentAsAGif goes on from there to the server.
+/// `paste(_:)`.
 @MainActor
 final class ComposerPasteTests: XCTestCase {
     private struct Field: View {

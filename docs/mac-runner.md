@@ -509,7 +509,7 @@ definition restarts its runner.
 | `de.iphoneblog.ci-runner.xcode` | at boot, daily 05:10, after an Xcode update, as root | Xcode licence, first launch, iOS runtime; holds the runner back until they are ready (below) |
 | `de.iphoneblog.ci-runner.power` | a Mac with a battery only: at boot, every 30 seconds, as root | starts the runners on power, stops them on battery or hold (On a laptop, below) |
 | `de.iphoneblog.ci-runner.awake` | a Mac with a battery only: always, as root | `caffeinate -s`: no system sleep while on power |
-| `de.iphoneblog.ci-runner.studio` | the Mac Studio and helper Macs: always, as root | lets the runners work only while nobody uses the Mac (A Mac in use, below) |
+| `de.iphoneblog.ci-runner.studio` | the Mac Studio: always, as root | lets the runners work only while nobody uses the Mac (A Mac in use, below) |
 
 Then the status token, in the browser: GitHub → Settings → Developer settings → Fine-grained
 tokens → Generate new token. Resource owner `Philipp-solutions-de`, only the repository
@@ -559,9 +559,10 @@ power switch also stops and starts a runner a user installed with the runner's o
 
 ## A Mac in use
 
-The Mac Studio and the helper Macs work for CI only while nobody uses them (decided 2026-12-30:
+The Mac Studio works for CI only while nobody uses it (decided 2026-12-30:
 "we need it to be a low prio and only when they are not at use"). The MacBook Pro is not part of
-this: CI runs there beside its owner's work, as before (On a laptop, above).
+this: CI runs there beside its owner's work, as before (On a laptop, above). Nor are the helper Macs
+for now: the switch can run there too, but is installed on none.
 `scripts/mac-runner/studio-switch.sh`, the root LaunchDaemon `de.iphoneblog.ci-runner.studio`, looks
 every second. **In use** is a Mac
 

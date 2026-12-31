@@ -3,7 +3,6 @@ import XCTest
 /// Direct messages (hub#234) for a UI test: the server's part in them, in the proxy, and the other
 /// one, the rig's second account. The rooms and invitations are real ones on the test homeserver.
 final class DirectMessagesStub {
-    static let day = 86_400_000
 
     private let rig: RedDotsRig
     private let lock = NSLock()
@@ -39,11 +38,6 @@ final class DirectMessagesStub {
         let room = try rig.anna.request(rig.member.userID, text: text)
         locked { theirs.append(room) }
         return room
-    }
-
-    /// A request lapses, or the other one takes it back: the invitation is gone.
-    func dropRequests() throws {
-        for room in locked({ let rooms = theirs; theirs = []; return rooms }) { try rig.anna.kick(rig.member.userID, from: room) }
     }
 
     /// The other one says yes to the member's request.

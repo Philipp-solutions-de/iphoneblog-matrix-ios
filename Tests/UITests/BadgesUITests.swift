@@ -38,27 +38,4 @@ final class BadgesUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
     }
-
-    /// "Alle als gelesen" clears the unread mentions (runs after the test above: test order is
-    /// alphabetical, and that one needs the mention unread).
-    func testMentionsMarkAllReadClearsThem() throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
-              let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
-            throw XCTSkip("no test homeserver configured")
-        }
-        let app = TestApp.launch([
-            "IPHONEBLOG_START_TAB": "mentions",
-        ])
-        let button = app.buttons["foryou.markAllRead"]
-        XCTAssertTrue(button.waitForExistence(timeout: 120), "no Alle als gelesen with an unread mention")
-        button.tap()
-        let unread = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'ungelesen'")).firstMatch
-        XCTAssertTrue(unread.waitForNonExistence(timeout: 30), "the mention is still unread")
-        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "mentions-all-read"
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
 }

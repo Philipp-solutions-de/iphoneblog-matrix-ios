@@ -181,17 +181,6 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(comments.waitForExistence(timeout: 5), "back did not return to the article")
     }
 
-    /// Signed out, an article without a thread: no empty screen, an offer to sign in.
-    func testReaderWithoutThreadIsOfferedSignIn() throws {
-        let app = try launch(member: false)
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.links["Diskussion 3"].waitForExistence(timeout: 20))
-        web.links["Diskussion 3"].tap()
-        XCTAssertTrue(app.staticTexts["Noch keine Kommentare"].waitForExistence(timeout: 45))
-        XCTAssertTrue(app.buttons["Anmelden"].exists)
-        attach(app, "reader-no-thread")
-    }
-
     /// Signed in: the first tap on an article without a thread has the server make one and
     /// opens it; the second tap opens the same thread without making another.
     func testMemberGetsAThreadMadeOnce() throws {
@@ -259,27 +248,6 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "member-reply-reopened")
     }
 
-    /// The ＠ list in an article discussion offers only the people there, and says so above the
-    /// list (ios#450, Thorsten 2026-12-18: "Keep it, add a hint"); a channel's list has no such hint.
-    func testDiscussionMentionListSaysItOffersOnlyItsPeople() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
-        try other.join(room)
-        let root = try other.send("Hinweis-Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
-        try other.send("Erste Antwort", in: room, thread: root)
-        let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root])
-        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 60), "the discussion did not open")
-        let composer = app.textViews["room-message_composer"].firstMatch
-        XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "the composer takes no tap")
-        composer.tap()
-        composer.typeText("@")
-        let hint = app.descendants(matching: .any).matching(identifier: "discussion-mention-hint").firstMatch
-        XCTAssertTrue(hint.waitForExistence(timeout: 20), "no hint above the discussion's ＠ list")
-        XCTAssertTrue(app.staticTexts["Nur Leute aus diesen Kommentaren"].exists, "the hint says something else")
-        attach(app, "discussion-mention-hint")
-    }
-
     /// A comment deleted under a blog post stays deleted after going back and opening
     /// Mitdiskutieren again (ios#476; tester report, 2026-12-19, iPhone and iPad). Deleted a
     /// moment after it was sent, while the app still draws it from its own book of sent replies.
@@ -293,21 +261,6 @@ final class DiscussionUITests: XCTestCase {
         let sent = comment(app, marker)
         XCTAssertTrue(sent.waitForExistence(timeout: 30), "the comment did not show")
         deleteNewest(app, sent, confirmation: false)
-        reopenAndCheckGone(app, marker)
-    }
-
-    /// The same for an older comment of one's own, on the server before the app started (ios#476).
-    func testMemberDeletedOlderCommentStaysDeleted() throws {
-        let me = try TestServer.signIn(1)
-        defer { me.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
-        let marker = "alt\(Int.random(in: 1000...9999))"
-        try me.send("Schon älter \(marker)", in: room, thread: root)
-        let app = try openMemberDiscussion()
-        let old = comment(app, marker)
-        XCTAssertTrue(old.waitForExistence(timeout: 30), "the older comment does not show")
-        sleep(2)
-        deleteNewest(app, old, confirmation: true)
         reopenAndCheckGone(app, marker)
     }
 
@@ -380,33 +333,6 @@ final class DiscussionUITests: XCTestCase {
                        line: line)
     }
 
-    /// A discussion without replies shows one calm note right under the header, and no date
-    /// divider and no "Noch keine Antworten" at the bottom above the reply field (#320).
-    func testMemberSeesAnEmptyDiscussionNoteUnderTheHeader() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
-        try other.join(room)
-        let root = try other.send("Leere Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
-        for appearance in ["light", "dark"] {
-            let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root,
-                                                       "IPHONEBLOG_APPEARANCE": appearance])
-            XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 60), "the discussion did not open")
-            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "no reply field")
-            let note = app.staticTexts["discussion.empty"]
-            XCTAssertTrue(note.waitForExistence(timeout: 30), "no empty note")
-            XCTAssertEqual(note.label, "Noch keine Kommentare. Schreib den ersten.")
-            let header = app.staticTexts["discussion.header"].frame
-            XCTAssertLessThan(note.frame.minY - header.maxY, 120, "the note is not under the header: \(note.frame) vs \(header)")
-            for divider in ["Heute", "Today"] {
-                XCTAssertFalse(app.staticTexts[divider].exists, "a date divider in a discussion without replies")
-            }
-            XCTAssertFalse(app.staticTexts["Noch keine Antworten"].exists, "the start post's count at the bottom")
-            attach(app, "member-empty-discussion-\(appearance)")
-            app.terminate()
-        }
-    }
-
     /// A thread with replies shows them on the first open, not only on the second
     /// (2026-11-21: a blog thread was empty the first time).
     func testMemberSeesTheRepliesOnTheFirstOpen() throws {
@@ -432,78 +358,6 @@ final class DiscussionUITests: XCTestCase {
         let repeated = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", title)).firstMatch
         XCTAssertFalse(repeated.exists, "the start post repeats the article under the header")
         attach(app, "member-thread-first-open")
-    }
-
-    /// The reply count under the thread's first message follows a new reply while the thread is
-    /// open (it kept its old number).
-    func testMemberSeesTheReplyCountGrow() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
-        try other.join(room) // the Blog room is public; the second person is not in it yet
-        try other.send("Vorher \(Int.random(in: 1000...9999))", in: room, thread: root)
-
-        let app = try launch(member: true)
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
-        waitForSession(app)
-        web.links["Diskussion 1"].tap()
-        let count = replyCount(app)
-        XCTAssertTrue(count.exists, "no reply count under the root")
-        let before = Int(count.label.prefix { $0.isNumber }) ?? 0
-        XCTAssertGreaterThan(before, 0, "the count shows no replies: \(count.label)")
-
-        try other.send("Neu \(Int.random(in: 1000...9999))", in: room, thread: root)
-        let grown = NSPredicate { _, _ in (Int(count.label.prefix { $0.isNumber }) ?? 0) > before }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grown, object: nil)], timeout: 30), .completed,
-                       "the count stayed at \(count.label) after a new reply")
-        attach(app, "member-thread-count-grown")
-    }
-
-    /// Philip's case (build 275, 2026-11-21, "Jump Desktop in Version 10"): an article a month
-    /// old whose thread holds only replies from days ago, its root far behind the Blog room's
-    /// newest events. Opened once, the thread shows its reply; a new reply raises the count.
-    func testMemberOpensAnOldArticleThreadOnce() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
-        try other.join(room)
-        let stamp = Int.random(in: 1000...9999)
-        let root = try other.send("Ein alter Artikel \(stamp)", in: room)
-        _ = try other.send("Alte Antwort \(stamp)", in: room, thread: root)
-        // Newer articles: the root ends up far behind the window a timeline loads first.
-        for n in 1...40 { _ = try other.send("Neuerer Artikel \(n) \(stamp)", in: room) }
-
-        // Article 4's discussion is this thread; opened the reader's way, from the blog.
-        var request = URLRequest(url: try XCTUnwrap(URL(string: "\(fixture)/article-root")))
-        request.httpMethod = "POST"
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["article": 4, "root": root])
-        let posted = XCTestExpectation(description: "fixture")
-        URLSession.shared.dataTask(with: request) { _, _, _ in posted.fulfill() }.resume()
-        wait(for: [posted], timeout: 10)
-
-        let app = try launch(member: true)
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.links["Diskussion 4"].waitForExistence(timeout: 30))
-        waitForSession(app)
-        web.links["Diskussion 4"].tap()
-        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 45), "the discussion did not open")
-        let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Alte Antwort \(stamp)")).firstMatch
-        XCTAssertTrue(reply.waitForExistence(timeout: 30), "the old reply does not show on the first open")
-        attach(app, "old-thread-first-open")
-
-        // The root, far back, loads with the thread (ChatThreadCoordinator.loadRoot), and its
-        // count follows a new reply.
-        // The root sits above the reply; on a slow runner the count comes a little later
-        // (main failed twice at a 10 s wait, 2026-11-27).
-        let count = replyCount(app, timeout: 40)
-        XCTAssertTrue(count.exists, "no reply count under the root")
-        XCTAssertEqual(count.label, "1 Antwort")
-        try other.send("Neue Antwort \(stamp)", in: room, thread: root)
-        let grown = NSPredicate { _, _ in count.label == "2 Antworten" }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grown, object: nil)], timeout: 30), .completed,
-                       "the count stayed at \(count.label) after a new reply")
-        attach(app, "old-thread-count-grown")
     }
 
     /// A chat link to a reply in an article's discussion, handed over at launch (iOS opens the

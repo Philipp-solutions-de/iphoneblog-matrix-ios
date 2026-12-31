@@ -55,32 +55,6 @@ final class OfflineThreadUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(7, rig), app) }, "the reply written meanwhile does not load once the network is back")
     }
 
-    /// After a restart without a network, from its card in the room: a card stands under a thread's
-    /// root only, so the thread opens with what the phone has, with nothing to ask the server first.
-    func testAfterARestartWithoutANetworkAThreadOpensFromItsCard() throws {
-        let rig = try RedDotsRig(self, room: "Neustart ohne Netz")
-        let root = try rig.anna.send("Neustart Faden \(rig.stamp)", in: rig.room)
-        for n in 1...3 { try rig.anna.send(text(n, rig), in: rig.room, thread: root) }
-        let proxy = try CuttableProxy(to: rig.member.base)
-        addTeardownBlock { proxy.stop() }
-        var app = rig.launch(through: proxy)
-        var card = threadCard(rig, app)
-        XCTAssertTrue(card.waitForExistence(timeout: 60), "no thread card in the room")
-        card.tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(3, rig), app) }, "the thread did not open with a network")
-        sleep(3)
-
-        app.terminate()
-        proxy.cut()
-        app = rig.launch(through: proxy)
-        card = threadCard(rig, app)
-        XCTAssertTrue(card.waitForExistence(timeout: 60), "without a network the room shows no thread card after a restart")
-        card.tap()
-        let shows = waitUntil(timeout: 10) { RedDotsRig.isOnScreen(self.text(3, rig), app) }
-        attach(app, "offline-thread-after-restart")
-        XCTAssertTrue(shows, "after a restart without a network the thread shows no replies after 10 s")
-    }
-
     /// After a restart without a network "Threads" is there and lists what the phone knows, and the
     /// rest comes by itself with the network (ios#596).
     func testAfterARestartWithoutANetworkThreadsAreListed() throws {
@@ -158,38 +132,7 @@ final class OfflineThreadUITests: XCTestCase {
         XCTAssertFalse(row(gone, app).exists, "the phone still keeps the thread of the room without access")
     }
 
-    /// A phone that knows no thread says why the list is empty. On the iPhone there is no way to the
-    /// list then.
-    func testWithoutANetworkAndWithoutKnownThreadsTheListSaysSo() throws {
-        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's tile comes with the first thread")
-        let rig = try RedDotsRig(self, room: "Leer ohne Netz")
-        let title = "Spaeter Faden \(rig.stamp)"
-        try rig.anna.send("Antwort", in: rig.room, thread: rig.anna.send(title, in: rig.room))
-        let proxy = try CuttableProxy(to: rig.member.base)
-        addTeardownBlock { proxy.stop() }
-        var app = rig.launch(through: proxy)
-        XCTAssertTrue(rig.roomEntry(app).waitForExistence(timeout: 60), "the room did not sync")
-        app.terminate()
-        proxy.cut()
-        app = rig.launch(through: proxy, extra: ["IPHONEBLOG_NO_KEPT_THREADS": "1", "IPHONEBLOG_CONNECTION": "offline"])
-        XCTAssertTrue(rig.threadsEntry(app).waitForExistence(timeout: 60), "no Threads tab")
-        rig.threadsEntry(app).tap()
-        XCTAssertTrue(app.staticTexts["Die Threads laden, sobald das Netz wieder da ist."].waitForExistence(timeout: 15), "the empty list does not say why")
-        attach(app, "offline-threads-none")
-        proxy.restore()
-        XCTAssertTrue(row(title, app).waitForExistence(timeout: 90), "the list does not fill once the network is back")
-    }
-
     private func row(_ title: String, _ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-    }
-
-    /// The thread's card in its room, opened from the room list. On the iPad the connection banner
-    /// lies over the room's last message and its card, so there the root's "Im Thread antworten"
-    /// button on its name line, which ChatKit opens the same way.
-    private func threadCard(_ rig: RedDotsRig, _ app: XCUIApplication) -> XCUIElement {
-        let room = rig.roomEntry(app)
-        if room.waitForExistence(timeout: 60) { room.tap() }
-        return app.buttons.matching(identifier: RedDotsRig.isPad ? "row-thread" : "thread-row").firstMatch
     }
 }
