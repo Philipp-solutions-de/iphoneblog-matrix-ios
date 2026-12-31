@@ -9,16 +9,15 @@ final class DeletedReplyUITests: XCTestCase {
         TestServer.startWithAllRead()
     }
 
-    func testADeletedReplyDoesNotComeBack() throws { try deleteAndReopen(otherThreads: 0) }
-
-    private func deleteAndReopen(otherThreads: Int) throws {
+    /// Beside five more threads: with several in memory the Matrix SDK can give the deletion to the wrong one (#577).
+    func testADeletedReplyDoesNotComeBack() throws {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         let stamp = Int.random(in: 100_000...999_999)
         let root = try me.send("Löschthread \(stamp)", in: room)
         try me.send("Erste Antwort \(stamp)", in: room, thread: root)
-        for other in 0..<otherThreads {
+        for other in 1...5 {
             let otherRoot = try me.send("Nebenthread \(other) \(stamp)", in: room)
             try me.send("Nebenantwort \(other) \(stamp)", in: room, thread: otherRoot)
         }
