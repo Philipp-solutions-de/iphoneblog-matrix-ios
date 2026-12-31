@@ -323,6 +323,8 @@ TestFlight upload, a smoke run (over before a helper Mac is; a push to `main` is
 pull request or the weekly run, which are on GitHub's Mac. No whole shard either: on the second
 trial one ran a shard's tests at 3.3 times the MacBook Pro's time, slower as it went, and was past
 its 60 minutes after 28 of 122 tests (2026-12-29).
+Nor single UI tests: of 20 short ones on a helper Mac nobody was using, 19 were green at 3.3 times the MacBook Pro's time, and one hung
+until its limit that was green in all 17 recent runs there (2026-12-31).
 
 - **Nobody waits for it.** "Send the shards" starts `helper.yml`, a run of its own, so a helper Mac
   that is slow, asleep or gone holds no run open. Shard 1 runs the unit tests of
