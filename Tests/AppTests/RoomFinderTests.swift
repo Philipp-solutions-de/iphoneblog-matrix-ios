@@ -198,6 +198,27 @@ final class RoomFinderTests: XCTestCase {
         XCTAssertEqual(asked, 1)
     }
 
+    /// A room taken out of #one keeps its members, and "Threads" its threads: a tap there opens the
+    /// thread over the list. The same thread from a push is still looked for.
+    func testAThreadOfARoomOutsideOneOpensOverTheThreadsList() async {
+        let thread = Router.ThreadRoute(roomID: "!x", rootEventID: "$root")
+        joined = ["!x"]
+        router.tab = .chat
+        for list in [Router.ChatRoute.threads, .search(["!x"], current: nil)] {
+            router.places.chatPath = [list]
+            router.open(.thread(thread))
+            XCTAssertEqual(router.places.chatPath, [list, .thread(thread)])
+        }
+        XCTAssertNil(router.notice)
+        XCTAssertEqual(asked, 0)
+
+        router.places.chatPath = [.threads]
+        router.open(.thread(thread), from: .outside)
+        await finder.search?.value
+        XCTAssertEqual(router.places.chatPath, [.threads])
+        XCTAssertEqual(router.notice, RoomFinder.Words.noRoom)
+    }
+
     func testTheNextTapEndsTheSearch() async {
         known = ["!b"]
         router.open(.room("!a"), from: .outside)

@@ -716,7 +716,7 @@ final class Router: ObservableObject {
         // A push or a link wins over the launch's tab, even where it opens that same tab.
         launchPick = nil
         LinkOpener.close()
-        if origin != .forYou, let roomID = place.roomID,
+        if origin != .forYou, !opensOverList(place, from: origin), let roomID = place.roomID,
            looksFor(roomID, origin, { [weak self] in self?.open(place, from: origin) }) { return }
         if let route = conversationRoute(place) {
             guard origin == .forYou, tab == .forYou else { return openDirect(route) }
@@ -814,6 +814,14 @@ final class Router: ObservableObject {
         places.chatPath.removeAll(where: isIt)
         places.foyerPath.removeAll(where: isIt)
         places.forYouPath.removeAll { if case .conversation(roomID, _)? = conversationRoute($0) { true } else { false } }
+    }
+
+    /// A thread from the iPhone's Threads list or its search goes on top of them (`showThread`): no room
+    /// shows under it, so none has to be known. A room an admin took out of #one keeps its members, and
+    /// its threads stay in the list (ios#694).
+    private func opensOverList(_ place: Place, from origin: Origin) -> Bool {
+        guard case .thread = place, origin == .screen, !wide, tab == .chat else { return false }
+        return chatTop?.isListOrSearch == true
     }
 
     /// What `place` puts on top of "Für dich", or nil where it opens in its own tab: a thread
