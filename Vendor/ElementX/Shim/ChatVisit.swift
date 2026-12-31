@@ -1096,17 +1096,27 @@ extension RoomTimelineItemType {
 enum ChatThreadPlace {
     static func load(_ eventID: String, of place: ChatNewsStore.Place, in controller: TimelineControllerProtocol,
                      then: (@MainActor () -> Void)? = nil) {
+        load(eventID, of: place, isThere: { controller.timelineItems.contains { $0.id.eventID == eventID } },
+             isComplete: { !controller.timelineItems.isEmpty && controller.paginationState.backward == .endReached },
+             older: { if case .success = await controller.paginateBackwards(requestSize: 50) { true } else { false } }, then: then)
+    }
+
+    /// - Parameters:
+    ///   - isThere: the list has the reply's row.
+    ///   - isComplete: the thread's own copy has nothing older.
+    static func load(_ eventID: String, of place: ChatNewsStore.Place, isThere: @escaping @MainActor () -> Bool,
+                     isComplete: @escaping @MainActor () -> Bool, older: @escaping @MainActor () async -> Bool, then: (@MainActor () -> Void)? = nil) {
         Task {
             for _ in 0..<80 {
                 guard ChatVisits.shared.visits[place]?.rule.target == eventID else { return }
-                if controller.timelineItems.contains(where: { $0.id.eventID == eventID }) { then?(); return }
+                if isThere() { then?(); return }
                 // Not on the phone, but on its way (hub#203).
                 if ChatMissingReplies.of(place)?.isLoading(eventID) == true {
                     ChatVisits.shared.isLoading(place)
-                } else if !controller.timelineItems.isEmpty, controller.paginationState.backward == .endReached {
+                } else if isComplete() {
                     break
                 }
-                if case .success = await controller.paginateBackwards(requestSize: 50) { ChatVisits.shared.isLoading(place) }
+                if await older() { ChatVisits.shared.isLoading(place) }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             ChatVisits.shared.gaveUp(place, on: eventID)
