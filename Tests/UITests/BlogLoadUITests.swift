@@ -105,7 +105,7 @@ final class BlogLoadUITests: XCTestCase {
         let threads = app.buttons["one.threads"]
         XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads row on the hub")
         threads.tap()
-        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Antworten'"))
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'thread.unnamed', 'thread.name'}"))
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "no thread in the list")
         for _ in 0..<10 { app.swipeUp(velocity: .fast) }
         sleep(2)
@@ -117,7 +117,7 @@ final class BlogLoadUITests: XCTestCase {
                                  "the last card ends at \(lowest), under the mini player from \(mini.frame.minY)")
 
         // A thread: its reply field sits above the mini player.
-        cards.firstMatch.tap()
+        try XCTUnwrap(cards.allElementsBoundByIndex.last { $0.isHittable && $0.frame.maxY <= mini.frame.minY }, "no card to tap").tap()
         let reply = app.textViews["Antworten…"]
         XCTAssertTrue(reply.waitForExistence(timeout: 60), "no reply field in the thread")
         sleep(1)
