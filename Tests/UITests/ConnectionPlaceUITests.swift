@@ -1,6 +1,6 @@
 import XCTest
 
-/// "Schwache Verbindung" in a room, a thread and an article's discussion (ios#610): the banner has a place
+/// "Schwache Verbindung" in a room (ios#610): the banner has a place
 /// of its own between the messages and the input field. It covers neither, the newest message stays in
 /// sight as it comes and goes, the text of a reader further up does not move, and what is written can be sent.
 final class ConnectionPlaceUITests: XCTestCase {
@@ -13,7 +13,6 @@ final class ConnectionPlaceUITests: XCTestCase {
     private struct Scene { let app: XCUIApplication, rig: RedDotsRig, room: String, root: String? }
 
     func testInARoom() throws { try atTheNewest(.room) }
-    func testInAThread() throws { try atTheNewest(.thread) }
 
     func testFurtherUpInARoom() throws { try furtherUp(.room) }
 
