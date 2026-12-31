@@ -440,6 +440,11 @@ jobs:
         run: |
           set -a; . build/test-homeserver.env; set +a
           UI_TESTS_FILE=build/ui-shard.txt scripts/build.sh ui
+      # Throwaway branch: 1.2.1's build.sh keeps the trace's own lines out of this log.
+      - name: What the trace wrote
+        if: always()
+        run: |
+          grep -a 'mini: ' build/ui.log || echo "no line of the trace"
 
       - name: Stop the test homeserver
         if: always()
