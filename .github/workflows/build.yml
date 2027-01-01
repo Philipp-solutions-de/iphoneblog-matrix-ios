@@ -10,12 +10,13 @@ name: Build
 # online, else on GitHub; the nightly run uploads nothing.
 # TestFlight runs only when the repository variable TESTFLIGHT_ENABLED is "true".
 # Two apps (docs/releasing.md): main uploads the beta app, a tag v<APP_VERSION> uploads the live
-# app, and only after all of that tag's tests are green.
+# app, and only after all of that tag's tests are green; or, once the repository variable
+# RELEASE_GATE says core, after the core gate, with the full suite behind it (docs/releasing.md).
 
 # A hand run of named tests says so in the list of runs, and nightly.yml tells it from a full run
 # by this title. Every other run keeps GitHub's own title (an empty run-name).
 # With where = hosted it also names GitHub's Mac: ci-hosted-mac.py and ci-release-first.py read that.
-run-name: ${{ inputs.tests == 'only' && (inputs.where == 'hosted' && 'Named UI tests on GitHub''s Mac' || 'Named UI tests') || '' }}
+run-name: ${{ inputs.tests == 'only' && (inputs.where == 'hosted' && 'Named UI tests on GitHub''s Mac' || 'Named UI tests') || inputs.tests == 'core' && 'Core paths by hand' || '' }}
 
 on:
   push:
@@ -27,9 +28,9 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: "full: all UI tests in four shards; smoke: the smoke tests on one simulator; only: the UI tests named below, on a branch"
+        description: "full: all UI tests in four shards; smoke: the smoke tests on one simulator; only: the UI tests named below, on a branch; core: the release's core gate alone, on a branch"
         type: choice
-        options: [full, smoke, only]
+        options: [full, smoke, only, core]
         default: full
       names:
         description: "For only: test classes or Class/test, separated by spaces or commas"
@@ -91,6 +92,8 @@ jobs:
       of: ${{ steps.scope.outputs.of }}
       names: ${{ steps.names.outputs.names }}
       waited: ${{ steps.first.outputs.waited }}
+      gate: ${{ steps.gate.outputs.gate }}
+      upload-after: ${{ steps.gate.outputs.upload-after }}   # core or full: the live app's upload
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -111,6 +114,7 @@ jobs:
           scripts/test-ci-superseded.sh
           scripts/test-ci-release-first.sh
           scripts/test-ui-shards.sh
+          scripts/test-ci-core-gate.sh
           scripts/test-tests-ran.sh
           scripts/test-ci-hosted-mac.sh
           scripts/test-ci-units-green.sh
@@ -192,7 +196,7 @@ jobs:
           tests=smoke
           case "$EVENT_NAME:$REF" in
             push:refs/tags/v*|schedule:*) tests=full ;;
-            workflow_dispatch:*) case "$INPUT_TESTS" in smoke|only) tests="$INPUT_TESTS" ;; *) tests=full ;; esac ;;
+            workflow_dispatch:*) case "$INPUT_TESTS" in smoke|only|core) tests="$INPUT_TESTS" ;; *) tests=full ;; esac ;;
           esac
           [[ "$FULL_LABEL" == true ]] && tests=full
           # The weekly run on GitHub's Mac: ten shards, two at a time (#666). A test takes about
@@ -204,6 +208,19 @@ jobs:
           if [[ "$tests" == full && "$EVENT_NAME" == schedule ]]; then of=10; shards='[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'; fi
           { echo "tests=$tests"; echo "shards=$shards"; echo "of=$of"; } >> "$GITHUB_OUTPUT"
           echo "Tests: $tests" >> "$GITHUB_STEP_SUMMARY"
+      # **The switch**: does the live app's upload wait for the core gate or for the full suite?
+      # Decided once, here (scripts/ci-core-gate.py). Without the variable: the full suite.
+      - name: What the release waits for
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_TESTS: ${{ inputs.tests }}
+          WHERE: ${{ steps.pick.outputs.where }}
+          RELEASE_GATE: ${{ vars.RELEASE_GATE }}
+        run: |
+          scripts/ci-core-gate.py decide >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
+          cat reason.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Were the last main build's tests red?
         id: last
         if: github.ref == 'refs/heads/main'
@@ -347,14 +364,73 @@ jobs:
           path: build/*.log
           if-no-files-found: ignore
 
+  # **The core gate** (docs/releasing.md): the unit tests, the sign-in and the core paths, on a release
+  # tag while the switch says core, or by hand with tests=core. On every other run both jobs are
+  # skipped, and no job the others wait for depends on them.
+  send-core:
+    name: Send the core paths
+    needs: [pick, build]
+    if: needs.pick.outputs.gate == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.parts.outputs.matrix }}
+      of: ${{ steps.parts.outputs.of }}
+      helper: ${{ steps.helper.outputs.started }}
+    permissions:
+      contents: read
+      actions: write        # starts the helper Mac's run (helper.yml)
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Send
+        id: parts
+        env:
+          WHERE: ${{ needs.pick.outputs.where }}
+          TESTS: core
+          HELPER: ${{ github.event_name != 'schedule' && vars.HELPER_SHARDS || '' }}   # as in "Send the shards"
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
+        run: |
+          scripts/mac-runner/pick-runner.sh gate >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
+          cat reason.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Start a helper Mac's unit tests
+        id: helper
+        if: steps.parts.outputs.helper == 'yes'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BUILD_XCODE: ${{ needs.build.outputs.xcode }}
+        run: scripts/mac-runner/helper-run.py start >> "$GITHUB_OUTPUT"
+
+  core-gate:
+    name: Core paths
+    needs: [pick, build, send-core]
+    permissions:
+      contents: read
+      actions: read         # the helper Mac's verdict
+    uses: ./.github/workflows/core-gate.yml
+    with:
+      matrix: ${{ needs.send-core.outputs.matrix }}
+      of: ${{ needs.send-core.outputs.of }}
+      helper: ${{ needs.send-core.outputs.helper }}
+      build-seconds: ${{ needs.build.outputs.seconds }}
+      xcode: ${{ needs.build.outputs.xcode }}
+
   shards:
     name: Send the shards
     # Once the build is done: one shard to each Mac whose simulator slot is free, the MacBook Pro
     # first, the rest to the first free instance on either Mac; all to GitHub on a hosted run
     # (docs/mac-runner.md, "Which runner"). One shard on a smoke run, four on a full run.
     needs: [pick, build]
+    if: needs.pick.outputs.tests != 'core'   # the core gate alone, by hand: no shard
     runs-on: ubuntu-latest
-    timeout-minutes: 65   # the rest of those 60 minutes, then a minute of work
+    # The rest of those 60 minutes, then a minute of work; behind the core gate up to 2 hours.
+    timeout-minutes: ${{ needs.pick.outputs.upload-after == 'core' && 130 || 65 }}
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
       helper: ${{ steps.helper.outputs.started }}
@@ -377,6 +453,14 @@ jobs:
           NIGHTLY: ${{ inputs.nightly }}
           WAITED: ${{ needs.pick.outputs.waited }}
         run: scripts/ci-release-first.py wait
+      # A release whose upload waits for the core gate: the gate first, then the full suite, green
+      # gate or not. Waited for here and not with `needs`: GitHub skips every job behind a
+      # skipped one, so each run without a gate would need its conditions rewritten.
+      - name: The core gate goes first
+        if: needs.pick.outputs.upload-after == 'core'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/ci-core-gate.py wait | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Send
         id: shards
         env:
@@ -817,12 +901,12 @@ jobs:
   # main and tags share, so it only ever grows. The environment `apple` admits tags v* too.
   release:
     name: TestFlight (live app, release ${{ github.ref_name }})
-    needs: [build, test]
-    if: vars.TESTFLIGHT_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: [pick, build, test]
+    if: vars.TESTFLIGHT_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && needs.pick.outputs.upload-after != 'core'
     environment: apple
     runs-on: xcode-27
     timeout-minutes: 60
-    env:
+    env: &release-env
       BUNDLE_FROZEN: "true"
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -832,13 +916,26 @@ jobs:
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       BUILD_NUMBER: ${{ github.run_number }}
       IPHONEBLOG_APP: live
-    steps:
+    steps: &release-steps
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - name: The tag names the version in brand.env
         run: scripts/release-version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - uses: ./.github/actions/testflight
+
+  # The same upload with the switch on core: after a green core gate, while the full suite still
+  # runs. **A red full suite then no longer stops the upload, only the submission**
+  # (docs/releasing.md). One of the two jobs at most runs: both read the pick's one answer.
+  release-after-core:
+    name: TestFlight (live app, after the core gate, release ${{ github.ref_name }})
+    needs: [pick, build, core-gate]
+    if: vars.TESTFLIGHT_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && needs.pick.outputs.upload-after == 'core'
+    environment: apple
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env: *release-env
+    steps: *release-steps
 
   report:
     name: Report a red scheduled build

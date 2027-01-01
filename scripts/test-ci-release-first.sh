@@ -34,6 +34,7 @@ runs mainbuild.json 4:in_progress:main:push
 runs maintest.json  5:in_progress:main:push
 runs prbuild.json   4:in_progress:topic:pull_request
 runs forkbuild.json 4:in_progress:topic:pull_request:someone/fork
+runs coregate.json  10:in_progress:v1.3.0-rc1:push
 runs latebuild.json 4:in_progress:sdk-bump:workflow_dispatch 8:in_progress:main:workflow_dispatch
 echo '{"message":"Bad credentials"}' > "$tmp/garbage.json"
 jobs 3
@@ -41,6 +42,7 @@ jobs 4 "Pick a runner=completed" "Build=in_progress"
 jobs 5 "Build=completed" "Tests (1/4)=in_progress" "Tests (2/4)=in_progress" "Tests (3/4)=completed" "Tests (4/4)=in_progress"
 jobs 7 "Build=completed" "Tests (1/4)=in_progress" "Tests (2/4)=queued" "Tests (3/4)=queued" "Tests (4/4)=queued"
 jobs 8 "Build=in_progress"
+jobs 10 "Build=completed" "Core paths / Part 1 of 1=in_progress" "Send the shards=in_progress"
 fails=0
 check() { # want busy|free, description, mode, env…
     local want="$1" what="$2" mode="$3"; shift 3
@@ -58,6 +60,7 @@ check free "no release run: a pull request goes on"         wait RUNS_JSON="$tmp
 check busy "a queued release run: a pull request waits"      wait RUNS_JSON="$tmp/queued.json"
 check busy "a release run still building: it waits"         wait RUNS_JSON="$tmp/building.json"
 check free "a release run with every shard on a Mac: goes on" wait RUNS_JSON="$tmp/testing.json"
+check busy "a release run in its core gate, the full suite still to come: waits" wait RUNS_JSON="$tmp/coregate.json"
 check free "a finished or cancelled release run: goes on"    wait RUNS_JSON="$tmp/done.json"
 check busy "two release runs, one with shards waiting: waits" wait RUNS_JSON="$tmp/two.json"
 check free "a branch named v… is no release run"             wait RUNS_JSON="$tmp/branchv.json"

@@ -472,8 +472,11 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         export TEST_RUNNER_IPHONEBLOG_BLOG_ALIAS="${IPHONEBLOG_BLOG_ALIAS:-}"
         export TEST_RUNNER_IPHONEBLOG_CHANNEL_ALIAS="${IPHONEBLOG_CHANNEL_ALIAS:-}"
         set_test_args Integration
+        # SIGNIN_ONLY=SignInAndRoomListTests (or Class/test) runs a part (the core gate).
+        signin_only=()
+        [[ -n "${SIGNIN_ONLY:-}" ]] && signin_only+=(-only-testing:"IntegrationTests/$SIGNIN_ONLY")
         fresh_result integration
-        run integration "${test_args[@]}" -resultBundlePath build/integration.xcresult ${time_limit[@]+"${time_limit[@]}"} "$(test_verb)"
+        run integration "${test_args[@]}" -resultBundlePath build/integration.xcresult ${time_limit[@]+"${time_limit[@]}"} ${signin_only[@]+"${signin_only[@]}"} "$(test_verb)"
         ;;
     ui)
         # The reader's way from the blog into a discussion and back. Starts the blog fixture;

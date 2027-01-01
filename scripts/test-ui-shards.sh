@@ -62,6 +62,16 @@ only "UITests/OneUITests/testA UITests/OneUITests/testB UITests/OneUITests/testC
 only "UITests/TwoUITests/testA UITests/OneUITests/testA" "two tests, comma and spaces" " TwoUITests/testA , OneUITests/testA,"
 only "UITests/OneUITests/testB UITests/OneUITests/testA UITests/OneUITests/testC" "a test and its class: once each" "OneUITests/testB OneUITests OneUITests"
 names "OneUITests/testC TwoUITests" "the sources know the same tests" "OneUITests/testC,TwoUITests"
+# The core gate's list on two Macs: each test once, one shard the same as no split, and refusals.
+printf '# a comment\n\nOneUITests/testA\nOneUITests/testB\nTwoUITests/testA\n' > "$tmp/list.txt"
+listed() { ran "$tmp/built.json" --smoke "$tmp/list.txt" "$@" || true; }
+all="UITests/OneUITests/testA UITests/OneUITests/testB UITests/TwoUITests/testA"
+result "$all" "a list"                     "$(listed)"
+result "$all" "a list in one shard"        "$(listed 1 1)"
+result "$all" "a list in two shards: each test once" "$( { listed 2 1; echo; listed 2 2; } | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+result "$all" "a list in two shards, the first with other work" "$( { listed 2 1 --preload 50; echo; listed 2 2 --preload 50; } | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+result ""     "no third shard of two"      "$(listed 2 3)"
+result ""     "a shard left without a test is refused" "$(listed 4 4)"
 refused "no names"                          "empty"                      ""
 refused "no names"                          "only separators"            " , ,"
 refused "no such UI test: ThreeUITests"     "an unknown class"           "OneUITests ThreeUITests"

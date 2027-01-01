@@ -2,14 +2,15 @@
 """Split the UI tests into shards of about equal time (docs/mac-runner.md, "Test shards").
 
     scripts/ui-shards.py ENUMERATED.json SHARDS SHARD [--preload SECONDS]
-    scripts/ui-shards.py ENUMERATED.json --smoke LIST
+    scripts/ui-shards.py ENUMERATED.json --smoke LIST [SHARDS SHARD [--preload SECONDS]]
     scripts/ui-shards.py ENUMERATED.json --only NAMES
     scripts/ui-shards.py --check-names SOURCES NAMES
     scripts/ui-shards.py --refresh UI_LOG...
 
 --smoke prints the tests LIST names (scripts/smoke-tests.txt: one Class/test per line, # for
 comments) and fails when one of them is not enumerated, so a renamed test cannot drop out of
-the smoke run unseen.
+the smoke run unseen. With SHARDS and SHARD it prints that shard's part of the list, split like the
+full suite (the core gate on two Macs, core-gate.yml).
 
 --only prints the tests NAMES asks for: classes or Class/test, separated by spaces or commas
 (build.yml's choice "only"). --check-names checks the same text against the Swift files in
@@ -82,7 +83,7 @@ def enumerated_tests(path):
     return tests
 
 
-def smoke(enumerated, listing):
+def smoke(enumerated, listing, shards=1, shard=1, preload=0.0):
     tests = set(enumerated_tests(enumerated))
     wanted = [line.strip() for line in pathlib.Path(listing).read_text().splitlines()]
     wanted = [t for t in wanted if t and not t.startswith("#")]
@@ -94,6 +95,14 @@ def smoke(enumerated, listing):
     times = json.loads(TIMES.read_text())
     secs = sum(times.get(t, 60.0) for t in wanted)
     print(f"smoke: {len(wanted)} of {len(tests)} UI tests, about {secs / 60:.0f} min", file=sys.stderr)
+    if not 1 <= shard <= shards:
+        sys.exit(f"ui-shards: no shard {shard} of {shards}")
+    if shards > 1:
+        parts, load = split(wanted, times, shards, preload)
+        if sorted(t for p in parts for t in p) != sorted(wanted) or not parts[shard - 1]:
+            sys.exit("ui-shards: the shards do not hold every test of the list exactly once")
+        print(f"shard {shard}/{shards}: {len(parts[shard - 1])} tests, about {load[shard - 1] / 60:.0f} min", file=sys.stderr)
+        wanted = parts[shard - 1]
     for t in wanted:
         print(f"UITests/{t}")
 
@@ -149,13 +158,13 @@ def main():
         return print("\n".join(f"UITests/{t}" for t in tests))
     if args[:1] == ["--refresh"]:
         return refresh(args[1:])
-    if len(args) == 3 and args[1] == "--smoke":
-        return smoke(args[0], args[2])
     preload = 0.0
     if "--preload" in args:
         i = args.index("--preload")
         preload = float(args[i + 1])
         del args[i:i + 2]
+    if len(args) in (3, 5) and args[1] == "--smoke":
+        return smoke(args[0], args[2], *map(int, args[3:]), preload=preload)
     if len(args) != 3:
         sys.exit(__doc__)
     enumerated, shards, shard = args[0], int(args[1]), int(args[2])

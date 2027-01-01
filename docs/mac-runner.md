@@ -113,6 +113,11 @@ gh workflow run build.yml --ref <branch> -f tests=only -f names="SwipeUITests On
 - The simulator is an iPhone: tests for the iPad (`MediathekUITests`) skip themselves there and prove
   nothing.
 
+**The core gate by hand** (`tests=core`, on a branch) runs what a release may one day wait for before
+its upload: the unit tests, the sign-in and the 53 core paths, and nothing else
+(releasing.md, "The core gate"). Its job is called "Core paths / Part 1 of 1", so it does not count for
+the ruleset either.
+
 **The budget is 15 minutes** of Mac time for a smoke run, build and tests together, waiting for a
 runner or the simulator slot not counted (Thorsten, 2026-12-03). The test job's step "Within the
 15-minute budget?" writes the time into the run's summary and warns when it is over. Over
