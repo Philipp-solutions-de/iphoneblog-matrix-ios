@@ -235,6 +235,8 @@ struct DiscussionTeaser: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // A thumb lands here to scroll: the drag moves the comments, which the fixed header does not.
+        .overlay { ListScrollArea(tap: open).accessibilityHidden(true) }
         .accessibilityHint("Öffnet den Artikel")
         .accessibilityIdentifier("discussion.teaser")
     }
