@@ -187,7 +187,7 @@ jobs:
         if: always()
         run: scripts/mac-runner/shutdown-simulator.sh
       - name: The core path on the iPad
-        if: ${{ !cancelled() && strategy.job-index == strategy.job-total - 1 && steps.enumerate.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == fromJSON(inputs.of) && steps.enumerate.outcome == 'success' }}
         timeout-minutes: 20
         env:
           DEVICE_TYPE: iPad Pro 11-inch (M5)
