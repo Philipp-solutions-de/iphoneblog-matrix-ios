@@ -106,21 +106,56 @@ final class QuoteReplyUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// Long-presses the newest message (it sits just above the composer; message text reports no
-    /// frame to XCUITest), picks "Mit Zitat antworten" and waits for the composer's quote.
+    /// Long-presses the message, picks "Mit Zitat antworten" and waits for the composer's quote.
+    /// The press goes where the message rests, and the menu must be that message's: pressed blindly
+    /// above the composer, another one under the finger would be quoted, and a missing quote did
+    /// not say which of the two it was (#638).
     private func quote(_ app: XCUIApplication, above composer: XCUIElement, expecting quoted: String, inChannel: Bool) throws {
-        // Over the composer's left part, so on an iPad the press stays in the chat's column.
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: composer.frame.minX + composer.frame.width * 0.3, dy: composer.frame.minY - 48))
-            .press(forDuration: 1.2)
+        guard let place = restingPlace(app, of: quoted, above: composer.frame.minY) else {
+            return XCTFail("\(quoted) does not rest above the composer; \(ScreenReport.make(app, "quote-no-place"))")
+        }
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.x, dy: place.y)).press(forDuration: 1.2)
         let action = app.buttons["Mit Zitat antworten"]
-        XCTAssertTrue(action.waitForExistence(timeout: 20), "no \"Mit Zitat antworten\" in the message's menu")
+        XCTAssertTrue(action.waitForExistence(timeout: 20),
+                      "no \"Mit Zitat antworten\" after the press at \(place); \(ScreenReport.make(app, "quote-no-menu"))")
+        // The menu's head: name, text and time of its message, read as one.
+        let head = app.descendants(matching: .any).matching(identifier: "room-timeline_item_action_menu")
+            .matching(NSPredicate(format: "label CONTAINS %@", quoted)).firstMatch
+        XCTAssertTrue(head.waitForExistence(timeout: 5),
+                      "the menu is another message's; \(ScreenReport.make(app, "quote-other-menu"))")
         if inChannel {
             XCTAssertTrue(app.buttons["Im Thread antworten"].exists, "the menu lost \"Im Thread antworten\"")
         }
         save(app, inChannel ? "quote-menu-channel" : "quote-menu-thread")
         action.tap()
-        XCTAssertTrue(composerQuote(app, quoted).waitForExistence(timeout: 15), "the composer shows no quote of \(quoted)")
+        XCTAssertTrue(composerQuote(app, quoted).waitForExistence(timeout: 15),
+                      "the composer shows no quote of \(quoted), menu \(action.exists ? "still open" : "closed"); \(ScreenReport.make(app, "quote-missing"))")
+    }
+
+    /// A point on the message's drawn text, once its row is the same in two looks. **Counted from the
+    /// row's lower edge**, as a fresh message has nothing under its text. The element that carries the
+    /// text will not do: it is VoiceOver's stand-in, drawn a line too high (RowsOnScreen), on the
+    /// sender's name, where a long press shares contact details instead.
+    private func restingPlace(_ app: XCUIApplication, of quoted: String, above composerTop: CGFloat) -> CGPoint? {
+        func look() -> CGRect? {
+            guard let root = try? app.snapshot() else { return nil }
+            func holds(_ node: XCUIElementSnapshot) -> Bool {
+                node.label == quoted || node.value as? String == quoted || node.children.contains(where: holds)
+            }
+            func row(_ node: XCUIElementSnapshot) -> CGRect? {
+                if node.elementType == .cell { return node.frame.height > 0 && holds(node) ? node.frame : nil }
+                return node.children.lazy.compactMap(row).first
+            }
+            return row(root)
+        }
+        var last: CGRect?
+        for _ in 0..<20 {
+            let now = look()
+            if let now, now == last, now.maxY <= composerTop { return CGPoint(x: now.minX + now.width * 0.4, y: now.maxY - 13) }
+            last = now
+            usleep(300_000)
+        }
+        return nil
     }
 
     /// The quote above the composer (Element X's reply header, inside the composer, so it carries
