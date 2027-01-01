@@ -115,6 +115,7 @@ jobs:
           scripts/test-ci-release-first.sh
           scripts/test-ui-shards.sh
           scripts/test-ci-core-gate.sh
+          scripts/test-ci-tests-only.py
           scripts/test-tests-ran.sh
           scripts/test-ci-hosted-mac.sh
           scripts/test-ci-units-green.sh
@@ -436,6 +437,10 @@ jobs:
       matrix: ${{ steps.shards.outputs.matrix }}
       helper: ${{ steps.helper.outputs.started }}
       units-green: ${{ steps.units.outputs.green }}
+      # A release after a change to tests only: these take the place of the pick's answers.
+      tests: ${{ steps.changed.outputs.tests || needs.pick.outputs.tests }}
+      names: ${{ steps.changed.outputs.names || needs.pick.outputs.names }}
+      of: ${{ steps.changed.outputs.of || needs.pick.outputs.of }}
     permissions:
       contents: read
       actions: write        # starts the helper Mac's run (helper.yml); ci-release-first.py reads
@@ -443,7 +448,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            Tests/UITests
       # The second place a run waits for the runs that go first: after its build, before its
       # shards queue for a Mac (the pick's wait counts towards the 60 minutes).
       - name: Runs that go first
@@ -462,11 +469,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/ci-core-gate.py wait | tee -a "$GITHUB_STEP_SUMMARY"
+      # **A release tag after a change to tests only** (#638): the changed tests, their classes and
+      # the core paths run here, and an earlier run stands for the rest. The summary names that run
+      # and the reason. Without a clear answer, also when this step fails, everything runs
+      # (scripts/ci-tests-only.py). Only on our own Macs; it compares Xcode, so after the build.
+      - name: Only tests changed since a green run?
+        id: changed
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.pick.outputs.where == 'mac'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BUILD_XCODE: ${{ needs.build.outputs.xcode }}
+        run: |
+          scripts/ci-tests-only.py > answer.txt 2> reason.txt || { cat reason.txt; exit 1; }
+          cat reason.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          cat answer.txt >> "$GITHUB_OUTPUT"
       - name: Send
         id: shards
         env:
           WHERE: ${{ needs.pick.outputs.where }}
-          SHARDS: ${{ needs.pick.outputs.shards }}
+          SHARDS: ${{ steps.changed.outputs.shards || needs.pick.outputs.shards }}
           TESTS: ${{ needs.pick.outputs.tests }}
           # "on": an idle helper Mac takes unit tests off shard 1 (docs/mac-runner.md, "A helper
           # Mac's unit tests"); Thorsten's switch, off unless the repository variable says on.
@@ -506,7 +531,7 @@ jobs:
   test:
     # Named tests must not carry the name the ruleset asks for: a run reports on the branch's
     # commit, so a pull request could merge on two tests of its author's choice.
-    name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/{1})', matrix.shard, needs.pick.outputs.of || '4') }}
+    name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/{1})', matrix.shard, needs.shards.outputs.of || '4') }}
     needs: [pick, build, shards]
     runs-on: >-
       ${{ github.run_attempt > 3 && contains(toJSON(matrix.runs-on), 'macOS') &&
@@ -532,9 +557,9 @@ jobs:
       max-parallel: ${{ needs.pick.outputs.where == 'hosted' && 2 || 4 }}
     env:
       SHARD: ${{ matrix.shard }}
-      SHARDS_OF: ${{ needs.pick.outputs.of || '4' }}
-      TESTS: ${{ needs.pick.outputs.tests }}
-      UI_NAMES: ${{ needs.pick.outputs.names }}
+      SHARDS_OF: ${{ needs.shards.outputs.of || '4' }}
+      TESTS: ${{ needs.shards.outputs.tests }}
+      UI_NAMES: ${{ needs.shards.outputs.names }}
       BUILD_SECONDS: ${{ needs.build.outputs.seconds }}
       BUILD_XCODE: ${{ needs.build.outputs.xcode }}   # another one here: scripts/ci-xcode.sh stops
       TEST_WITHOUT_BUILDING: "1"
@@ -671,6 +696,8 @@ jobs:
             scripts/ui-shards.py build/ui-tests.json --smoke scripts/smoke-tests.txt > build/ui-shard.txt
           elif [[ "$TESTS" == only ]]; then
             scripts/ui-shards.py build/ui-tests.json --only "$UI_NAMES" > build/ui-shard.txt
+          elif [[ "$TESTS" == changed ]]; then   # "Only tests changed since a green run?"
+            scripts/ui-shards.py build/ui-tests.json --only "$UI_NAMES" "${SHARDS_OF:?}" "$SHARD" --preload 360 > build/ui-shard.txt
           else
             scripts/ui-shards.py build/ui-tests.json "${SHARDS_OF:-4}" "$SHARD" --preload 360 > build/ui-shard.txt
           fi

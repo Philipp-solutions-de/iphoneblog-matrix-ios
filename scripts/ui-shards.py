@@ -3,7 +3,7 @@
 
     scripts/ui-shards.py ENUMERATED.json SHARDS SHARD [--preload SECONDS]
     scripts/ui-shards.py ENUMERATED.json --smoke LIST [SHARDS SHARD [--preload SECONDS]]
-    scripts/ui-shards.py ENUMERATED.json --only NAMES
+    scripts/ui-shards.py ENUMERATED.json --only NAMES [SHARDS SHARD [--preload SECONDS]]
     scripts/ui-shards.py --check-names SOURCES NAMES
     scripts/ui-shards.py --refresh UI_LOG...
 
@@ -13,7 +13,8 @@ the smoke run unseen. With SHARDS and SHARD it prints that shard's part of the l
 full suite (the core gate on two Macs, core-gate.yml).
 
 --only prints the tests NAMES asks for: classes or Class/test, separated by spaces or commas
-(build.yml's choice "only"). --check-names checks the same text against the Swift files in
+(build.yml's choice "only"; with SHARDS and SHARD a release after a change to tests only,
+ci-tests-only.py). --check-names checks the same text against the Swift files in
 SOURCES (Tests/UITests) before anything is built and prints the names, one space between them.
 Both fail on an empty text, on any other character and on a name that does not exist. The text
 comes from whoever starts the run: an error message repeats it only once it is known to be clean.
@@ -95,28 +96,37 @@ def smoke(enumerated, listing, shards=1, shard=1, preload=0.0):
     times = json.loads(TIMES.read_text())
     secs = sum(times.get(t, 60.0) for t in wanted)
     print(f"smoke: {len(wanted)} of {len(tests)} UI tests, about {secs / 60:.0f} min", file=sys.stderr)
-    if not 1 <= shard <= shards:
-        sys.exit(f"ui-shards: no shard {shard} of {shards}")
-    if shards > 1:
-        parts, load = split(wanted, times, shards, preload)
-        if sorted(t for p in parts for t in p) != sorted(wanted) or not parts[shard - 1]:
-            sys.exit("ui-shards: the shards do not hold every test of the list exactly once")
-        print(f"shard {shard}/{shards}: {len(parts[shard - 1])} tests, about {load[shard - 1] / 60:.0f} min", file=sys.stderr)
-        wanted = parts[shard - 1]
-    for t in wanted:
+    for t in part(wanted, shards, shard, preload):
         print(f"UITests/{t}")
 
 
+def part(wanted, shards, shard, preload):
+    """That shard's part of a list, split like the full suite; the whole list with one shard."""
+    if not 1 <= shard <= shards:
+        sys.exit(f"ui-shards: no shard {shard} of {shards}")
+    if shards == 1:
+        return wanted
+    parts, load = split(wanted, json.loads(TIMES.read_text()), shards, preload)
+    if sorted(t for p in parts for t in p) != sorted(wanted) or not parts[shard - 1]:
+        sys.exit("ui-shards: the shards do not hold every test of the list exactly once")
+    print(f"shard {shard}/{shards}: {len(parts[shard - 1])} tests, about {load[shard - 1] / 60:.0f} min", file=sys.stderr)
+    return parts[shard - 1]
+
+
+def tests_in(text):
+    """The tests in a Swift file: test…() without arguments, by class."""
+    tests, cls = [], None
+    for line in text.splitlines():
+        if m := re.match(r"(?:@\w+ )*(?:\w+ )*?(?:class|extension) (\w+)", line):
+            cls = m[1]
+        elif cls and (m := re.match(r"\s+(?:@\w+ )*(?:\w+ )*?func (test\w*)\(\)", line)):
+            tests.append(f"{cls}/{m[1]}")
+    return tests
+
+
 def source_tests(folder):
-    """The tests in the Swift files, before a build exists: test…() without arguments, by class."""
-    tests = []
-    for file in sorted(pathlib.Path(folder).glob("**/*.swift")):
-        cls = None
-        for line in file.read_text().splitlines():
-            if m := re.match(r"(?:@\w+ )*(?:\w+ )*?(?:class|extension) (\w+)", line):
-                cls = m[1]
-            elif cls and (m := re.match(r"\s+(?:@\w+ )*(?:\w+ )*?func (test\w*)\(\)", line)):
-                tests.append(f"{cls}/{m[1]}")
+    """The tests in the Swift files, before a build exists."""
+    tests = [t for file in sorted(pathlib.Path(folder).glob("**/*.swift")) for t in tests_in(file.read_text())]
     if not tests:
         sys.exit(f"ui-shards: no UI tests in {folder}")
     return tests
@@ -151,11 +161,6 @@ def main():
         names, tests = named(everything, args[2])
         report_named(tests, everything)
         return print(" ".join(names))
-    if len(args) == 3 and args[1] == "--only":
-        everything = enumerated_tests(args[0])
-        _, tests = named(everything, args[2])
-        report_named(tests, everything)
-        return print("\n".join(f"UITests/{t}" for t in tests))
     if args[:1] == ["--refresh"]:
         return refresh(args[1:])
     preload = 0.0
@@ -165,6 +170,12 @@ def main():
         del args[i:i + 2]
     if len(args) in (3, 5) and args[1] == "--smoke":
         return smoke(args[0], args[2], *map(int, args[3:]), preload=preload)
+    if len(args) in (3, 5) and args[1] == "--only":
+        everything = enumerated_tests(args[0])
+        _, tests = named(everything, args[2])
+        report_named(tests, everything)
+        tests = part(tests, *(map(int, args[3:]) if args[3:] else (1, 1)), preload)
+        return print("\n".join(f"UITests/{t}" for t in tests))
     if len(args) != 3:
         sys.exit(__doc__)
     enumerated, shards, shard = args[0], int(args[1]), int(args[2])
