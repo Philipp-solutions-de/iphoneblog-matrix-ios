@@ -98,7 +98,7 @@ struct DiscussionView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.page)
         .padding(.top, 4)
-        .padding(.bottom, 14)
+        .padding(.bottom, DiscussionTeaser.gapBelow)
     }
 
     /// Red for a #one article (ios#486), by the account's episode list; teal without one (signed out).
@@ -213,6 +213,8 @@ struct DiscussionTeaser: View {
     let open: () -> Void
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 16
 
+    /// The header's room below its last line.
+    static let gapBelow: CGFloat = 14
     /// With more comments than this they fill the page themselves.
     static let fewComments = 3
 
@@ -236,7 +238,12 @@ struct DiscussionTeaser: View {
         }
         .buttonStyle(.plain)
         // A thumb lands here to scroll: the drag moves the comments, which the fixed header does not.
-        .overlay { ListScrollArea(tap: open).accessibilityHidden(true) }
+        // From edge to edge and down to the list, so no dead strip is left between the two.
+        .overlay {
+            ListScrollArea(tap: open).accessibilityHidden(true)
+                .padding(.horizontal, -Theme.Space.page)
+                .padding(.bottom, -Self.gapBelow)
+        }
         .accessibilityHint("Öffnet den Artikel")
         .accessibilityIdentifier("discussion.teaser")
     }
