@@ -11,6 +11,9 @@ struct ProfileSheet: View {
     @State private var name: String?
     @State private var path: [String]
     @State private var detent: PresentationDetent
+    /// The profile alone: half the height, and with "Beiträge" as much as one more button needs.
+    private var small: PresentationDetent { Self.small(router) }
+    private static func small(_ router: Router) -> PresentationDetent { router.hasPersonPosts ? .fraction(0.65) : .medium }
 
     init(person: Router.Person, session: ChatSession, router: Router) {
         self.person = person
@@ -19,7 +22,7 @@ struct ProfileSheet: View {
         // Known before the server says it once more: a blocked person's list must not show for a moment.
         _blocked = State(initialValue: session.blocked.ids.contains(person.userID))
         _path = State(initialValue: person.asksNow ? ["request"] : [])
-        _detent = State(initialValue: person.asksNow ? .large : .medium)
+        _detent = State(initialValue: person.asksNow ? .large : Self.small(router))
     }
 
     private var displayName: String { DeletedAccounts.shownName(person.userID, given: name) }
@@ -121,9 +124,11 @@ struct ProfileSheet: View {
                 }
             }
         }
-        // The sharing form needs the whole height; the profile alone fits in half.
-        .presentationDetents([.medium, .large], selection: $detent)
+        // The sharing form and the list need the whole height.
+        .presentationDetents([small, .large], selection: $detent)
         .onChange(of: path) { _, path in if !path.isEmpty { detent = .large } }
+        // The server's word can come while the profile is open.
+        .onChange(of: small) { before, now in if detent == before { detent = now } }
         .presentationDragIndicator(.visible)
         .alert("\(displayName) blockieren?", isPresented: $confirmBlock) {
             Button("Abbrechen", role: .cancel) { }
