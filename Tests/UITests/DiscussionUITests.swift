@@ -149,6 +149,16 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertFalse(web.staticTexts["Artikel 1"].isHittable, "the blog went back to the top")
         XCTAssertEqual(heading.frame.minY, before, accuracy: 2, "the blog lost its scroll position")
         attach(app, "reader-after-swipe-back")
+
+        // With a single comment the article's teaser stands under its title; a tap on it opens the
+        // article, as one on the title does (hub#267).
+        link.tap()
+        let teaser = app.buttons["discussion.teaser"]
+        XCTAssertTrue(teaser.waitForExistence(timeout: 30), "no teaser under the title")
+        XCTAssertGreaterThanOrEqual(teaser.frame.minY, app.buttons["discussion.title"].frame.maxY)
+        teaser.tap()
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 10), "the teaser left the comments open")
+        XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/10/artikel-6/"].waitForExistence(timeout: 20), "the teaser does not open the article")
     }
 
     /// An article's own page shows its comments at its end (#319, Thorsten 2026-12-10: "web page +
