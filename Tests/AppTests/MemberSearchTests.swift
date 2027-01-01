@@ -58,7 +58,7 @@ final class MemberSearchTests: XCTestCase {
     // MARK: Whether the server has it
 
     func testOnlyAClearYesIsAYes() {
-        func word(_ json: String, _ status: Int = 200) -> MemberSearchOffer.Word { MemberSearch.word(Data(json.utf8), status) }
+        func word(_ json: String, _ status: Int = 200) -> ServerOffer.Word { MemberSearch.word(Data(json.utf8), status) }
         XCTAssertEqual(word(#"{"limited":false,"results":[],"de.iphoneblog.member_search":true}"#), .yes)
         for value in ["false", "null", "1", #""true""#, "{}"] {
             XCTAssertEqual(word("{\"limited\":false,\"results\":[],\"de.iphoneblog.member_search\":\(value)}"), .no, value)
@@ -72,9 +72,9 @@ final class MemberSearchTests: XCTestCase {
 
     /// The offer with a clock and answers of its own.
     @MainActor private final class Server {
-        var word = MemberSearchOffer.Word.noAnswer, isMember: Bool? = true
+        var word = ServerOffer.Word.noAnswer, isMember: Bool? = true
         var asked = 0, shown: [Bool] = [], now = Date(timeIntervalSince1970: 1_800_000_000)
-        let offer = MemberSearchOffer()
+        let offer = ServerOffer()
 
         init() {
             offer.attach(.init(ask: { [unowned self] in asked += 1; return word }, isMember: { [unowned self] in isMember },
@@ -85,11 +85,11 @@ final class MemberSearchTests: XCTestCase {
     func testNothingShowsUntilTheServerSaysYes() async {
         let server = Server()
         XCTAssertFalse(server.offer.isOn)
-        for word in [MemberSearchOffer.Word.noAnswer, .no] {
+        for word in [ServerOffer.Word.noAnswer, .no] {
             server.word = word
             _ = await server.offer.turn()
             XCTAssertFalse(server.offer.isOn, "\(word)")
-            server.now += MemberSearchOffer.answerLasts
+            server.now += server.offer.answerLasts
         }
         XCTAssertEqual(server.shown, [])
         server.word = .yes
@@ -108,7 +108,7 @@ final class MemberSearchTests: XCTestCase {
         server.now += 5
         server.word = .yes
         _ = await server.offer.turn()
-        server.now += MemberSearchOffer.answerLasts - 1
+        server.now += server.offer.answerLasts - 1
         _ = await server.offer.turn()
         XCTAssertEqual(server.asked, 2)
         server.now += 1
@@ -118,7 +118,7 @@ final class MemberSearchTests: XCTestCase {
     }
 
     func testAnAnswerWithoutTheWordAndTheEndOfTheSessionTakeItAway() async {
-        for end in [{ (offer: MemberSearchOffer) in offer.sayNo() }, { $0.stop() }] {
+        for end in [{ (offer: ServerOffer) in offer.sayNo() }, { $0.stop() }] {
             let server = Server()
             server.word = .yes
             _ = await server.offer.turn()
@@ -207,16 +207,16 @@ final class MemberSearchTests: XCTestCase {
     // MARK: The switch
 
     func testWithoutAnEntryAMemberIsListed() async {
-        let setting = MemberSearchSetting(load: { [:] }, save: { _ in XCTFail("reading wrote") })
-        XCTAssertNil(setting.listed)
+        let setting = AccountSwitch(key: "listed", load: { [:] }, save: { _ in XCTFail("reading wrote") })
+        XCTAssertNil(setting.isOn)
         await setting.refresh()
-        XCTAssertEqual(setting.listed, true)
+        XCTAssertEqual(setting.isOn, true)
     }
 
     /// The server hides whoever's entry it cannot read; the switch must not say otherwise.
     func testTheSwitchReadsTheEntryAsTheServerDoes() throws {
         func listed(_ json: String) throws -> Bool {
-            MemberSearchSetting.isListed(try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]))
+            AccountSwitch.isOn(try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]), "listed")
         }
         XCTAssertTrue(try listed("{}"))
         XCTAssertTrue(try listed(#"{"listed":true}"#))
@@ -225,29 +225,29 @@ final class MemberSearchTests: XCTestCase {
 
     func testTheSwitchWritesListedAndKeepsTheRest() async throws {
         var content: [String: Any] = ["other": 1]
-        let setting = MemberSearchSetting(load: { content }, save: { content = $0 })
+        let setting = AccountSwitch(key: "listed", load: { content }, save: { content = $0 })
         await setting.refresh()
         await setting.set(false)
-        XCTAssertEqual(setting.listed, false)
+        XCTAssertEqual(setting.isOn, false)
         XCTAssertEqual(content["listed"] as? Bool, false)
         XCTAssertEqual(content["other"] as? Int, 1)
         await setting.refresh()
-        XCTAssertEqual(setting.listed, false)
+        XCTAssertEqual(setting.isOn, false)
     }
 
     func testAFailedSavePutsTheSwitchBack() async {
-        let setting = MemberSearchSetting(load: { [:] }, save: { _ in throw URLError(.badServerResponse) })
+        let setting = AccountSwitch(key: "listed", load: { [:] }, save: { _ in throw URLError(.badServerResponse) })
         await setting.refresh()
         await setting.set(false)
-        XCTAssertEqual(setting.listed, true)
+        XCTAssertEqual(setting.isOn, true)
         XCTAssertEqual(setting.error, ReceiveContactsModel.saveFailed)
         XCTAssertFalse(setting.saving)
     }
 
     func testAFailedLoadLeavesTheSwitchUnknown() async {
-        let setting = MemberSearchSetting(load: { throw URLError(.timedOut) }, save: { _ in })
+        let setting = AccountSwitch(key: "listed", load: { throw URLError(.timedOut) }, save: { _ in })
         await setting.refresh()
-        XCTAssertNil(setting.listed, "a switch that shows on although nobody knows")
+        XCTAssertNil(setting.isOn, "a switch that shows on although nobody knows")
         XCTAssertEqual(setting.error, ReceiveContactsModel.loadFailed)
     }
 }

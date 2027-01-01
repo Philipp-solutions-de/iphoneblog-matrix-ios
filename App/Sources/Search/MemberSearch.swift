@@ -53,7 +53,7 @@ enum MemberSearch {
     }
 
     /// Whether an answer says that the server has the search. Anything unknown is a no.
-    static func word(_ data: Data, _ status: Int) -> MemberSearchOffer.Word {
+    static func word(_ data: Data, _ status: Int) -> ServerOffer.Word {
         switch status {
         case 200: (try? JSONDecoder().decode(Response.self, from: data))?.offered == true ? .yes : .no
         case 401, 408, 429, 500...: .noAnswer

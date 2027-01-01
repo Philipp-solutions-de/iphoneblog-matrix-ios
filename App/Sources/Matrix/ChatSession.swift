@@ -38,7 +38,9 @@ final class ChatSession: ObservableObject, ChatHost {
     /// Requests and conversations of two (hub#234).
     let directMessages = DirectMessages()
     let activePeople = ActivePeople()
-    let memberSearch = MemberSearchOffer()
+    let memberSearch = ServerOffer()
+    /// Asked once a day: a list that is gone says so itself (PersonPosts).
+    let personPosts = ServerOffer(answerLasts: 86_400)
     /// Stumm, Normal, Folgen (StepsModel, contract version 2).
     private let steps = StepsModel()
     let router: Router
@@ -317,6 +319,8 @@ final class ChatSession: ObservableObject, ChatHost {
         activePeople.setInFront(inForeground)
         attachMemberSearch()
         memberSearch.setInFront(inForeground)
+        attachPersonPosts()
+        personPosts.setInFront(inForeground)
     }
 
     /// The numbers alone, which cost no request.
@@ -434,6 +438,7 @@ final class ChatSession: ObservableObject, ChatHost {
         directMessages.setInFront(false)
         activePeople.setInFront(false)
         memberSearch.setInFront(false)
+        personPosts.setInFront(false)
         await BackgroundStop.run(stop: { await syncService?.stop() }, isInFront: { inForeground && !stopped },
                                  restart: { await syncService?.start() })
     }
@@ -452,6 +457,7 @@ final class ChatSession: ObservableObject, ChatHost {
         directMessages.setInFront(true)
         activePeople.setInFront(true)
         memberSearch.setInFront(true)
+        personPosts.setInFront(true)
         // Another device may have switched a thread's notifications (hub#197).
         Task { await notificationPrefs.readThreads() }
     }
@@ -936,6 +942,7 @@ final class ChatSession: ObservableObject, ChatHost {
         directMessages.stop()
         activePeople.stop()
         memberSearch.stop()
+        personPosts.stop()
     }
 
     func stop() async {
@@ -948,6 +955,7 @@ final class ChatSession: ObservableObject, ChatHost {
         directMessages.stop()
         activePeople.stop()
         memberSearch.stop()
+        personPosts.stop()
         blocked.stop()
         readPushes.detach()
         articleReads.stop()
