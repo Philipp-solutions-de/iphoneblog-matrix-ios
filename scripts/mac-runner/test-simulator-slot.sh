@@ -225,6 +225,27 @@ names="$(TAKE_HOLD=3 take_run "ui" "iPhone 17 Pro" "" "" "iPhone 17 Pro" & u=$!;
 check "take: two runs at once, two slots and two simulators" '[[ "$(cut -d"|" -f1,2 <<<"$names" | sort | paste -sd , -)" == "2|iPhone 17 Pro (slot 2),3|iPhone 17 Pro (slot 3)" ]]'
 check "take: both slots given back" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
 
+# The keyboard tip: off on the simulator named, for build.sh and perf.sh from one place; perf.sh
+# turns it off once the boot has ended, never on a simulator PERF_DEVICE names.
+mkdir -p "$tmp/tip/scripts"   # with a bundle-id.sh of its own: CI checks out scripts/ only, no brand/
+printf '#!/bin/sh\necho test.app\n' > "$tmp/tip/scripts/bundle-id.sh"; chmod +x "$tmp/tip/scripts/bundle-id.sh"
+printf '#!/bin/sh\necho "$*" >> "$TIP_LOG"\n' > "$tmp/tip/xcrun"; chmod +x "$tmp/tip/xcrun"
+tip() { # shell code run after simulator.sh → the simctl calls, one per line
+    rm -f "$tmp/tip/log"; : > "$tmp/tip/log"
+    PATH="$tmp/tip:$PATH" TIP_LOG="$tmp/tip/log" bash -c 'set -euo pipefail; . "$1/scripts/simulator.sh"; cd "$2"; eval "$3"' tip "$repo" "$tmp/tip" "$1" >/dev/null 2>&1 || echo "failed"
+    cat "$tmp/tip/log"
+}
+tip_writes="simctl spawn U1 defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+simctl spawn U1 defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false"
+check "keyboard tip: both settings, on the simulator named" '[[ "$(tip "keyboard_tip_off U1")" == "$tip_writes" ]]'
+clean="$(sed -n '/^clean_simulator() {/,/^}/p' "$repo/scripts/perf.sh")"
+out="$(tip "$clean"$'\n''device=U1; clean_simulator')"
+check "perf.sh: waits for the boot first, the tip off last" '[[ "$(head -1 <<<"$out")" == "simctl bootstatus U1 -b" && "$(tail -2 <<<"$out")" == "$tip_writes" && "$out" == *"simctl keychain U1 reset"* ]]'
+out="$(tip "$clean"$'\n''device=U1 PERF_DEVICE=U1; clean_simulator')"
+check "perf.sh with PERF_DEVICE: no setting and no keychain touched" '[[ "$out" == "simctl bootstatus U1 -b"* && "$out" != *failed* && "$out" != *keychain* && "$out" != *defaults* ]]'
+check "perf.sh: never on a real phone" '[[ "$(grep -c "clean_simulator; fi" "$repo/scripts/perf.sh")" == 1 ]] && grep -q "if \[\[ -z \"\$lan\" \]\]; then clean_simulator; fi" "$repo/scripts/perf.sh"'
+check "build.sh: each place that prepares a simulator names it" '[[ "$(grep -c "keyboard_tip_off \"\$device\"" "$repo/scripts/build.sh")" == 3 && "$(grep -c "^keyboard_tip_off()" "$repo/scripts/build.sh")" == 0 ]]'
+
 # pass_to_tests: only what is set, under TEST_RUNNER_.
 out="$(IPHONEBLOG_TEST_USER=tester IPHONEBLOG_TEST_ROOM2= bash -c '. "$1/scripts/xcodebuild-common.sh"
     pass_to_tests TEST_USER TEST_ROOM2 ONE_ALIAS; env | grep "^TEST_RUNNER_" | sort | paste -sd , -' x "$repo")"
