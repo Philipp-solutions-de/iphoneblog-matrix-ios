@@ -146,7 +146,8 @@ jobs:
           scripts/ui-shards.py build/ui-tests.json --smoke scripts/core-paths-ipad.txt > build/ui-ipad.txt
           cat build/ui-shard.txt
 
-      - name: Core paths
+      # The core paths. The step has build.yml's name: first-try.py finds the jobs with UI tests by it.
+      - name: UI tests
         id: ui
         continue-on-error: true
         if: ${{ !cancelled() && steps.enumerate.outcome == 'success' }}
