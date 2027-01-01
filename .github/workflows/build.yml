@@ -722,6 +722,15 @@ jobs:
           set -a; . build/test-homeserver.env; set +a
           scripts/red-alone.sh
 
+      # A test that passed only in xcodebuild's own retry leaves its step green, so the step above
+      # does not run and nobody would see it (#638). Here it is named, nothing runs again
+      # (RED_ALONE_MAX=0), and without RED_STEPS the script never turns the job red.
+      - name: Tests that were green only on their second try
+        if: ${{ !cancelled() && steps.unit.outcome != 'failure' && steps.unit-rest.outcome != 'failure' && steps.ui.outcome != 'failure' && (steps.unit.outcome == 'success' || steps.unit-rest.outcome == 'success' || steps.ui.outcome == 'success') }}
+        env:
+          RED_ALONE_MAX: "0"
+        run: scripts/red-alone.sh
+
       - name: Stop the test homeserver
         if: always()
         run: scripts/test-homeserver.sh stop
@@ -756,8 +765,9 @@ jobs:
 
       # Every screenshot of each failed test, from the result bundle: the Mac's bundles sit in
       # the walled-off `ci` home, so the artifact is the only way to see them.
+      # In a green job too, for a test whose first try failed (#638).
       - name: Failure screenshots
-        if: ${{ failure() || (!cancelled() && steps.ui.outcome == 'failure') }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 
