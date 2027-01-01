@@ -20,31 +20,25 @@ final class ThreadReplyButtonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
 
         // The buttons sit on a sender's name line. The room opens at its end, where the last
-        // messages may all continue one sender, and the tree can hold a row that is not drawn
-        // (frame 0), so take a name line that is on screen, scrolling up to one if needed. It stands
-        // below the room bar: between the bar's buttons one of a line's two can be tapped while the
-        // other is covered.
-        let threads = app.buttons.matching(identifier: "row-thread")
-        XCTAssertTrue(threads.firstMatch.waitForExistence(timeout: 30), "no thread button on a message")
-        let bar = app.buttons["one.roomBar.back"]
-        let barBottom = bar.exists ? bar.frame.maxY : 0 // the iPad has none over the messages
-        func onScreen(_ query: XCUIElementQuery) -> [XCUIElement] {
-            query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable && $0.frame.minY >= barBottom }
-        }
-        var visible = onScreen(threads)
-        for _ in 0..<6 where visible.isEmpty {
+        // messages may all continue one sender, so it scrolls up to a name line if needed.
+        XCTAssertTrue(app.buttons["row-thread"].firstMatch.waitForExistence(timeout: 30), "no thread button on a message")
+        var line = restingNameLine(app)
+        for _ in 0..<6 where line == nil {
             app.swipeDown()
-            visible = onScreen(threads)
+            line = restingNameLine(app)
         }
-        let thread = try XCTUnwrap(visible.last, "no thread button on a message on screen")
-        XCTAssertEqual(thread.label, "Im Thread antworten")
+        guard let line else {
+            return XCTFail("no name line with a thread button rests on screen; \(ScreenReport.make(app, "no-name-line"))")
+        }
+        XCTAssertEqual(line.thread.label, "Im Thread antworten")
         // Same line as the reaction button, to its right, as on the web.
-        let react = onScreen(app.buttons.matching(identifier: "row-react"))
-            .first { abs($0.frame.midY - thread.frame.midY) <= 4 }
-        XCTAssertNotNil(react, "no reaction button on the thread button's line")
-        XCTAssertLessThan(react?.frame.minX ?? .infinity, thread.frame.minX, "thread button is not right of the reaction button")
+        guard let react = line.react else {
+            return XCTFail("no reaction button on the thread button's line; \(ScreenReport.make(app, "no-reaction-button"))")
+        }
+        XCTAssertLessThan(react.frame.minX, line.thread.frame.minX, "thread button is not right of the reaction button")
 
-        thread.tap()
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: line.thread.frame.midX, dy: line.thread.frame.midY)).tap()
         let composer = app.textViews["Antworten…"]
         XCTAssertTrue(composer.waitForExistence(timeout: 30), "the thread did not open")
         let focused = NSPredicate { element, _ in
@@ -56,5 +50,46 @@ final class ThreadReplyButtonUITests: XCTestCase {
         shot.name = "thread-ready-to-write"
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    private typealias NameLine = (thread: XCUIElementSnapshot, react: XCUIElementSnapshot?)
+
+    /// The lowest name line on screen with a thread button, once the list rests: the same in two
+    /// looks. **Both buttons come from one look.** Asked one after the other, each by its index, they
+    /// came from two states of a list that still moved, and one line had a thread button and no
+    /// reaction button, which the app never draws (#638).
+    private func restingNameLine(_ app: XCUIApplication) -> NameLine? {
+        var last: NameLine?
+        for _ in 0..<10 {
+            let now = nameLine(app)
+            if let now, let last, now.thread.frame == last.thread.frame, now.react?.frame == last.react?.frame { return now }
+            last = now
+            usleep(300_000)
+        }
+        return nil
+    }
+
+    private func nameLine(_ app: XCUIApplication) -> NameLine? {
+        guard let root = try? app.snapshot() else { return nil }
+        var threads: [XCUIElementSnapshot] = [], reacts: [XCUIElementSnapshot] = []
+        var top: CGFloat = 0, bottom = root.frame.maxY, toEnd = CGRect.null
+        func walk(_ node: XCUIElementSnapshot) {
+            switch node.identifier {
+            case "row-thread" where node.elementType == .button: threads.append(node)
+            case "row-react" where node.elementType == .button: reacts.append(node)
+            // Below the room bar (the iPad has none over the messages) and above the composer.
+            case "one.roomBar.back": top = max(top, node.frame.maxY)
+            case "room-send_button": bottom = min(bottom, node.frame.minY)
+            default: if node.elementType == .button, node.label.hasPrefix("Zum Ende springen") { toEnd = node.frame }
+            }
+            node.children.forEach(walk)
+        }
+        walk(root)
+        // A row that is not drawn has a frame of 0.
+        let free = threads.filter {
+            $0.frame.height > 0 && $0.frame.minY >= top && $0.frame.maxY <= bottom && !$0.frame.intersects(toEnd)
+        }
+        guard let thread = free.max(by: { $0.frame.minY < $1.frame.minY }) else { return nil }
+        return (thread, reacts.first { $0.frame.height > 0 && abs($0.frame.midY - thread.frame.midY) <= 4 })
     }
 }

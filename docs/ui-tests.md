@@ -54,6 +54,21 @@ same environment would see, calls `SharedApp.drop()` at its end. State on the se
 Each launch logs its reason (`SharedApp: launch, another environment: …`, key names only, never values). At the end of the run the log says how many launches there were and how many tests reused the
 running app (`SharedApp: … launches, … tests reused`).
 
+## How steady is a test?
+
+```bash
+scripts/first-try.py
+```
+
+reads the logs of the last 16 days and lists every test that was green at its first try in less than
+95 % of its runs on `main` (AGENTS.md, "Which UI tests stay"), with the number of runs behind it and
+whether they are enough to say so. The first time takes some minutes; after that it reads only new runs.
+
+**Read one state of the screen.** Two elements asked one after the other can come from two states of a
+list that still moves. Take both from one `app.snapshot()`, wait until two looks agree, then
+tap (`ThreadReplyButtonUITests`, #638). A failure that could mean two things says which, with
+`ScreenReport`: the log is all that a CI run keeps without a download.
+
 ## An endpoint the test server does not have
 
 `CuttableProxy.answer(prefix) { request in … }` answers requests below a path in the test's own
