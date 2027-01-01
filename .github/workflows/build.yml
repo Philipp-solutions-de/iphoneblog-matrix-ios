@@ -117,6 +117,7 @@ jobs:
           scripts/test-ci-xcode.sh
           scripts/test-ui-test-count.sh
           scripts/test-crash-reports.sh
+          scripts/test-red-tests.py
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
@@ -943,6 +944,29 @@ jobs:
             exit 0
           fi
           GH_TOKEN="$BOARD_TOKEN" gh project item-add 1 --owner "${{ github.repository_owner }}" --url "$ISSUE_URL"
+
+  # Each red test of the nightly run gets an issue of its own, or a line in the one it has (#638). "report" above speaks for the run, this job for its tests. The weekly run on
+  # GitHub's Mac is left out: that Mac is so slow that closely timed tests turn red for it alone.
+  red-tests:
+    name: An issue for each red test
+    needs: [pick, test]
+    if: ${{ !cancelled() && inputs.nightly && needs.test.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read        # the checkout
+      actions: read         # the jobs' logs
+      issues: write         # this job and the two beside it only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail   # a script that fails must not end green behind tee
+          scripts/ci-red-tests.py | tee -a "$GITHUB_STEP_SUMMARY"
 
   close-report:
     name: Close the red-build issue after a green scheduled run
