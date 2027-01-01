@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// An article's comments (previews 2a and 2b): "KOMMENTARE", the article's title,
-/// "n Kommentare", then the thread. #one members read and write in the
+/// An article's comments (previews 2a and 2b): "KOMMENTARE", the article's title, its teaser
+/// while there are few comments, "n Kommentare", then the thread. #one members read and write in the
 /// conversation views; everyone else reads (CommentsList), with a panel that says who can write.
 /// One word for it everywhere, "Kommentare" (Thorsten, 18.12., ios#396); the type keeps its name.
 struct DiscussionView: View {
@@ -16,6 +16,8 @@ struct DiscussionView: View {
     @State private var state: LoadState = .loading
     /// A reply's picture, full size.
     @State private var fullPicture: FullPicture?
+    /// Someone writes in the composer: the teaser leaves the comments its room.
+    @State private var writing = false
 
     /// `signInToStart`: an article without a thread, and a reader without an account to have
     /// one made (the server makes threads only for signed-in calls). Signed out, the discussion
@@ -80,6 +82,11 @@ struct DiscussionView: View {
                 .disabled(page?.root.link == nil)
                 .accessibilityIdentifier("discussion.title")
             }
+            // What the article is about, while the page under it is nearly empty (hub#267).
+            if let teaser = DiscussionTeaser.text(page?.root.teaser, comments: comments?.count ?? 0, writing: writing) {
+                DiscussionTeaser(text: teaser, open: openArticle)
+                    .disabled(page?.root.link == nil)
+            }
             // Members see the live count under the thread's first message; the file's count
             // lags behind the chat by up to a minute.
             if let comments, comments.page != nil, session == nil {
@@ -91,7 +98,7 @@ struct DiscussionView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.page)
         .padding(.top, 4)
-        .padding(.bottom, 14)
+        .padding(.bottom, DiscussionTeaser.gapBelow)
     }
 
     /// Red for a #one article (ios#486), by the account's episode list; teal without one (signed out).
@@ -146,7 +153,8 @@ struct DiscussionView: View {
         case .ready:
             if isMember, let session, let roomID = session.blogRoomID, let rootEventID {
                 // Members: the conversation views, with the composer that answers in the thread.
-                ChatScreens.current.discussionScreen(roomID: roomID, rootEventID: rootEventID, host: session, startPostInHeader: true)
+                ChatScreens.current.discussionScreen(roomID: roomID, rootEventID: rootEventID, host: session,
+                                                     startPostInHeader: true) { writing = $0 }
             } else {
                 CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router,
                              article: route.articleURL ?? page?.root.link.flatMap(URL.init(string:))) {
@@ -194,6 +202,50 @@ struct DiscussionView: View {
             waited += 1
             comments = await store.comments(root: rootEventID)
         }
+    }
+}
+
+/// The article's first words under its title, from the thread file the page reads anyway (the bot
+/// cuts them to 200 characters). A tap opens the article, as on the title. It grows with the
+/// reader's text size, up to five lines, so that the comments and the composer keep their room.
+struct DiscussionTeaser: View {
+    let text: String
+    let open: () -> Void
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 16
+
+    /// The header's room below its last line.
+    static let gapBelow: CGFloat = 14
+    /// With more comments than this they fill the page themselves.
+    static let fewComments = 3
+
+    /// The teaser to show, nil for none.
+    static func text(_ teaser: String?, comments: Int, writing: Bool) -> String? {
+        guard !writing, comments <= fewComments,
+              let text = teaser?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    var body: some View {
+        Button(action: open) {
+            Text(text)
+                .font(.system(size: size))
+                .foregroundStyle(Theme.ink2)
+                .multilineTextAlignment(.leading)
+                .lineLimit(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // A thumb lands here to scroll: the drag moves the comments, which the fixed header does not.
+        // From edge to edge and down to the list, so no dead strip is left between the two.
+        .overlay {
+            ListScrollArea(tap: open).accessibilityHidden(true)
+                .padding(.horizontal, -Theme.Space.page)
+                .padding(.bottom, -Self.gapBelow)
+        }
+        .accessibilityHint("Öffnet den Artikel")
+        .accessibilityIdentifier("discussion.teaser")
     }
 }
 

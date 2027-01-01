@@ -237,13 +237,19 @@ def thread(root):
     title = next((t for _, l, t in ARTICLES if EXISTING.get(l) == root or made.get(l) == root), "Artikel")
     replies = [] if root == new_root else [{"event_id": "$r1", "ts": 1763290000000, "sender_name": "Jana Sommer", "body": "Guter Punkt."}]
     # Article 2's card has a video (blog-card-video.md); the others have none.
-    video, link = None, None
+    # The others' links lead to this server's own article page, so a tap on the card loads that.
+    article_link = next((l for _, l, _ in ARTICLES if EXISTING.get(l) == root or made.get(l) == root), None)
+    video = None
+    link = f"http://127.0.0.1:{port}{urllib.parse.urlparse(article_link).path}" if article_link else None
     if root == "$existing":
         base = f"http://127.0.0.1:{port}/video/fx1/"
         video = {"id": "fx1", "manifest_url": base + "manifest.json", "poster_url": None,
                  "captions_url": base + "captions.de.vtt", "duration_ms": 10000, "width": 1280, "height": 720}
         link = ARTICLES[1][1]
-    return {"root": {"root_event_id": root, "title": title, "link": link, "image_url": None, "teaser": None,
+    return {"root": {"root_event_id": root, "title": title, "link": link, "image_url": None,
+                     # As long as the bot makes them: 200 characters at most.
+                     "teaser": f"{title} in einem Satz: Das neue Gerät ist leichter, sein Akku hält länger und die Kamera "
+                               "sieht nachts mehr. Was das im Alltag bringt, zeigt der Test nach zwei Wochen ohne Ladegerät …",
                      "published_ts": 1763290000000, "reply_count": len(replies), "latest_reply_ts": None,
                      "last_repliers": [], "video": video}, "replies": replies, "next": None}
 

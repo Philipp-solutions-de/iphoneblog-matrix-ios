@@ -11,19 +11,24 @@ struct ProfileSheet: View {
     @State private var name: String?
     @State private var path: [String]
     @State private var detent: PresentationDetent
+    /// The profile alone: half the height, and with "Beiträge" as much as one more button needs.
+    private var small: PresentationDetent { Self.small(router) }
+    private static func small(_ router: Router) -> PresentationDetent { router.hasPersonPosts ? .fraction(0.65) : .medium }
 
     init(person: Router.Person, session: ChatSession, router: Router) {
         self.person = person
         self.session = session
         self.router = router
+        // Known before the server says it once more: a blocked person's list must not show for a moment.
+        _blocked = State(initialValue: session.blocked.ids.contains(person.userID))
         _path = State(initialValue: person.asksNow ? ["request"] : [])
-        _detent = State(initialValue: person.asksNow ? .large : .medium)
+        _detent = State(initialValue: person.asksNow ? .large : Self.small(router))
     }
 
     private var displayName: String { DeletedAccounts.shownName(person.userID, given: name) }
     /// Another person, not oneself and not the room bot: block and report.
     private var isOther: Bool { ContactShare.canShare(with: person.userID, me: session.userID) }
-    @State private var blocked = false
+    @State private var blocked: Bool
     @State private var confirmBlock = false
     @State private var reporting = false
     private var moderation: SessionModeration { SessionModeration(session: session) }
@@ -57,6 +62,18 @@ struct ProfileSheet: View {
                     }
                 }
                 #endif
+                if PersonPosts.isShown(for: person.userID, offered: router.hasPersonPosts, blocked: blocked) {
+                    Button {
+                        path = ["posts"]
+                    } label: {
+                        Label("Beiträge", systemImage: "text.bubble").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Theme.teal)
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.top, 10)
+                    .accessibilityIdentifier("profile.posts")
+                }
                 if canShare {
                     Button {
                         path = ["share"]
@@ -92,23 +109,26 @@ struct ProfileSheet: View {
                 }
             }
             .navigationDestination(for: String.self) { page in
+                switch page {
+                case "posts": posts
                 #if DIRECT_MESSAGES
-                if page == "request" {
+                case "request":
                     RequestSheet(userID: person.userID, name: displayName, direct: session.directMessages) {
                         if person.asksNow { dismiss() } else { path = [] }
                     } done: {
                         dismiss()
                         router.notice = "Anfrage an \(displayName) gesendet."
                     }
-                } else { contacts }
-                #else
-                contacts
                 #endif
+                default: contacts
+                }
             }
         }
-        // The sharing form needs the whole height; the profile alone fits in half.
-        .presentationDetents([.medium, .large], selection: $detent)
+        // The sharing form and the list need the whole height.
+        .presentationDetents([small, .large], selection: $detent)
         .onChange(of: path) { _, path in if !path.isEmpty { detent = .large } }
+        // The server's word can come while the profile is open.
+        .onChange(of: small) { before, now in if detent == before { detent = now } }
         .presentationDragIndicator(.visible)
         .alert("\(displayName) blockieren?", isPresented: $confirmBlock) {
             Button("Abbrechen", role: .cancel) { }
@@ -123,9 +143,16 @@ struct ProfileSheet: View {
             }
         }
         .task {
-            if isOther { blocked = (try? await moderation.ignoredUsers())?.contains(person.userID) ?? false }
+            if isOther { blocked = (try? await moderation.ignoredUsers())?.contains(person.userID) ?? blocked }
             if person.shareNow, canShare { path = ["share"] }
             name = try? await session.client.getProfile(userId: person.userID).displayName
+        }
+    }
+
+    private var posts: some View {
+        PersonPostsView(person: person.userID, name: displayName, session: session) { hit in
+            dismiss()
+            router.openSearchHit(hit)
         }
     }
 

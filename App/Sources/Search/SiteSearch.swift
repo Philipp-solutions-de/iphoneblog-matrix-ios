@@ -268,8 +268,13 @@ extension SiteSearchPage {
     /// main thread.
     static func prepare(_ data: Data) throws -> SiteSearchPage {
         let response = try JSONDecoder().decode(SiteSearchResponse.self, from: data)
+        return SiteSearchPage(total: response.total, counts: response.counts ?? [:], hits: prepare(response.hits))
+    }
+
+    /// Ready to draw, each once; also for one person's messages (PersonPosts).
+    static func prepare(_ hits: [SiteSearchResponse.Hit]) -> [SiteSearchHit] {
         var seen = Set<String>()
-        let hits = response.hits.compactMap { hit -> SiteSearchHit? in
+        return hits.compactMap { hit -> SiteSearchHit? in
             guard let kind = SiteSearchHit.Kind(rawValue: hit.type), seen.insert(hit.id).inserted else { return nil }
             let isSlack = kind == .archive || (kind == .chat && hit.origin == "slack")
             return SiteSearchHit(
@@ -300,7 +305,6 @@ extension SiteSearchPage {
                 episode: hit.episode,
                 isSlack: isSlack)
         }
-        return SiteSearchPage(total: response.total, counts: response.counts ?? [:], hits: hits)
     }
 
     /// The group's other matches under the hit: replies for chat and discussions, passages for

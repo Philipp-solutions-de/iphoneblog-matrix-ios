@@ -81,6 +81,13 @@ green nightly or weekly run closes the issue; one closed earlier, by hand, opens
 red run. With the secret `PROJECTS_TOKEN` (a token that may write the iPhoneblog board) the issue
 also goes on the board; without it that step skips.
 
+**Each red test of the nightly run** also gets an issue of its own, labelled `red-test`, or a line in
+the one it has; a closed one opens again (`scripts/ci-red-tests.py`, #638). It holds the test's name,
+the run's link and the first failed line without addresses and IDs. It names nobody: our agents look
+at it first. A test that is green on a later try only adds a line to an
+open issue. More than ten red tests in one night share one issue. The night never closes them: whoever
+repairs or deletes the test does.
+
 **Named UI tests, by hand on a branch.** The smoke run does not hold a new test, and the full suite
 costs an hour. The choice `only` runs the unit tests, the sign-in test and exactly the UI tests in
 `names`, classes or `Class/test`, separated by spaces or commas, on one simulator:

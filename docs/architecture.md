@@ -632,12 +632,24 @@ the app leaves out the same people it knows, so a block shows at once. The ＠ s
 the room's members and stay as they are.
 **Only where the server says that these rules hold** (`"de.iphoneblog.member_search": true` in its answers):
 without them Matrix's own search would find people who do not want to be found. The app asks at every
-start with a search for nothing (`MemberSearchOffer`) and keeps no answer. Until a clear yes, and after a
+start with a search for nothing (`ServerOffer`) and keeps no answer. Until a clear yes, and after a
 no, an error or an answer it does not know, there is no filter, no switch under Privatsphäre and no "Neue
 Nachricht", and no name goes out. An answer to a search without the word shows nobody and takes all three away.
 A tap opens the profile. "In der Mitgliedersuche erscheinen" under Ich › Privatsphäre is the
 account data entry `de.iphoneblog.member_search`, `{"listed": false}`; no entry means listed
-(`MemberSearchSetting`). The app only writes it, the server enforces it.
+(`AccountSwitch`). The app only writes it, the server enforces it.
+
+**One person's messages** (hub#236; `PersonPosts`). "Beiträge" in a person's profile lists what they wrote, newest first,
+20 at a time, as the search's rows; a tap closes the profile and opens the message as a hit of the search
+does. `POST <homeserver>/_iphoneblog/v1/search/person` with the Matrix token, never without one; the person
+stands in the body, not in the address, and in no log. `next` goes back as `before`, unchanged. Whose
+messages a reader sees is the server's business, and an empty answer does not say why: "Keine Beiträge".
+**Only where the server has it**: the app asks at the start and then once a day, about the reader
+(`ServerOffer`). Until a yes, and after a no, there is no row and no switch; an error keeps what
+was known since the start. People from the old Slack, deleted accounts, bots and whoever the reader blocked
+have no row. "Meine Beiträge im Profil zeigen" under Ich › Privatsphäre is the account data entry
+`de.iphoneblog.profile_posts`, `{"show": false}`; no entry means on. Turned off, one's own list is
+empty too, and the app says that it is off.
 
 **Search in a room is Matrix's own.** The magnifier in the open room sends `POST /_matrix/client/v3/search`
 (room_events, in every #one room or, with the chip, only the open one; newest first,

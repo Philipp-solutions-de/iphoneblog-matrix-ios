@@ -408,8 +408,10 @@ final class Router: ObservableObject {
         }
     }
 
-    /// The chat server offers this member the search for people (MemberSearchOffer).
+    /// The chat server offers this member the search for people (ServerOffer).
     @Published var hasMemberSearch = false
+    /// And the list of one person's messages in their profile (PersonPosts).
+    @Published var hasPersonPosts = false
 
     private var openedWide = false
 
@@ -1098,6 +1100,7 @@ final class Router: ObservableObject {
         forYouBadge = 0
         hasDirects = false
         hasMemberSearch = false
+        hasPersonPosts = false
         directMark = .none
         oneDot = false
         isConversation = { _ in false }
