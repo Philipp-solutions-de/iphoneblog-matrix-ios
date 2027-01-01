@@ -192,6 +192,11 @@ in the logs artifact (`crashes`), whether the job is red or green, and a crash o
 warning on the run's page. Until 2026-12-31 only a red job kept them, and only the last hour's: a
 crash 80 minutes before its shard ended was lost.
 
+**Green only on the second try** (#638): xcodebuild tries a red test once more, and a pass leaves the
+job green. Such a test is named in the job summary and in an annotation all the same ("Tests that
+were green only on their second try"), and "Failure screenshots" keeps the pictures of its failed
+try. It is not run again and blocks nothing; it belongs on the list in #638.
+
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
 `build.sh` builds it the first time, on a new runtime, and when the recipe or a fixture photo

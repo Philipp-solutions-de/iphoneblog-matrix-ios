@@ -1,6 +1,7 @@
 #!/bin/bash
-# Exports every attachment (the tests' own `save` screenshots included) of each failed test
-# in a result bundle, under readable names: <test>/<attachment name>.png.
+# Exports every attachment (the tests' own `save` screenshots included) of each failed test in a
+# result bundle, one that passed only on a later try included (#638), under readable names:
+# <test>/<attachment name>.png.
 # `xcresulttool export attachments --only-failures` is not enough: it takes only what XCTest
 # itself ties to a failure, and our tests attach their screenshots themselves.
 # Usage: scripts/failure-shots.sh <bundle.xcresult> <output dir>
@@ -12,7 +13,8 @@ bundle="$1" out="$2"
 failed="$(xcrun xcresulttool get test-results tests --path "$bundle" | python3 -I -c '
 import json, sys
 def walk(node):
-    if node.get("nodeType") == "Test Case" and node.get("result") != "Passed":
+    tries = [c.get("result") for c in node.get("children", []) if c.get("nodeType") == "Repetition"]
+    if node.get("nodeType") == "Test Case" and (node.get("result") != "Passed" or "Failed" in tries):
         print(node["nodeIdentifierURL"])
     for child in node.get("children", []):
         walk(child)
