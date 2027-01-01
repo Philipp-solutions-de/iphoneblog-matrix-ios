@@ -180,6 +180,13 @@ jobs:
           set -a; . build/test-homeserver.env; set +a
           scripts/red-alone.sh
 
+      # As in build.yml (#638): named, not run again, and never red.
+      - name: Tests that were green only on their second try
+        if: ${{ !cancelled() && steps.unit.outcome != 'failure' && steps.unit-rest.outcome != 'failure' && steps.ui.outcome != 'failure' && (steps.unit.outcome == 'success' || steps.unit-rest.outcome == 'success' || steps.ui.outcome == 'success') }}
+        env:
+          RED_ALONE_MAX: "0"
+        run: scripts/red-alone.sh
+
       # Last, because it needs the iPhone's simulator gone: two would fill the MacBook Pro's memory.
       # SHARD names another simulator of this job (build.sh, fresh_simulator). xcodebuild tries a red
       # test once more; red then is red.
@@ -219,7 +226,7 @@ jobs:
         run: scripts/mac-runner/lower-priority.sh report
 
       - name: Failure screenshots
-        if: ${{ failure() || (!cancelled() && steps.ui.outcome == 'failure') }}
+        if: ${{ !cancelled() }}   # also for a test whose first try failed
         timeout-minutes: 10
         run: |
           scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
