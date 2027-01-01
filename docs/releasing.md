@@ -1,6 +1,6 @@
 # Releasing: two apps from one repository
 
-One repository, one branch `main`, two apps (Thorsten, 2026-12-02). The code is the same; a
+One repository, one branch `main`, two apps. The code is the same; a
 profile picks what makes an app the beta or the live one.
 
 | | Beta app | Live app |
@@ -45,71 +45,99 @@ pull request ──▶ main ──●──────●──────●�
 
 1. **Work happens in pull requests** against `main`; CI builds and tests each one. `main` stays
    releasable: a feature that is not ready stays off behind a switch, not on a branch.
-2. **Every merge to `main`** uploads the beta app to TestFlight (build.yml, "TestFlight (beta
-   app)"). Testers get it automatically.
-3. **A release is a tag.** When the beta app on TestFlight is good, tag that commit of `main`:
+2. **Every merge to `main`** uploads the beta app to TestFlight, where testers get it automatically
+   (mac-runner.md, "TestFlight").
+3. **The content is fixed,** then the release candidate is tagged ("The freeze", below). A candidate
+   is a commit of `main` that is good as a beta:
 
    ```bash
-   git tag v1.0.0 <commit> && git push origin v1.0.0
+   git tag v1.0.0-rc1 <commit> && git push origin v1.0.0-rc1
    ```
 
-   build.yml builds and tests the tag, and only when every test is green builds the **live** app
-   and uploads it to its TestFlight ("TestFlight (live app, release v1.0.0)"). The tag must be
-   `v` plus `APP_VERSION` from `brand.env`; `scripts/release-version.sh` stops the run otherwise.
-   The live upload runs on GitHub's Mac image, whose capacity varies: if the job gets no runner
-   within 15 minutes, GitHub cancels it ("not acquired"); nothing is broken, start the job again
-   ("Re-run failed jobs").
+   The tag is `v` plus `APP_VERSION` from `brand.env`, with `-rc<n>` for a candidate;
+   otherwise the upload stops, hours later. Check it before you push the tag:
+   `scripts/release-version.sh v1.0.0-rc1`. build.yml builds the tag, runs the full suite and, **when all of it is green**, uploads the **live** app to its TestFlight. The candidate's build
+   carries the version it is a candidate for (1.0.0; Apple takes no "-rc"), so the one that passes
+   the checks is the build you submit, and a failed one costs only the next number.
 
-   **A release candidate** is the same with `-rc<n>`: `v1.0.0-rc1`, `v1.0.0-rc2`, … Its live
-   build carries the version it is a candidate for (1.0.0; Apple takes no "-rc"), so the
-   candidate that passes the check is the build you submit, and a failed one costs only the next
-   number. The tag `v1.0.0` is then optional: set it on the commit of the submitted candidate
-   to mark the release, knowing that it uploads one more live build of that commit.
-4. **Check the live build** in TestFlight on a phone, against live. Before that, run the update
-   test from the store version on the candidate's commit (`scripts/update-test.sh`, ios#638): a
-   member on the store version must stay signed in and keep their read state and drafts.
-   Then sign in by hand once on the candidate, through the browser. `BrowserSignInUITests`
-   covers the app's part of that way in, but against a stand-in for the account service
-   (ui-tests.md, "The browser sign-in"); the real service and the blog's sign-in page are only
-   checked by hand (ios#653).
-5. **Submit that build** in App Store Connect: the version's build is the one from step 3, with
-   "Manually release this version". The checklist for the first submission is
-   [app-store.md](app-store.md).
+   The upload runs on GitHub's Mac. If it gets none within 15 minutes, GitHub cancels the job ("not
+   acquired"); nothing is broken, and it runs again by itself (mac-runner.md, "Dropped jobs").
+4. **Check the live build:**
+   - on a phone, from TestFlight, against live,
+   - the update from the store version, on the candidate's commit (`scripts/update-test.sh`): a member must
+     stay signed in and keep their read state and drafts,
+   - one sign-in by hand in the browser. `BrowserSignInUITests` covers only the app's part of it
+     (ui-tests.md, "The browser sign-in").
+5. **Submit that build** in App Store Connect, with "Manually release this version". **The full run of its
+   tag must have ended**: Tests (1/4) to (4/4) in the tag's run. One that was cancelled or broke off has not ended.
+   Every red test in it is looked at; it stops the submission only for a serious fault in the app
+   ("A red test on a candidate", below). The checklist for the first submission
+   is [app-store.md](app-store.md).
 6. **Right after the release, raise `APP_VERSION`** on `main` in a pull request (1.0.0 → 1.0.1 or
-   1.1.0), so the beta app carries the next version.
+   1.1.0), so the beta app carries the next version. The tag `v1.0.0` itself is optional: on the commit of the
+   submitted candidate it marks the release, and uploads one more live build.
 
 **Version and build number.** `APP_VERSION` is what people see (`CFBundleShortVersionString`);
 the tag sets it for the live app, `brand.env` for the beta app. The build number is build.yml's
 run number, which `main` and tags share, so it only grows, as Apple requires.
 
+## The freeze
+
+**From the first candidate on, a version's content is fixed.** Only a fix for a serious fault still goes in:
+a lost message or draft, something shown as read that was not seen, someone signed out, a crash,
+something shown to the wrong person (AGENTS.md, "Which findings become work", case 2).
+
+- **Before the tag** everything meant for the version is merged. What is not waits for the next version;
+  a candidate does not wait for it. The last nightly run shows whether the full suite was green on
+  `main`: what is red there is best settled before the tag.
+- **After the tag** all other work goes to `main` as usual and into the next version.
+- **The next candidate** holds the last one plus the fix, nothing else. Once `main` has moved on, it comes from a
+  release branch ("A fix for the live app", below).
+
+### A red test on a candidate
+
+Every red test is looked at (ui-tests.md, "When a test is red"): was it the Mac, the test or the app?
+
+| | The submission to Apple | Next |
+|---|---|---|
+| **The app, a serious fault** (the list above) | stopped | fix it, next candidate |
+| **The app, anything else** | goes on | the fix goes to `main` and into the next version |
+| **The test** | goes on | repair or delete it on `main` |
+
+**The upload is stricter, because a machine decides it:** a red core path stops it whatever the cause, and while
+the core gate is off so does every other red test. Then repair the test or the app and tag the next
+candidate.
+
+<!-- GAP, ios#638: the rule for a rerun after a change to tests only (branch ai/638-rerun-tests-only), as in
+     ui-tests.md. -->
+*Open: for a candidate that differs from the last one only in tests a shorter rerun is being built (#638).
+Until then its full suite runs again.*
+
 ## The core gate
 
-**Built, and off** (ios#638, ios#643). A release run may upload the live app once a short gate is
-green, while the full suite still runs. The repository variable `RELEASE_GATE` decides:
+**Built, and off** (#638, #643). With it the live app is uploaded once a short gate is green, and the full suite
+runs behind the upload instead of before it. The repository variable `RELEASE_GATE` decides:
 
 | `RELEASE_GATE` | The upload to TestFlight waits for | The full suite |
 |---|---|---|
-| not set, or anything but `core` (now) | the full suite, as in step 3 | before the upload; there is no gate |
+| not set, or anything but `core` (now) | the full suite | before the upload; there is no gate |
 | `core` | the core gate | starts when the gate has ended, green or not, and runs to its end |
 
-The gate (`.github/workflows/core-gate.yml`) runs all unit tests, the sign-in itself and the 53 core
-paths: 52 on an iPhone (`scripts/core-paths.txt`) and one on an iPad (`scripts/core-paths-ipad.txt`).
-The same rules as in the full suite say when it is red. **It takes no test away**: the full suite
-runs all of them again, and with them the sign-in cases with a slow or broken server.
+**With `core` the upload waits only for the core paths. The full run starts right after the gate and must have
+ended before the submission to Apple.** Every red test in it is looked at; it stops the submission only for a
+serious fault in the app (step 5). Nothing enforces that: look at the tag's run before you submit.
 
-- **Before the submission the full suite must have ended.** With `core`, the upload waits only for the
-  core paths, and the full suite starts right after them, in the same run. Cancelled or unfinished does
-  not count as ended. Look at every red test in it before you submit the build (step 5); it stops the
-  submission only for a serious fault in the app (AGENTS.md, "Which UI tests can stop a release").
-- One part on one Mac, or two parts while two Macs have their simulator slot free
-  (`pick-runner.sh gate`). An idle helper Mac takes most unit tests. Only on our own Macs: with none
+The gate (`.github/workflows/core-gate.yml`) runs the unit tests, the sign-in and the core paths: 52 on an
+iPhone (`scripts/core-paths.txt`), one on an iPad (`scripts/core-paths-ipad.txt`). It is red by the same rules as
+the full suite, and takes no test away from it: the full suite runs all of them again, and the sign-in cases
+with a slow or broken server only there.
+
+- It runs in one part, or in two while two Macs have their simulator slot free, and only on our own Macs. With none
   online the full suite decides, whatever the variable says.
-- Runs that come later wait as for every release run (mac-runner.md, "Who goes first"), through the
-  gate too. What already runs on the Mac is not interrupted.
-- The variable is read once, at the start of the run (`scripts/ci-core-gate.py`), so changing it never
-  touches a run that has started.
-- If the Mac Studio drops its part because somebody uses it, that part runs again only after the full
-  suite; the upload then comes as late as it does without a gate.
+- The variable is read once, at the start of the run (`scripts/ci-core-gate.py`): a change never touches a run
+  that has started.
+- If a Mac drops its part, that part runs again only after the full suite. The upload then comes as late
+  as without a gate.
 
 The gate alone, by hand on a branch, without an upload:
 
