@@ -19,6 +19,9 @@ final class QuoteReplyUITests: XCTestCase {
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         try? other.join(room)
         let stamp = Int.random(in: 100_000...999_999)
+        // A reader who is up to date: with more unread posts than fit, the channel leaves its end for
+        // the first of them a moment after it opened (ChatVisit), and the press meets another message.
+        try me.readToNewest(in: room)
         let quoted = try other.send("Zitierquelle \(stamp)", in: room)
 
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
@@ -56,6 +59,7 @@ final class QuoteReplyUITests: XCTestCase {
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         try? other.join(room)
         let stamp = Int.random(in: 100_000...999_999)
+        try me.readToNewest(in: room) // as above
         let root = try me.send("Zitatthread \(stamp)", in: room)
         let quoted = try other.send("Threadzitat \(stamp)", in: room, thread: root)
 
@@ -144,7 +148,8 @@ final class QuoteReplyUITests: XCTestCase {
             }
             func row(_ node: XCUIElementSnapshot) -> CGRect? {
                 if node.elementType == .cell { return node.frame.height > 0 && holds(node) ? node.frame : nil }
-                return node.children.lazy.compactMap(row).first
+                for child in node.children { if let found = row(child) { return found } }
+                return nil
             }
             return row(root)
         }
