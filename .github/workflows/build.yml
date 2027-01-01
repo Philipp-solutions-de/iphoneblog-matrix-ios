@@ -411,7 +411,7 @@ jobs:
       # end. If it cannot be started, shard 1 runs every unit test, as without a helper.
       - name: Start a helper Mac's unit tests
         id: helper
-        if: steps.shards.outputs.helper == 'yes' && steps.units.outputs.green != 'yes'
+        if: false   # NEVER MERGE
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -423,9 +423,7 @@ jobs:
     # commit, so a pull request could merge on two tests of its author's choice.
     name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/{1})', matrix.shard, needs.pick.outputs.of || '4') }}
     needs: [pick, build, shards]
-    runs-on: >-
-      ${{ github.run_attempt > 3 && contains(toJSON(matrix.runs-on), 'macOS') &&
-      !contains(vars.MACS_PAUSED, 'mbp') && fromJSON('["self-hosted","mbp"]') || matrix.runs-on }}
+    runs-on: [self-hosted, mbp]   # NEVER MERGE: all tries on one machine
     # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
     # hook takes the slot before the first step (docs/mac-runner.md, "Simulator slots"), and a
     # job's timeout-minutes counts from its start, the wait included: in v1.0.0-rc2 shard 4
@@ -564,13 +562,13 @@ jobs:
       - name: Unit tests
         id: unit
         continue-on-error: true
-        if: matrix.shard == 1 && inputs.where != 'hosted' && needs.shards.outputs.units-green != 'yes'
+        if: false   # NEVER MERGE: only the named tests, ten times each
         timeout-minutes: 30
         env:
           UNIT_PART: ${{ needs.shards.outputs.helper == 'yes' && 'ours' || '' }}
         run: scripts/build.sh test
       - name: Sign-in test
-        if: ${{ matrix.shard == 1 && inputs.where != 'hosted' && needs.shards.outputs.units-green != 'yes' && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
+        if: false   # NEVER MERGE
         timeout-minutes: 15
         run: |
           set -a; . build/test-homeserver.env; set +a
@@ -593,17 +591,14 @@ jobs:
 
       - name: UI tests
         id: ui
-        continue-on-error: true
         if: ${{ !cancelled() && steps.enumerate.outcome == 'success' }}
         timeout-minutes: 90
-        run: |
-          set -a; . build/test-homeserver.env; set +a
-          UI_TESTS_FILE=build/ui-shard.txt scripts/build.sh ui
+        run: scripts/tenfold.sh   # NEVER MERGE
 
       # A shard stopped at its limit names what it never ran (#666), in its summary and in an
       # annotation the weekly report reads: "red" alone hides how much went untested.
       - name: Tests that did not run
-        if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
+        if: false   # NEVER MERGE
         run: scripts/tests-not-run.py build/ui-shard.txt build/ui.log | tee -a "$GITHUB_STEP_SUMMARY"
 
       # One look, no waiting: only a green helper Mac spares them. Red there counts for nothing, so
@@ -629,7 +624,7 @@ jobs:
       # every red test was green alone (at most three, no crash, nothing left unrun): then it
       # warns with their names. The rules: scripts/red-alone.sh. Named tests are never forgiven.
       - name: Red tests, once more alone
-        if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure') }}
+        if: false   # NEVER MERGE: every red try counts
         timeout-minutes: 30
         env:
           RED_STEPS: ${{ steps.unit.outcome == 'failure' && 'test' || '' }} ${{ steps.unit-rest.outcome == 'failure' && 'test-rest' || '' }} ${{ steps.ui.outcome == 'failure' && 'ui' || '' }}
