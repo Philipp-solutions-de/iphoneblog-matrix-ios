@@ -127,8 +127,9 @@ struct MePageView: View {
                     ReceiveRequestsRows(direct: session.directMessages)
                     #endif
                     ShowActiveRows(active: session.activePeople)
+                    if router.hasPersonPosts { AccountSwitchRows.personPosts(session) }
                     ReceiveContactsRows(session: session)
-                    if router.hasMemberSearch { MemberSearchRows(session: session) }
+                    if router.hasMemberSearch { AccountSwitchRows.memberSearch(session) }
                 case .account: account
                 case .about: about
                 }

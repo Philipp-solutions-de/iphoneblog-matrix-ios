@@ -3,12 +3,13 @@
 
 import Foundation
 
-/// Whether the chat server has the member search with its rules (hub#206). Without them the directory
-/// also finds people who do not want to be found, so **only a clear yes shows anything**: the filter
-/// "Mitglieder", the switch under Privatsphäre and "Neue Nachricht". Asked at every start and never
-/// kept; until the answer, without one and after a no there is nothing, and no name goes out.
+/// Whether the server has something the app shows only then: the member search with its rules (hub#206), one
+/// person's messages (hub#236). Without its rules the directory also finds people who do not want to be
+/// found, so **only a clear yes shows anything**: the filter "Mitglieder", the switch under Privatsphäre and
+/// "Neue Nachricht". Asked at every start and never kept; until the answer, without one and after a no
+/// there is nothing, and no name goes out.
 @MainActor
-final class MemberSearchOffer {
+final class ServerOffer {
     enum Word: Equatable {
         case yes, no
         /// No network, a server error or a timeout: what is known since the start stays.
@@ -23,14 +24,16 @@ final class MemberSearchOffer {
         var now: () -> Date = { .now }
     }
 
-    /// A long-running app notices this way; a search does at once (`sayNo`).
-    static let answerLasts: TimeInterval = 3600
+    /// A long-running app notices this way; an answer to a search does at once (`sayNo`).
+    let answerLasts: TimeInterval
 
     private(set) var isOn = false
     private var host: Host?
     private var askAt = Date.distantPast
     private var failures = 0
     private var loop: Task<Void, Never>?
+
+    init(answerLasts: TimeInterval = 3600) { self.answerLasts = answerLasts }
 
     func attach(_ host: Host) { self.host = host }
 
@@ -85,7 +88,7 @@ final class MemberSearchOffer {
             return
         }
         failures = 0
-        askAt = host.now().addingTimeInterval(Self.answerLasts)
+        askAt = host.now().addingTimeInterval(answerLasts)
         turn(on: word == .yes)
     }
 
