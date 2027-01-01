@@ -97,9 +97,10 @@ paths: 52 on an iPhone (`scripts/core-paths.txt`) and one on an iPad (`scripts/c
 The same rules as in the full suite say when it is red. **It takes no test away**: the full suite
 runs all of them again, and with them the sign-in cases with a slow or broken server.
 
-- **Before the submission the full suite must be green.** With `core`, a red full suite no longer
-  stops the upload, so look at the run before you submit the build (step 5). Its red tests are in the
-  same run as the upload.
+- **Before the submission the full suite must have ended.** With `core`, the upload waits only for the
+  core paths, and the full suite starts right after them, in the same run. Cancelled or unfinished does
+  not count as ended. Look at every red test in it before you submit the build (step 5); it stops the
+  submission only for a serious fault in the app (AGENTS.md, "Which UI tests can stop a release").
 - One part on one Mac, or two parts while two Macs have their simulator slot free
   (`pick-runner.sh gate`). An idle helper Mac takes most unit tests. Only on our own Macs: with none
   online the full suite decides, whatever the variable says.

@@ -936,8 +936,8 @@ jobs:
       - uses: ./.github/actions/testflight
 
   # The same upload with the switch on core: after a green core gate, while the full suite still
-  # runs. **A red full suite then no longer stops the upload, only the submission**
-  # (docs/releasing.md). One of the two jobs at most runs: both read the pick's one answer.
+  # runs. **That one must have ended before the submission to Apple, and every red test in it is
+  # looked at** (docs/releasing.md). One of the two jobs at most runs: both read the pick's one answer.
   release-after-core:
     name: TestFlight (live app, after the core gate, release ${{ github.ref_name }})
     needs: [pick, build, core-gate]
