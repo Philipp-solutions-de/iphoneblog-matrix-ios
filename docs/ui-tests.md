@@ -47,10 +47,8 @@ limit or a test that never ran. A run of named tests forgives nothing.
 5. **It was unsteady:** it blocks nothing. Put it on the list of unsteady tests in #638. One that is there
    twice within 7 days is repaired or deleted.
 
-<!-- GAP, ios#638: the rule for a rerun after a change to tests only (branch ai/638-rerun-tests-only). Fill
-     this in when it is built, and the same mark in releasing.md. -->
-**Only tests changed since the red run?** *Open: a shorter rerun for that case is being built (#638). Until
-then the whole run starts again.*
+**Only tests changed since the red run?** On a release tag a part of the UI tests is then enough
+(releasing.md, "After a change to tests only"). Everywhere else the whole run starts again.
 
 **Each red test of the nightly run has an issue,** labelled `red-test` (`scripts/ci-red-tests.py`): the test's
 name, the run's link and the first failed line.

@@ -14,7 +14,7 @@ user of its own that reaches nothing else there (Isolation, below).
 |---|---|---|
 | a push to a pull request | the build and the **smoke tests**: unit tests, sign-in, about 20 UI tests (`scripts/smoke-tests.txt`); the performance tests | Build and Tests (1/4) to (4/4) must be green to merge. The performance run is not required |
 | a push to `main` | the same | the beta goes to TestFlight right after the build (TestFlight, below) |
-| a release tag `v…` | the **full suite**: unit tests, sign-in, every UI test, in four shards | the live app is uploaded when all of it is green. With the switch `RELEASE_GATE=core` it waits for the core gate only, and the full suite follows (releasing.md, "The core gate") |
+| a release tag `v…` | the **full suite**: unit tests, sign-in, every UI test, in four shards; a part of it after a change to tests only (releasing.md) | the live app is uploaded when all of it is green. With the switch `RELEASE_GATE=core` it waits for the core gate only, and the full suite follows (releasing.md, "The core gate") |
 | every night | the full suite on `main`; the iPad tests (Nightly iPad run, below) | uploads nothing; each red test gets an issue |
 | Mondays | the full suite on GitHub's image (GitHub's Mac, below); the newest Matrix SDK on a branch of its own | uploads nothing; red opens an issue |
 | a push to a pull request labelled `full-tests` | the full suite instead of the smoke tests | as for every pull request. A re-run reads the labels the run started with |

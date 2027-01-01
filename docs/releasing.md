@@ -56,7 +56,9 @@ pull request ──▶ main ──●──────●──────●�
 
    The tag is `v` plus `APP_VERSION` from `brand.env`, with `-rc<n>` for a candidate;
    otherwise the upload stops, hours later. Check it before you push the tag:
-   `scripts/release-version.sh v1.0.0-rc1`. build.yml builds the tag, runs the full suite and, **when all of it is green**, uploads the **live** app to its TestFlight. The candidate's build
+   `scripts/release-version.sh v1.0.0-rc1`. build.yml builds the tag, runs the full suite
+   and, **when all of it is green**, uploads the **live** app to its TestFlight (or after the core gate,
+   below). The candidate's build
    carries the version it is a candidate for (1.0.0; Apple takes no "-rc"), so the one that passes
    the checks is the build you submit, and a failed one costs only the next number.
 
@@ -69,9 +71,10 @@ pull request ──▶ main ──●──────●──────●�
    - one sign-in by hand in the browser. `BrowserSignInUITests` covers only the app's part of it
      (ui-tests.md, "The browser sign-in").
 5. **Submit that build** in App Store Connect, with "Manually release this version". **The full run of its
-   tag must have ended**: Tests (1/4) to (4/4) in the tag's run. One that was cancelled or broke off has not ended.
-   Every red test in it is looked at; it stops the submission only for a serious fault in the app
-   ("A red test on a candidate", below). The checklist for the first submission
+   tag must have ended**: every job "Tests (…)" in the tag's run. One that was cancelled or broke off has not
+   ended. Every red test in it is looked at; it stops the submission only for a serious fault in the app
+   ("A red test on a candidate", below). When only tests changed, an earlier run may stand for a part of it
+   ("After a change to tests only", below). The checklist for the first submission
    is [app-store.md](app-store.md).
 6. **Right after the release, raise `APP_VERSION`** on `main` in a pull request (1.0.0 → 1.0.1 or
    1.1.0), so the beta app carries the next version. The tag `v1.0.0` itself is optional: on the commit of the
@@ -108,10 +111,21 @@ Every red test is looked at (ui-tests.md, "When a test is red"): was it the Mac,
 the core gate is off so does every other red test. Then repair the test or the app and tag the next
 candidate.
 
-<!-- GAP, ios#638: the rule for a rerun after a change to tests only (branch ai/638-rerun-tests-only), as in
-     ui-tests.md. -->
-*Open: for a candidate that differs from the last one only in tests a shorter rerun is being built (#638).
-Until then its full suite runs again.*
+### After a change to tests only
+
+When a tag differs from an earlier full run **only in Swift files under `Tests/`**, a part of the UI tests runs
+again and the earlier run stands for the rest (`scripts/ci-tests-only.py`, in "Send the shards"). This happens by
+itself.
+
+- **What runs:** every class in a changed file, the classes that use something from it, the core paths, the tests
+  the earlier run skipped, and all unit tests and the sign-in test.
+- **Which earlier run counts:** a full run of a release tag or of `main`, at most 7 days old, built with exactly
+  the same Xcode. Every UI test that does not run again was green there at the first or second try;
+  the run itself may be red because of a test that changed since.
+- **In doubt everything runs:** any other changed file, more than 5 further classes that use what changed, or no
+  clear answer. So it does on GitHub's Mac.
+
+The run's summary names the earlier run and the reason, or why everything runs.
 
 ## The core gate
 
