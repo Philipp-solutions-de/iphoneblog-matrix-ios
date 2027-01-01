@@ -140,5 +140,19 @@ $end"
 RED_STAYS_RED=1 verdict "named tests" 1 "named tests forgives none" "ui" "A/testOne" "ui.log=$one
 $end"
 
+# **In a green job** ("Tests that were green only on their second try": RED_ALONE_MAX=0, no RED_STEPS)
+# such a test is named, nothing runs again, and the job stays green.
+green_job() { # description, text in the output, log lines…
+    local what="$1" want="$2" dir="$tmp/$RANDOM" code=0; shift 2
+    mkdir -p "$dir/build"; printf '%s\n' "$@" > "$dir/build/ui.log"; : > "$dir/calls"
+    (cd "$dir" && env -u RED_STEPS STUB_CALLS="$dir/calls" STUB_GREEN=/dev/null RED_ALONE_BUILD="$tmp/build.sh" RED_ALONE_MAX=0 \
+        GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$dir/summary" "$here/red-alone.sh" > "$dir/out" 2>&1) || code=$?
+    if (( code == 0 )) && grep -qF -- "$want" "$dir/out" && [[ ! -s "$dir/calls" ]]; then echo "ok    a green job: $what"
+    else echo "FAIL  a green job: $what (exit $code)"; sed 's/^/      /' "$dir/out"; fails=$((fails + 1)); fi
+}
+green_job "green on the second try is named" "::warning title=Unsteady test::UITests.A/testOne: unsteady (green in the retry)" \
+    "$(line UITests A testOne failed)" "$(line UITests A testOne passed)" "$end"
+green_job "all green at once: nothing to name" "no red test" "$(line UITests A testOne passed)" "$end"
+
 (( fails == 0 )) || { echo "$fails failed"; exit 1; }
 echo "all passed"
