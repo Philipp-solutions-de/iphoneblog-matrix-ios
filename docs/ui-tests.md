@@ -25,6 +25,10 @@ at most five a job). The job's summary then gives each one a verdict:
 The job also stays red after a red sign-in test, a crash, a test over its time limit, a step stopped at its
 limit or a test that never ran. A run of named tests forgives nothing.
 
+Tried on purpose on 2 January 2027 (#638): a test that fails only after another one was red twice in the run and
+green alone. The repeat took 11 seconds, the job stayed green with the test's name in its warning, and a job that
+waits for the same two jobs as a release's upload started.
+
 **What it stops, and what you do:**
 
 | Red in | Stops | Next |
