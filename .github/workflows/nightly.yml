@@ -83,3 +83,5 @@ jobs:
           fi
           gh workflow run build.yml --ref main -f tests=full -f nightly=true
           echo "Started the full run on main ($head)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Beside it, on GitHub's Mac: direct messages on a server that has them (docs/ui-tests.md).
+          gh workflow run direct-messages.yml --ref main

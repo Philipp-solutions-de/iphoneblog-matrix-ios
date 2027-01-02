@@ -79,8 +79,24 @@ and invitations on the test homeserver. A build with
 `DIRECT_MESSAGES="off"` in `brand/` skips these tests.
 
 `ActivePeopleUITests` plays the server's part in the green dot (hub#237) the same way.
-`DirectMessagesServerUITests` run against the chat server's own module
-instead, on a local Synapse that loads it. They skip unless `IPHONEBLOG_TEST_DM_PASSWORD` is set.
+
+## Direct messages on a real server
+
+`DirectMessagesServerUITests` run without a stub, against the chat server's own module on a local
+Synapse that loads it. Without `IPHONEBLOG_TEST_DM_PASSWORD` they skip, so no run of `build.yml` has them.
+`direct-messages.yml` runs them every night on GitHub's Mac, started by `nightly.yml`.
+
+**The module is private, and this repository is public.** It is packed into one secret, `DM_SERVER`, with its
+settings and the test accounts and without any credential. The secret lies in the environment
+`direct-messages`, which only `main` may use: GitHub refuses the job on any other branch and in a pull
+request. So a change to that workflow can be tried for real only after its merge.
+`scripts/dm-homeserver.sh` unpacks it, starts the server, deletes it, and shows nothing the private part printed.
+The workflow uploads no artifact and saves no cache. **Keep it so**, and use this environment nowhere else.
+
+**When the module changes, somebody has to store it again**; GitHub cannot see that here. The run says which
+day's module it used, and a red run says first to check that. How: the private server repository,
+`docs/direct-messages.md`, "The app's nightly tests". Without the secret the run only warns that
+nothing was tested.
 
 ## The browser sign-in
 
