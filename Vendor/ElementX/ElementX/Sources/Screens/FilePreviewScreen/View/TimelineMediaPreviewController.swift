@@ -18,6 +18,7 @@ class TimelineMediaPreviewController: QLPreviewController {
     private let detailsButtonHostingController: UIHostingController<DetailsButton>
     private let captionHostingController: UIHostingController<CaptionView>
     private let downloadIndicatorHostingController: UIHostingController<DownloadIndicatorView>
+    private let titleGlass = UIVisualEffectView() // iPhoneBlog: see layTitleOnGlass
     private var detailsHostingController: UIHostingController<TimelineMediaPreviewDetailsView>?
     
     private var barButtonTimer: Timer?
@@ -186,6 +187,7 @@ class TimelineMediaPreviewController: QLPreviewController {
         observePageScrollViewIfNeeded()
         
         updateBarButtons()
+        keepPictureSharp() // iPhoneBlog
         
         // Ridiculous hack to undo the controller's attempt to replace our info button with the list button.
         if barButtonTimer == nil {
@@ -193,6 +195,7 @@ class TimelineMediaPreviewController: QLPreviewController {
                 // The timer is scheduled on the main run loop so it always fires on the main actor.
                 MainActor.assumeIsolated {
                     self?.updateBarButtons()
+                    self?.keepPictureSharp() // iPhoneBlog: each page brings its own scroll view
                     // Also re-centers the overlay once the scroll view has settled on an item.
                     self?.updateOverlayPosition()
                 }
@@ -219,6 +222,61 @@ class TimelineMediaPreviewController: QLPreviewController {
             if isHidden {
                 captionHiddenForItemID = currentItemID // Don't show the caption again for this item.
             }
+        }
+    }
+    
+    /// iPhoneBlog: the glass under everything on the picture from iOS 26 on. Dark, because text and symbols
+    /// are always light and the picture can be white too: this way each keeps 3:1, name and date 4.5:1.
+    private static let glassTint = UIColor.black.withAlphaComponent(0.6)
+    
+    /// iPhoneBlog: no edge effect over the picture from iOS 26 on, which blurs what lies at the bars.
+    /// As in Photos, the picture runs on sharp behind them, and what lies on it brings its own glass.
+    private func keepPictureSharp() {
+        guard #available(iOS 26, *) else { return }
+        
+        view.subviews.first?.forEachScrollView { scrollView in
+            if !scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = true }
+            if !scrollView.bottomEdgeEffect.isHidden { scrollView.bottomEdgeEffect.isHidden = true }
+        }
+        layTitleOnGlass()
+        darkenButtons()
+    }
+    
+    /// iPhoneBlog: one glass behind name, date and the system's menu arrow beside them.
+    @available(iOS 26, *)
+    private func layTitleOnGlass() {
+        // Name and date have a box of their own; the arrow lies beside it, in the widest one around that is not the bar.
+        let limit = view.bounds.width - 120
+        guard var title = headerHostingController.view.superview, title.bounds.width < limit else { return }
+        while let around = title.superview, around.bounds.width < limit { title = around }
+        guard title.bounds.height > 0 else { return }
+        
+        if titleGlass.superview !== title {
+            let glass = UIGlassEffect(style: .regular)
+            glass.tintColor = Self.glassTint
+            titleGlass.effect = glass
+            titleGlass.cornerConfiguration = .capsule()
+            titleGlass.isUserInteractionEnabled = false
+            titleGlass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            title.insertSubview(titleGlass, at: 0)
+        }
+        let frame = title.bounds.insetBy(dx: -14, dy: (title.bounds.height - 44) / 2)
+        if titleGlass.frame != frame { titleGlass.frame = frame }
+    }
+    
+    /// iPhoneBlog: the same dark glass for the buttons, QuickLook's own close and share among them.
+    @available(iOS 26, *)
+    private func darkenButtons() {
+        var items = (navigationBar?.topItem).map { ($0.leftBarButtonItems ?? []) + ($0.rightBarButtonItems ?? []) } ?? []
+        var controllers: [UIViewController] = [self]
+        while let controller = controllers.popLast() {
+            items += controller.toolbarItems ?? []
+            controllers += controller.children
+        }
+        // Prominent glass takes the item's tint as its own colour, and the symbol stays white.
+        for item in items where item.style != .prominent || item.tintColor != Self.glassTint {
+            item.style = .prominent
+            item.tintColor = Self.glassTint
         }
     }
     
@@ -579,6 +637,14 @@ private struct WindowTrackingView: UIViewRepresentable {
 }
 
 private extension UIView {
+    /// iPhoneBlog: every scroll view below this view, the nested ones too.
+    func forEachScrollView(_ body: (UIScrollView) -> Void) {
+        for view in subviews {
+            if let scrollView = view as? UIScrollView { body(scrollView) }
+            view.forEachScrollView(body)
+        }
+    }
+    
     func firstScrollView() -> UIScrollView? {
         for view in subviews {
             if let scrollView = view as? UIScrollView ?? view.firstScrollView() {
