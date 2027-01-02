@@ -54,7 +54,7 @@ final class ReactionsUITests: XCTestCase {
         let top = bar.exists ? bar.frame.maxY + 4 : 0
         let bottom = (hint.exists ? hint : app.textViews["room-message_composer"].firstMatch).frame.minY - 30
         return app.buttons.matching(identifier: "row-react").allElementsBoundByIndex.first {
-            $0.frame.minY >= top && $0.frame.maxY <= bottom
+            !$0.frame.isEmpty && $0.frame.minY >= top && $0.frame.maxY <= bottom // not drawn: an empty frame
         }
     }
 
