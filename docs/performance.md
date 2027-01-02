@@ -118,21 +118,28 @@ stays CI's 217.03 until the first CI run with self-scrolling.
 `scripts/perf-gate.py` drops each metric's first iteration (the warm-up: caches, the first
 layout) and takes the best of the other four, because a shared runner only ever adds time. It
 fails when that best is more than twice its baseline in `scripts/perf-baseline.json`
-(`tolerance.relative` 1.0) *and* over the absolute slack there. A test that did not run, a
+(`tolerance.relative` 1.0) *and* over the absolute slack there. A test that gave no number, a
 metric it did not report, a log without numbers and a file without baselines fail too, and so does
 a gated metric that was measured and has no baseline: a new test needs one before it merges. The
 list `no_baseline_yet` in the file, empty today, names tests that still wait for theirs: the table
 shows their numbers without judging them.
 The file can hold hard budgets per test; it holds none, because the simulator's hitches are its own.
 
-**A regression is measured three times.** A test the gate finds regressed or over budget is not
-failed yet: `scripts/perf.sh` runs that test twice more, with the servers still up, and the gate
-judges each of its metrics by the median of the three per-run bests (`perf-gate.py --median`).
+**On a pull request it warns, on `main` it is red** (2027-01-02). The warning stands on the run's page
+and at the top of its summary, and the check stays green. Of the 20 full runs up to 2027-01-01 four
+were red: three on pull requests without a cause in their change, one for a fault of the test. GitHub
+gives us Macs that differ by up to twice in speed, so a single run cannot tell a slow app from a slow
+Mac; `main`'s next run is the second look. A crash while a test gave no number, an xcodebuild that did
+not end, a log without numbers and a metric without a baseline are red on both, at once.
+
+**A regression is measured three times, and so is a test without a number.** A test the gate finds
+regressed, over budget or silent is not failed yet: `scripts/perf.sh` runs it twice more, with the
+servers still up, and the gate judges each of its metrics by the median of the per-run bests
+(`perf-gate.py --median`). A test that stays without a number in all three fails.
 One noisy run no longer fails the gate; a real regression, which shows in every run, still does.
 The reason: on 2026-12-01 main failed twice on the Blog's hitch ratio (39.6 and 59.5 ms/s,
 baseline 18.7) after changes that never touch the Blog, while branches with the same code
-measured 0 to 25; over 30 runs the same test spread from 0.9 to 70.4. A test that did not run
-or a metric that is missing fails at once, without re-runs. The report shows the three bests
+measured 0 to 25; over 30 runs the same test spread from 0.9 to 70.4. The report shows the bests
 next to the verdict, and the re-runs' logs are in the `perf` artifact (`perf-rerun-*.log`).
 
 **Why no finer gate on CI.** The `xcode-27` runner is about four times slower than a Mac Studio
