@@ -33,20 +33,38 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(RedDotsRig.isClear(threads), "read, and \"Threads\" keeps its mark")
     }
 
-    /// The same thread, read from "Threads": the room's mark goes too.
-    func testC14AThreadReadFromThreadsClearsItsRoom() throws {
-        let rig = try RedDotsRig(self, room: "Beide")
+    /// A thread with more new replies than fit on the screen (iphoneblog#220), read from "Threads" to its
+    /// end by hand: the marks stay until the newest reply was on screen; then the thread, its room and
+    /// "Threads" lose theirs.
+    func testC14ALongThreadReadToItsEndFromThreadsLeavesNoMark() throws {
+        let rig = try RedDotsRig(self, room: "Lang")
         let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
         try rig.member.readReceipt(root, in: rig.room, thread: "main")
-        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        var newest = ""
+        for n in 1...30 { newest = try rig.anna.send(text(n, rig), in: rig.room, thread: root) }
         let app = rig.launch()
         let room = rig.roomEntry(app), threads = rig.threadsEntry(app)
         XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) && RedDotsRig.isMarked(threads) }, "no marks to start with")
         threads.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fadenstart \(rig.stamp)")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in \"Threads\"")
+        // The row says "30 neu" or "neu".
+        func isRowMarked() -> Bool { row.exists && row.label.range(of: #"\bneu(e|er)?\b"#, options: .regularExpression) != nil }
+        XCTAssertTrue(waitUntil(timeout: 30) { isRowMarked() }, "the thread has no mark in \"Threads\" to start with")
+
         row.tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(reply, root: root) }, "the reply was on screen and is not read")
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
+        // The iPad's list stands beside the thread and shows the newest reply too.
+        func isOnScreen(_ n: Int) -> Bool { RedDotsRig.frame(text(n, rig), app, from: XCUIApplication.threadMinX) != nil }
+        XCTAssertTrue(waitUntil(timeout: 30) { isOnScreen(1) }, "it does not open at the first new reply")
+        XCTAssertFalse(isOnScreen(30), "the thread is not longer than the screen")
+        XCTAssertTrue(rig.isNew(newest, root: root), "the end is read before anyone went there")
+        for _ in 0..<15 where !isOnScreen(30) { app.threadScope.swipeUp() }
+        XCTAssertTrue(isOnScreen(30), "the way to the newest reply")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(newest, root: root) }, "the newest reply was on screen and is not read")
+        attach(app, "dots-long-thread-end")
+
+        if !RedDotsRig.isPad { app.tapBack() }
+        XCTAssertTrue(waitUntil(timeout: 20) { row.exists && !isRowMarked() }, "read to its end, and the thread keeps its mark: \(row.label)")
         leaveToRooms(rig, app)
         XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "read in \"Threads\", and the room keeps its mark: \(room.label)")
         XCTAssertTrue(RedDotsRig.isClear(threads), "\"Threads\" keeps its mark")
