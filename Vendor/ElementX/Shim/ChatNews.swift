@@ -610,6 +610,8 @@ public nonisolated struct ChatNews: Sendable {
     /// Whether what is seen now counts as read, or the reader only came past. `isAtEnd`: the newest
     /// post is on screen. `hasScrolled`: the reader has moved the list since arriving.
     public static func reads(after arrival: Arrival, isAtEnd: Bool, hasScrolled: Bool) -> Bool {
+        // Never merge: the counter-check of iphoneblog#220 takes the reading of the end out.
+        if isAtEnd, ProcessInfo.processInfo.environment["IPHONEBLOG_END_READS_NOTHING"] == "1" { return false }
         switch arrival {
         case .readPosition, .notification: true
         case .loading: false

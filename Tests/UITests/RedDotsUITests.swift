@@ -36,13 +36,21 @@ final class RedDotsUITests: XCTestCase {
     /// A thread with more new replies than fit on the screen (iphoneblog#220), read from "Threads" to its
     /// end by hand: the marks stay until the newest reply was on screen; then the thread, its room and
     /// "Threads" lose theirs.
-    func testC14ALongThreadReadToItsEndFromThreadsLeavesNoMark() throws {
+    func testC14ALongThreadReadToItsEndFromThreadsLeavesNoMark() throws { try longThread() }
+
+    // Never merge: three times in one run, and the counter-check, in which the end reads nothing and the marks must stay.
+    func testC14ASecondTime() throws { try longThread() }
+    func testC14AThirdTime() throws { try longThread() }
+    func testC14WithoutTheEndBeingReadTheMarksStay() throws { try longThread(endReads: false) }
+
+    private func longThread(endReads: Bool = true) throws {
         let rig = try RedDotsRig(self, room: "Lang")
         let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
         try rig.member.readReceipt(root, in: rig.room, thread: "main")
         var newest = ""
         for n in 1...30 { newest = try rig.anna.send(text(n, rig), in: rig.room, thread: root) }
-        let app = rig.launch()
+        let app = endReads ? rig.launch() : rig.launch(extra: ["IPHONEBLOG_END_READS_NOTHING": "1"])
+        if !endReads { rig.showRooms(app) }
         let room = rig.roomEntry(app), threads = rig.threadsEntry(app)
         XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) && RedDotsRig.isMarked(threads) }, "no marks to start with")
         threads.tap()
@@ -60,6 +68,13 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(rig.isNew(newest, root: root), "the end is read before anyone went there")
         for _ in 0..<15 where !isOnScreen(30) { app.threadScope.swipeUp() }
         XCTAssertTrue(isOnScreen(30), "the way to the newest reply")
+        guard endReads else {
+            XCTAssertFalse(waitUntil(timeout: 30) { rig.isRead(newest, root: root) }, "counter-check: the end was read all the same")
+            attach(app, "dots-long-thread-counter-check")
+            if !RedDotsRig.isPad { app.tapBack() }
+            XCTAssertFalse(waitUntil(timeout: 20) { row.exists && !isRowMarked() }, "counter-check: the thread lost its mark")
+            return
+        }
         XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(newest, root: root) }, "the newest reply was on screen and is not read")
         attach(app, "dots-long-thread-end")
 
