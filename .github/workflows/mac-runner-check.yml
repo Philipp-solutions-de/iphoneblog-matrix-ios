@@ -1,83 +1,44 @@
 name: Mac runner check
-
-# Proves from inside a job that each self-hosted Mac runner is walled off (docs/mac-runner.md,
-# "Isolation"): user ci, no admin, no sudo, other homes closed, iron, LAN and NAS unreachable.
-# Weekly, by hand, and on pull requests of this repository that change the runner's scripts.
-# Only on the Macs that are online now: a job sent to an offline Mac's label would wait there
-# for a day, and the MacBook Pro is offline whenever it runs on battery.
-
+# Throwaway branch, never merged: shows the two ways two runs got one simulator slot.
 on:
-  schedule:
-    - cron: "41 4 * * 1"   # Mondays 04:41 UTC
   workflow_dispatch:
-  pull_request:
-    paths:
-      - scripts/mac-runner/**
-      - .github/workflows/mac-runner-check.yml
-
 permissions:
   contents: read
-
 jobs:
-  slot:
-    name: Simulator slot tests
-    # The hooks that limit the booted simulators per Mac (docs/mac-runner.md, "Simulator slots").
-    # On GitHub's Ubuntu runner: the repository is public, so its minutes are free.
+  proof:
+    name: Slot proof
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          sparse-checkout: scripts/mac-runner
-      # Its own limit, below the job's: a hang ends red here, where the job's limit says "cancelled".
-      - run: timeout 180 scripts/mac-runner/test-simulator-slot.sh
-      # Only while nobody uses the Mac (docs/mac-runner.md, "A Mac in use"), with fake system tools.
-      - run: timeout 120 scripts/mac-runner/test-studio-switch.sh
-
-  online:
-    name: Which Macs are online
-    # Never a fork's pull request on a Mac (docs/mac-runner.md, "Which runner").
-    # Nor anything while the repository variable MAC_RUNNER is off.
-    if: >-
-      vars.MAC_RUNNER != 'off' && (github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      machines: ${{ steps.online.outputs.machines }}
-    steps:
-      - id: online
-        env:
-          STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
-          REPO: ${{ github.repository }}
-          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: a paused Mac takes no job
+      - name: How often do two mkdir at once both say yes
         run: |
-          machines='[]'
-          if [[ -n "$STATUS_TOKEN" ]]; then
-            machines="$(curl -fsS -m 20 -H "Authorization: Bearer $STATUS_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$REPO/actions/runners?per_page=100" |
-              jq -c --arg paused " ${MACS_PAUSED//,/ } " '[.runners[] | select(.status == "online") | .labels[].name
-                      | select(. == "mbp" or . == "mac-studio")
-                      | . as $label | select($paused | contains(" " + $label + " ") | not)] | unique')"
-          fi
-          echo "machines=$machines" >> "$GITHUB_OUTPUT"
-          echo "Online Macs: $machines" >> "$GITHUB_STEP_SUMMARY"
-
-  check:
-    name: Isolation (${{ matrix.machine }})
-    needs: online
-    if: needs.online.outputs.machines != '[]' && needs.online.outputs.machines != ''
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: ${{ fromJSON(needs.online.outputs.machines) }}
-    runs-on: [self-hosted, "${{ matrix.machine }}"]
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/mac-runner
-      - run: scripts/mac-runner/check-isolation.sh
+          command -v mkdir; readlink -f "$(command -v mkdir)"; mkdir --version | head -1; nproc
+          race() { # a name, then the command that takes "$1"
+            local both=0 none=0 t i; t="$(mktemp -d)"
+            for i in $(seq 1 1500); do
+              ( bash -c "$2" _ "$t/$i" 2>/dev/null && echo x >> "$t/$i.won" ) & ( bash -c "$2" _ "$t/$i" 2>/dev/null && echo x >> "$t/$i.won" ) & wait
+              n="$(wc -l < "$t/$i.won" 2>/dev/null || echo 0)"
+              (( n > 1 )) && both=$((both + 1)); (( n < 1 )) && none=$((none + 1))
+            done
+            echo "$1: two winners in $both of 1500, no winner in $none"
+          }
+          race "mkdir" 'mkdir "$1"'
+          race "the shell's own exclusive file" 'set -C; echo x > "$1"'
+          for g in gnumkdir /usr/lib/cargo/bin/coreutils/mkdir; do command -v "$g" && race "$g" "$g \"\$1\""; done; true
+      - name: The new tests with the script as it is on main (must be red)
+        if: always()
+        run: |
+          cp scripts/mac-runner/simulator-slot.sh /tmp/new.sh
+          cp scripts/mac-runner/simulator-slot.main.sh scripts/mac-runner/simulator-slot.sh
+          timeout 180 scripts/mac-runner/test-simulator-slot.sh > /tmp/old.log 2>&1; echo "exit $?"
+          grep -A6 FAIL /tmp/old.log; tail -1 /tmp/old.log
+          cp /tmp/new.sh scripts/mac-runner/simulator-slot.sh
+      - name: The same tests with the repair, three times (must be green)
+        if: always()
+        run: |
+          r=0
+          for i in 1 2 3; do timeout 180 scripts/mac-runner/test-simulator-slot.sh > /tmp/new.log 2>&1 || r=1; grep -A6 FAIL /tmp/new.log; tail -1 /tmp/new.log; done
+          exit $r
