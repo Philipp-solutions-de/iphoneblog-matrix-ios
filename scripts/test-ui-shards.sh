@@ -64,6 +64,10 @@ only "UITests/OneUITests/testB UITests/OneUITests/testA UITests/OneUITests/testC
 names "OneUITests/testC TwoUITests" "the sources know the same tests" "OneUITests/testC,TwoUITests"
 # The core gate's list on two Macs: each test once, one shard the same as no split, and refusals.
 printf '# a comment\n\nOneUITests/testA\nOneUITests/testB\nTwoUITests/testA\n' > "$tmp/list.txt"
+# A release after a change to tests only: the named tests in two parts, each test once.
+both="$( { ran "$tmp/built.json" --only "OneUITests TwoUITests" 2 1; echo; ran "$tmp/built.json" --only "OneUITests TwoUITests" 2 2; } | tr ' ' '\n' | grep . | sort | tr '\n' ' ')"
+result "UITests/OneUITests/testA UITests/OneUITests/testB UITests/OneUITests/testC UITests/TwoUITests/testA " "named tests in two parts: together each once" "$both"
+result "2" "the first of two parts is half of them" "$(ran "$tmp/built.json" --only "OneUITests TwoUITests" 2 1 | wc -w | tr -d ' ')"
 listed() { ran "$tmp/built.json" --smoke "$tmp/list.txt" "$@" || true; }
 all="UITests/OneUITests/testA UITests/OneUITests/testB UITests/TwoUITests/testA"
 result "$all" "a list"                     "$(listed)"

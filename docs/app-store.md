@@ -315,8 +315,8 @@ off: guideline 2.5.19 forbids "hidden, dormant, or undocumented features" (read 
 are in the build. The notes then say what they are (a request of one sentence, a conversation only
 after a yes, report and block as everywhere), whether they are on, and how the reviewer sees them. The
 paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
-agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
-step 1) is uploaded to App Review only if Apple asks.
+agreement; Alex's signed brand authorization (Philipp-solutions-de/iphoneblog#17) is uploaded to
+App Review only if Apple asks.
 
 **The demo account** (#331) is `appreview`, a #one member **on live**: Apple reviews against the
 App Store build, which signs in through live. Thorsten decided on 2026-12-10 ("Wire up the

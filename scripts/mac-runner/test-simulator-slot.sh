@@ -115,6 +115,29 @@ names="$(runs=(); for i in 1 2; do bash -c '
 check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]' \
     || { echo "     got: $(paste -sd , - <<<"$names")"; sed 's/^/     run: /' "$tmp/two-runs.err"; }
 check "two runs: both slots given back on exit" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
+# One slot, one holder, also where mkdir says yes although the directory is there: Ubuntu 26.04's
+# does when two make it in the same moment. This one always does.
+mkdir "$tmp/yes"
+printf '#!/bin/sh\n/bin/mkdir "$@" 2>/dev/null\nexit 0\n' > "$tmp/yes/mkdir"; chmod 755 "$tmp/yes/mkdir"
+PATH="$tmp/yes:$PATH" session "$s1" take >/dev/null; PATH="$tmp/yes:$PATH" session "$s2" take >/dev/null
+check "a mkdir that says yes to both: still a slot each" '[[ "$(cat "$sh/2/pid")" == "$s1" && "$(cat "$sh/3/pid")" == "$s2" ]]' \
+    || echo "     slot 2: $(cat "$sh/2/pid" 2>&1), slot 3: $(cat "$sh/3/pid" 2>&1); takers $s1 $s2"
+session "$s1" give >/dev/null; session "$s2" give >/dev/null
+# A holder that died, and two takers while its simulator shuts down (here 2 s): the second must not
+# clear away the slot the first has just taken.
+mkdir "$tmp/slow"
+printf '#!/bin/sh\nsleep 2\n' > "$tmp/slow/xcrun"; chmod 755 "$tmp/slow/xcrun"
+sleep 600 >/dev/null 2>&1 & dead=$!
+SLOT_DEVICE=UDID-DEAD session "$dead" take >/dev/null
+kill "$dead"; wait "$dead" 2>/dev/null
+( unset SIMULATOR_SLOT_NO_SHUTDOWN; PATH="$tmp/slow:$PATH"; session "$s1" take ) > "$tmp/first.log" & first=$!
+sleep 1
+( unset SIMULATOR_SLOT_NO_SHUTDOWN; PATH="$tmp/slow:$PATH"; session "$s2" take ) > "$tmp/second.log" & second=$!
+wait "$first" "$second"
+check "a dead holder and two takers: a slot each" '[[ "$(cat "$sh/2/pid")" == "$s1" && "$(cat "$sh/3/pid")" == "$s2" ]]' \
+    || { echo "     takers $s1 $s2"; sed 's/^/     first: /' "$tmp/first.log"; sed 's/^/     second: /' "$tmp/second.log"; }
+session "$s1" give >/dev/null; session "$s2" give >/dev/null
+check "both slots given back" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
 # A live holder stays the holder for everyone who looks, at any time and in any language: one that
 # looked gone lost its slot, and two runs then shared a simulator.
 session "$s1" take >/dev/null
