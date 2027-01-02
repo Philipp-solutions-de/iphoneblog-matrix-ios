@@ -227,14 +227,15 @@ def main():
             send(channel, writers[(n + 1) % len(writers)],
                  {"m.relates_to": {"rel_type": "m.annotation", "event_id": ids[-1], "key": random.choice("👍❤️😂🎉")}},
                  "m.reaction")
-    for n in range(replies):
+    for n in range(replies - 1):
         t = writers[n % len(writers)]
         content = photo(t, n + 7) if n % 8 == 3 else text(n)
         content["m.relates_to"] = {"rel_type": "m.thread", "event_id": thread_root, "is_falling_back": True,
                                    "m.in_reply_to": {"event_id": thread_root}}
         send(channel, t, content)
-    # The test user's own reply in the long thread: #one shows its Threads tile only once you
-    # take part in one (OneRooms.items), and testOpenThreadsList opens it.
+    # The last of them is the test user's own: #one shows its Threads tile for a thread you take
+    # part in (OneRooms.items), and testOpenThreadsList opens it. Counted in `replies`, because the
+    # thread tests find the row by "90 Antworten".
     me = call("POST", "/_matrix/client/v3/login", body={
         "type": "m.login.password", "identifier": {"type": "m.id.user", "user": env["IPHONEBLOG_TEST_USER"]},
         "password": env["IPHONEBLOG_TEST_PASSWORD"]})["access_token"]

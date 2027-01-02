@@ -180,7 +180,7 @@ than a test run, so seed a server once and keep it with `PERF_SEEDED=1`:
 |---|---|---|
 | `PERF_HISTORY` | older messages in the room | 0 |
 | `PERF_HISTORY_THREADS` | how many of them start a thread | 0 |
-| `PERF_THREAD_REPLIES` | replies in the long thread | 90 |
+| `PERF_THREAD_REPLIES` | replies in the long thread, the test user's own included; `testOpenThread` and `testScrollThread` need the 90 | 90 |
 | `PERF_SENDERS` | writers at the same time | 8 |
 | `PERF_USER_PREFIX` | other names for the writers, for a second seed on the same server | `perf` |
 | `PERF_SEEDED=1` | `perf.sh` uses the running, seeded server and does not seed again | off |
