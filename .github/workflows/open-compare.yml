@@ -1,0 +1,101 @@
+name: Opening a thread, old and new
+
+# Throwaway, never merge. The app of 24 November (before #61) and today's, in turns on one of GitHub's
+# Macs and one simulator, with the same test and the same seeded history: old, new, new, old …
+# Holds the Mac for at most about 90 minutes.
+on:
+  push:
+    branches: [ai/open-thread-compare]
+permissions:
+  contents: read
+concurrency:
+  group: open-compare
+  cancel-in-progress: false
+env:
+  OLD: d612fb00d45e3caec554d0560ce8a5c1f04ddc3c
+  NEW: 2e0e0ddf03f41b33c21cb3a27bdd6bdd2606bd43
+jobs:
+  room:
+    name: Wait for GitHub's Mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      go: ${{ steps.hosted.outputs.go }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - id: hosted
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAX_WAIT: "20000"
+        run: scripts/ci-hosted-mac.py perf >> "$GITHUB_OUTPUT"
+  compare:
+    name: Old and new in turns
+    needs: room
+    if: needs.room.outputs.go != 'false'
+    runs-on: xcode-27
+    timeout-minutes: 100
+    env:
+      PERF_ONLY: testOpenThread
+    steps:
+      - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { persist-credentials: false, path: tests }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { persist-credentials: false, path: old, ref: "${{ env.OLD }}" }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { persist-credentials: false, path: new, ref: "${{ env.NEW }}" }
+      - name: Select Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)"
+          [ -n "$xcode" ] || { ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - name: Install tools
+        run: |
+          (cd tests && scripts/install-xcodegen.sh build/tools) >> "$GITHUB_PATH"
+          brew install uv
+      # The name both versions' perf.sh look for. Booted before the builds: a new simulator's first
+      # minutes are its slowest.
+      - name: One simulator for both
+        run: |
+          id="$(xcrun simctl create perf-iphone-17-pro "iPhone 17 Pro")"
+          xcrun simctl bootstatus "$id" -b > /dev/null
+          xcrun simctl spawn "$id" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+      - name: The same test for both, and the projects
+        run: |
+          for v in old new; do
+            cp tests/Tests/PerfTests/PerformanceTests.swift "$v/Tests/PerfTests/"
+            (cd "$v" && scripts/configure.sh)
+            echo "$v: $(git -C "$v" log -1 --format='%h %cs %s')" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Build the old version
+        run: cd old && scripts/perf.sh build
+      - name: Build the new version
+        run: cd new && scripts/perf.sh build
+      # perf.sh's own gate is red here on purpose: only one test ran, and it has other numbers.
+      - name: Measure in turns
+        run: |
+          mkdir -p rounds; longest=0; n=0
+          for v in old new new old old new new old; do
+            n=$((n + 1)); began=$(date +%s)
+            if (( began - STARTED + longest + 60 > 90 * 60 )); then echo "no time left for round $n"; break; fi
+            echo "::group::round $n, $v"
+            (cd "$v" && rm -f build/perf.log && scripts/perf.sh run) || true
+            echo "::endgroup::"
+            cp "$v/build/perf.log" "rounds/$n-$v.log" || true
+            took=$(( $(date +%s) - began )); (( took > longest )) && longest=$took
+            echo "round $n, $v: $((took / 60)) min $((took % 60)) s"; grep -h "PERF-STEP" "rounds/$n-$v.log" || true
+            if (( n <= 2 )) && ! grep -q "PERF-STEP quiet" "rounds/$n-$v.log"; then
+              echo "::error title=Nothing measured::$v gave no number; no further round runs."
+              grep -E "error:" "rounds/$n-$v.log" | head; exit 1
+            fi
+          done
+      - name: The comparison
+        if: always()
+        run: tests/scripts/open-compare.py rounds | tee -a "$GITHUB_STEP_SUMMARY"
