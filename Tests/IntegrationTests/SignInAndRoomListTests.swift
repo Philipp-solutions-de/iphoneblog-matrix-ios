@@ -96,6 +96,8 @@ final class SignInAndRoomListTests: XCTestCase {
             try await Task.sleep(for: .seconds(2))
             await session.notificationPrefs.load()
             XCTAssertFalse(session.notificationPrefs.newArticles, "article push rule not removed")
+            // Without it the default rule for "@alle" rings for every announced article (hub#279).
+            _ = try await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(NotificationPrefs.articleSilenceID)")
             session.notificationPrefs.setNewArticles(true)
             try await Task.sleep(for: .seconds(2))
         }

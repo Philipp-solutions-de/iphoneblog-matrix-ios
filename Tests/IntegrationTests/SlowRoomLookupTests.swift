@@ -32,13 +32,10 @@ final class SlowRoomLookupTests: XCTestCase {
         // An earlier test left the Blog room's own rule on the account: gone, so that it says something
         // when it is back. The room's ID comes from the server itself, past the proxy.
         let blogID = try await Self.blogRoom(server, session: session)
-        let delete = try XCTUnwrap(MatrixREST.request("DELETE", homeserver: server,
-                                                      path: "/_matrix/client/v3/pushrules/global/room/\(MatrixREST.segment(blogID))",
-                                                      token: session.client.session().accessToken))
-        _ = try await MatrixREST.send(delete)
-        // The SDK knows it with the next sync.
-        let isLoud = await holds(within: 15) { await !Self.isQuiet(blogID, session: session) }
-        XCTAssertTrue(isLoud, "the rule is still there: the last check would prove nothing")
+        let onServer = PushRulesOnServer(server: server, token: try session.client.session().accessToken)
+        try await onServer.delete("room", blogID)
+        let quietBefore = try await onServer.isQuiet(blogID)
+        XCTAssertFalse(quietBefore, "the rule is still there: the last check would prove nothing")
 
         let steps = await holds(within: 15) { ChatSteps.shared.actions != nil && ChatSteps.shared.settings != nil }
         XCTAssertTrue(steps, "Stumm, Normal and Folgen wait for the rooms")
@@ -70,7 +67,7 @@ final class SlowRoomLookupTests: XCTestCase {
         XCTAssertTrue(opens, "the entry did not open once the Blog room was known")
         let counts = await holds(within: 30) { session.badgeWatch != nil }
         XCTAssertTrue(counts, "the badge never started")
-        let quiet = await holds(within: 20) { await Self.isQuiet(blogID, session: session) }
+        let quiet = await holds(within: 20) { (try? await onServer.isQuiet(blogID)) == true }
         XCTAssertTrue(quiet, "every reply in the Blog room would ring")
         await model.signOut()
         XCTAssertNil(ChatSteps.shared.actions)
@@ -82,12 +79,6 @@ final class SlowRoomLookupTests: XCTestCase {
                                                    token: session.client.session().accessToken))
         let answer = try JSONSerialization.jsonObject(with: try await MatrixREST.send(ask).data) as? [String: Any]
         return try XCTUnwrap(answer?["room_id"] as? String, "the server does not know \(alias)")
-    }
-
-    private static func isQuiet(_ roomID: String, session: ChatSession) async -> Bool {
-        let settings = await session.client.getNotificationSettings()
-        let room = try? await settings.getRoomNotificationSettings(roomId: roomID, isEncrypted: false, isOneToOne: false)
-        return room?.isDefault == false
     }
 
     private func holds(within seconds: TimeInterval, _ condition: () async -> Bool) async -> Bool {
