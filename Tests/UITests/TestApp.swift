@@ -21,17 +21,26 @@ enum TestApp {
         ]
     }
 
+    /// The blog and its API: the run's own fixture server, which answers the episode list as the test
+    /// site does without its gate's session. Without this every start asked the real test site, and a
+    /// restart there put "Schwache Verbindung" over a room under test (ios#643).
+    private static var blog: [String: String] {
+        guard let fixture = env["IPHONEBLOG_FIXTURE"] else { return [:] }
+        return ["IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1", "IPHONEBLOG_BLOG_API": "\(fixture)/api"]
+    }
+
     /// German, as the app's users read it: CI's simulator runs in English, and Element X's
     /// labels ("Datei", "Bildunterschrift hinzufügen") follow the system language.
     static let german = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
     static let english = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
 
-    /// An app with `member`'s environment, `environment` on top (its value wins), and
+    /// An app with the fixture's blog and `member`'s environment, `environment` on top (its value wins), and
     /// `arguments`. Not launched yet: for a test that changes it before `SharedApp.launch`.
     static func app(_ environment: [String: String] = [:], member: Bool = true,
                     arguments: [String] = german) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment = member ? Self.member.merging(environment) { _, own in own } : environment
+        app.launchEnvironment = blog.merging(member ? Self.member : [:]) { _, own in own }
+            .merging(environment) { _, own in own }
         app.launchArguments += arguments
         return app
     }
