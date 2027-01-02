@@ -171,19 +171,26 @@ perf_env() {
         "${nices:-none}"
 }
 
+# **A clean app every run.** The session the last run left in the simulator's keychain names a server
+# this run rebuilt, and the app signs in by itself only when nothing is stored. The boot is waited
+# for: what follows is lost on a simulator that still starts.
+clean_simulator() {
+    local bundle_id
+    bundle_id="$(scripts/bundle-id.sh)"
+    xcrun simctl bootstatus "$device" -b >/dev/null
+    xcrun simctl uninstall "$device" "$bundle_id" 2>/dev/null || true
+    # Not on a simulator PERF_DEVICE names, which may be somebody's own.
+    [[ -z "${PERF_DEVICE:-}" ]] || return 0
+    # The keychain outlives the app; without this the app restores a token of the last run's
+    # server, is refused with 401, and shows #one-Chat locked.
+    xcrun simctl keychain "$device" reset
+    keyboard_tip_off "$device"   # the tests type, and the tip would swallow it on an erased simulator
+}
+
 measure() {
     local log="$1" bundle="$2"
     shift 2
-    if [[ -z "$lan" ]]; then
-        # **A clean app every run.** The session the last run left in the simulator's keychain names
-        # a server this run rebuilt, and the app signs in by itself only when nothing is stored.
-        bundle_id="$(scripts/bundle-id.sh)"
-        xcrun simctl boot "$device" 2>/dev/null || true
-        xcrun simctl uninstall "$device" "$bundle_id" 2>/dev/null || true
-        # The keychain outlives the app; without this the app restores a token of the last run's
-        # server, is refused with 401, and shows #one-Chat locked.
-        if [[ -z "${PERF_DEVICE:-}" ]]; then xcrun simctl keychain "$device" reset; fi
-    fi
+    if [[ -z "$lan" ]]; then clean_simulator; fi   # never a real phone
     rm -rf "$bundle"
     set +e
     # One retry for a failed test: a loaded CI runner's XCUITest times out reading the screen now
