@@ -482,6 +482,8 @@ final class NotificationPrefs: ObservableObject {
     /// An override rule: in the Blog room, an event that carries an article (only the bot posts
     /// those, 2026-11-14_interfaces.md). Replies there stay quiet unless they mention me.
     static let articleRuleID = "de.iphoneblog.new_articles"
+    /// What "Neue Artikel" off means (`articleSilence`).
+    static let articleSilenceID = "de.iphoneblog.no_new_articles"
     /// Per account: the device-wide flag left a second account on the same phone without the
     /// rule (it stayed "seeded" from the first).
     private static func articleRuleSeeded(_ userID: String) -> String { "articleRuleSeeded.\(userID)" }
@@ -543,7 +545,8 @@ final class NotificationPrefs: ObservableObject {
         var defaultsSet = true
         let settings = await session.client.getNotificationSettings()
         if let blog = session.blogRoomID {
-            // New articles ring by default, once; after that the switch decides.
+            // New articles ring by default, once per account; after that the switch decides, also on
+            // the next phone: an account with the silence was set up already (hub#279).
             // Builds up to 72 kept one flag for the device; it counts for the account signed in now,
             // so a switch someone turned off stays off.
             if UserDefaults.standard.bool(forKey: "articleRuleSeeded") {
@@ -552,7 +555,7 @@ final class NotificationPrefs: ObservableObject {
             }
             if !UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID)) {
                 do {
-                    try await putArticleRule(blogRoomID: blog, session: session)
+                    if try await !hasArticleSilence(session) { try await putArticleRule(blogRoomID: blog, session: session) }
                     UserDefaults.standard.set(true, forKey: Self.articleRuleSeeded(session.userID))
                 } catch {
                     if !Self.refused(error) { defaultsSet = false }
@@ -604,6 +607,15 @@ final class NotificationPrefs: ObservableObject {
                let silence = StepRules.silenceBlog(blog, rules: StepRules.rules(fromGlobal: rules)) {
                 do {
                     _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/\(silence.path)", body: Data(StepRules.silent.utf8))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
+                }
+            }
+            if let blog = session.blogRoomID,
+               let silence = Self.articleSilence(blogRoomID: blog, rules: StepRules.rules(fromGlobal: rules)),
+               case .put(_, _, let body, _) = silence {
+                do {
+                    _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/\(silence.path)", body: Data(body.utf8))
                 } catch {
                     if !Self.refused(error) { defaultsSet = false }
                 }
@@ -918,6 +930,30 @@ final class NotificationPrefs: ObservableObject {
             ],
             "actions": ["notify", ["set_tweak": "sound", "value": "default"]],
         ]
+    }
+
+    /// **"Neue Artikel" off is a rule too** (hub#279). An announced article mentions the whole room,
+    /// so without the rule above Matrix's default rule for "@alle" rang for it, and it stood in Für
+    /// dich: the switch only ever changed which rule rang. This one takes the same posts and says
+    /// nothing. It stays for good, below the rule above, so that one decides while it is there, and
+    /// older versions and the web chat, which only put and delete that one, switch right as well.
+    /// The request for it, where the account has none yet.
+    nonisolated static func articleSilence(blogRoomID: String, rules: StepRules.Rules) -> StepRules.Request? {
+        let have = Set((rules["override"] ?? []).compactMap(StepRules.id))
+        guard !have.contains(articleSilenceID) else { return nil }
+        var rule = articleRule(blogRoomID: blogRoomID)
+        rule["actions"] = [String]()
+        return .put(kind: "override", id: articleSilenceID, body: StepRules.json(rule),
+                    after: have.contains(articleRuleID) ? articleRuleID : nil)
+    }
+
+    private func hasArticleSilence(_ session: ChatSession) async throws -> Bool {
+        do {
+            _ = try await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleSilenceID)")
+            return true
+        } catch where MatrixREST.status(of: error) == 404 {
+            return false
+        }
     }
 
     /// The "Neue Artikel" rule to write again on start, if any, as chat-web's `migrateArticles`

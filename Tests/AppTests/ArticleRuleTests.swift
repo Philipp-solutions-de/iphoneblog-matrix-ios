@@ -75,3 +75,53 @@ final class ArticleRuleTests: XCTestCase {
         XCTAssertTrue(NotificationPrefs.sameJSON(true, try asServer(["v": true])["v"]))
     }
 }
+
+/// "Neue Artikel" off is silent (hub#279): an announced article mentions the whole room, and Matrix's
+/// default rule for that rang once the article's rule was gone.
+@MainActor
+final class ArticleSilenceTests: StepRulesTestCase {
+    private let article = NotificationPrefs.articleRuleID, silence = NotificationPrefs.articleSilenceID
+    private let roomMention: [String: Any] = ["rule_id": ".m.rule.is_room_mention", "enabled": true,
+                                              "actions": ["notify", ["set_tweak": "highlight"]],
+                                              "conditions": [["kind": "event_property_is", "key": #"content.m\.mentions.room"#, "value": true]]]
+
+    /// Whether a post that mentions the room rings: the first override that takes it, the account's
+    /// own before the server's.
+    private func rings(_ rules: StepRules.Rules, article title: String? = "Ein Artikel") -> Bool {
+        let post: [String: Any?] = ["room_id": blog, #"content.de\.iphoneblog\.article.title"#: title, #"content.m\.mentions.room"#: true]
+        let hit = (StepRules.list(rules, "override") + [roomMention]).first { rule in
+            ((rule["conditions"] as? [[String: Any]]) ?? []).allSatisfy { condition in
+                guard let key = condition["key"] as? String, let value = post[key] ?? nil else { return false }
+                return condition["pattern"] as? String == "*" || NotificationPrefs.sameJSON(value, condition["pattern"] ?? condition["value"])
+            }
+        }
+        return hit.map(StepRules.notifies) ?? false
+    }
+
+    private func started(_ rules: StepRules.Rules) -> StepRules.Rules {
+        apply([NotificationPrefs.articleSilence(blogRoomID: blog, rules: rules)].compactMap { $0 }, to: rules)
+    }
+
+    private func on(_ rules: StepRules.Rules) -> StepRules.Rules {
+        apply([.put(kind: "override", id: article, body: StepRules.json(NotificationPrefs.articleRule(blogRoomID: blog)), after: nil)], to: rules)
+    }
+
+    private func off(_ rules: StepRules.Rules) -> StepRules.Rules { apply([.delete(kind: "override", id: article)], to: rules) }
+
+    func testOffIsSilentAndOnRings() {
+        XCTAssertTrue(rings(off(on([:]))), "the fault: the default rule for the whole room")
+        var rules = started(on([:]))
+        XCTAssertEqual(ids(rules, "override"), [article, silence], "below the article's rule, which decides while it is there")
+        XCTAssertTrue(rings(rules))
+        rules = off(rules)
+        XCTAssertFalse(rings(rules))
+        XCTAssertTrue(rings(rules, article: nil), "\"@alle\" from a person still rings")
+        XCTAssertTrue(rings(on(rules)), "on again")
+    }
+
+    func testSwitchedOffBeforeTheUpdateIsSilentAfterTheStart() {
+        let rules = started(off(on([:])))
+        XCTAssertFalse(rings(rules))
+        XCTAssertNil(NotificationPrefs.articleSilence(blogRoomID: blog, rules: rules), "once")
+    }
+}
