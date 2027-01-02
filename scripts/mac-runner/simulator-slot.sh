@@ -27,8 +27,9 @@
 # **Own slots** (the MacBook Pro, no shared directory): SIMULATOR_SLOTS slots for CI under
 # SIMULATOR_SLOT (default ~/.ci-simulator-slot; slot n > 1 is "<it>-n"); sessions take none.
 #
-# Each slot is a directory (mkdir is atomic) holding the holder's pid and its start time: the
-# job's Runner.Worker, or the build.sh that took it. A holder that is gone (a crashed runner, a
+# Each slot is a directory holding the holder's pid and its start time: the
+# job's Runner.Worker, or the build.sh that took it. Whoever writes the file `taken` in it has
+# the slot (`claim`, below). A holder that is gone (a crashed runner, a
 # killed job, a session's Ctrl-C or kill -9) counts as gone, and the next taker shuts down the
 # simulator it left booted and takes the slot over.
 #
@@ -119,6 +120,10 @@ shutdown_device() { # udid, the slot directory it came from
     done
     xcrun simctl shutdown "$udid" 2>/dev/null || true
 }
+# The first to make the file $1 gets it, everyone else a failure. The shell opens it with O_EXCL,
+# so the system decides. mkdir alone does not decide everywhere: Ubuntu 26.04's (uutils) also says
+# yes when somebody else made the directory in the same moment, and two runs then had one slot.
+claim() { ( set -C; echo "$$" > "$1" ) 2>/dev/null; }
 held_by() {
     local n d
     for n in $numbers; do d="$(slot_dir "$n")"; cat "$d/job" 2>/dev/null || true; done | paste -sd ';' -
@@ -146,7 +151,7 @@ take() {
     while :; do
         for n in $numbers; do
             d="$(slot_dir "$n")"
-            if mkdir "$d" 2>/dev/null; then
+            if mkdir "$d" 2>/dev/null && claim "$d/taken"; then
                 chmod 755 "$d"
                 started "$me" > "$d/started"
                 echo "${SLOT_DEVICE:-}" > "$d/device"
@@ -158,6 +163,14 @@ take() {
             h="$(holder "$d")"
             if [[ -z "$h" ]] && (( $(age "$d") < 10 )); then :   # its holder is writing it
             elif ! alive "$d"; then
+                # One taker clears it. Shutting the simulator down takes seconds, and a second taker
+                # doing the same would then remove the slot the first one has just taken.
+                if ! claim "$d/takeover"; then
+                    (( $(age "$d/takeover") < 300 )) || rm -f "$d/takeover"   # that taker died
+                    continue
+                fi
+                # Cleared and taken by another between our look and our claim: it is theirs.
+                [[ "$(holder "$d")" == "$h" ]] || { rm -f "$d/takeover"; continue; }
                 echo "simulator slot: $n's holder ${h:-?} ($(cat "$d/job" 2>/dev/null)) is gone; taking it over"
                 shutdown_device "$(cat "$d/device" 2>/dev/null)" "$d"
                 rm -rf "$d" || { echo "simulator slot: cannot remove $d" >&2; sleep 5; }
