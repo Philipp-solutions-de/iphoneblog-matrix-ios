@@ -93,8 +93,9 @@ def evaluate(expression, event, ref, nightly=False, switch="on"):
 build = yaml.safe_load(open(os.path.join(root, ".github/workflows/build.yml")))
 helper_env = [step["env"]["HELPER"] for job in build["jobs"].values() for step in job.get("steps", [])
               if isinstance(step.get("env"), dict) and "HELPER" in step["env"]]
-if len(helper_env) != 1:
-    fails.append(f"build.yml: {len(helper_env)} steps set HELPER, expected one")
+# "Send the shards" and "Send the core paths" set it, both the same way.
+if len(helper_env) != 2 or len(set(helper_env)) != 1:
+    fails.append(f"build.yml: {len(helper_env)} steps set HELPER, {len(set(helper_env))} ways; expected two, the same")
 else:
     for want, event, ref, nightly, what in [
             ("on", "pull_request", "refs/pull/674/merge", False, "a pull request"),

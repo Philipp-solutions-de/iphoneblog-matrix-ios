@@ -57,9 +57,8 @@ final class StartAsksAgainTests: XCTestCase {
         defer { Task { await Self.signOutDirectly(server, token: token) } }
         let blogID = try await Self.blogRoom(server, token: token)
         let rule = "/pushrules/global/room/"
-        let delete = try XCTUnwrap(MatrixREST.request("DELETE", homeserver: server, path: "/_matrix/client/v3\(rule)\(MatrixREST.segment(blogID))",
-                                                      token: token))
-        _ = try? await MatrixREST.send(delete)
+        let onServer = PushRulesOnServer(server: server, token: token)
+        try await onServer.delete("room", blogID)
         proxy.refuse([rule])
 
         let model = AppModel(homeserverURL: proxy.url, store: store)
@@ -67,13 +66,76 @@ final class StartAsksAgainTests: XCTestCase {
         guard case .signedIn(let session) = model.state else { return XCTFail("not signed in: \(model.errorMessage ?? "no message")") }
         let again = await holds(within: 60) { proxy.refusals(of: rule) >= 2 }
         XCTAssertTrue(again, "the rule was written \(proxy.refusals(of: rule)) times: never again after the broken write")
-        let quietEarly = await Self.isQuiet(blogID, session: session)
+        let quietEarly = try await onServer.isQuiet(blogID)
         XCTAssertFalse(quietEarly, "the rule came past a proxy that broke its write")
 
         proxy.restore()
-        let quiet = await holds(within: 45) { await Self.isQuiet(blogID, session: session) }
+        let quiet = await holds(within: 45) { (try? await onServer.isQuiet(blogID)) == true }
         XCTAssertTrue(quiet, "every reply in the Blog room would ring until the next start")
         await model.signOut()
+    }
+
+    /// "Neue Artikel" is on for a new account, also when the first write of its rule breaks: it is
+    /// written again. Until then no quiet rule either: the next start, and the web chat, would take
+    /// that for "switched off", and the account would never hear of an article (hub#279).
+    func testTheArticleRuleIsWrittenAgain() async throws {
+        let (server, user, password) = try Self.testServer()
+        let (token, blogID) = try await Self.newToArticles(server, user: user, password: password)
+        defer { Task { await Self.signOutDirectly(server, token: token) } }
+        let onServer = PushRulesOnServer(server: server, token: token)
+        let proxy = try CuttableProxy(to: server)
+        defer { proxy.stop() }
+        let rule = "PUT /_matrix/client/v3/pushrules/global/override/\(NotificationPrefs.articleRuleID)"
+        proxy.refuse([rule])
+        let store = SessionStore(service: "start-asks-again-tests.\(UUID().uuidString)")
+        defer { store.delete() }
+        let model = AppModel(homeserverURL: proxy.url, store: store)
+        await model.signIn(username: user, password: password)
+        guard case .signedIn(let session) = model.state else { return XCTFail("not signed in: \(model.errorMessage ?? "no message")") }
+        let again = await holds(within: 60) { proxy.refusals(of: rule) >= 2 }
+        XCTAssertTrue(again, "the rule was written \(proxy.refusals(of: rule)) times: never again after the broken write")
+        let early = try await onServer.ids("override")
+        XCTAssertFalse(early.contains(NotificationPrefs.articleRuleID), "the rule came past a proxy that broke its write")
+        XCTAssertFalse(early.contains(NotificationPrefs.articleSilenceID), "silent before the switch was ever on")
+        let quietEarly = try await onServer.isQuiet(blogID)
+        XCTAssertFalse(quietEarly, "the web chat reads the Blog room's rule without the article's as \"switched off\"")
+
+        proxy.restore()
+        try await ringsForArticles(onServer, session: session)
+        await model.signOut()
+    }
+
+    /// A first sign-in looks the Blog room up while it reads the push rules: the room came in the
+    /// middle, the silence was written before the article's rule, and that one never followed (hub#279).
+    func testTheArticleRuleComesWithABlogRoomFoundInTheMiddle() async throws {
+        let (server, user, password) = try Self.testServer()
+        let (token, _) = try await Self.newToArticles(server, user: user, password: password)
+        defer { Task { await Self.signOutDirectly(server, token: token) } }
+        let proxy = try CuttableProxy(to: server)
+        defer { proxy.stop() }
+        proxy.delay("/directory/room/", by: 2)
+        proxy.delay("GET /_matrix/client/v3/pushrules/ ", by: 6)
+        let store = SessionStore(service: "start-asks-again-tests.\(UUID().uuidString)")
+        defer { store.delete() }
+        let model = AppModel(homeserverURL: proxy.url, store: store)
+        await model.signIn(username: user, password: password)
+        guard case .signedIn(let session) = model.state else { return XCTFail("not signed in: \(model.errorMessage ?? "no message")") }
+        XCTAssertNil(session.blogRoomID, "the room was known at once: the test proves nothing")
+        let found = await holds(within: 30) { session.blogRoomID != nil }
+        XCTAssertTrue(found, "the Blog room never came")
+        XCTAssertFalse(session.notificationPrefs.hasLoaded, "the rules were read before the room came: the test proves nothing")
+        try await ringsForArticles(PushRulesOnServer(server: server, token: token), session: session)
+        await model.signOut()
+    }
+
+    /// Both rules are there, the article's first: it decides while the switch is on.
+    private func ringsForArticles(_ onServer: PushRulesOnServer, session: ChatSession) async throws {
+        let wanted = [NotificationPrefs.articleRuleID, NotificationPrefs.articleSilenceID]
+        let set = await holds(within: 60) { (try? await onServer.ids("override").filter(wanted.contains)) == wanted }
+        let have = try await onServer.ids("override")
+        XCTAssertTrue(set, "no push for a new article; the rules are \(have)")
+        let on = await holds(within: 30) { session.notificationPrefs.hasLoaded && session.notificationPrefs.newArticles }
+        XCTAssertTrue(on, "the switch says off")
     }
 
     /// Without the list of deleted accounts their messages show the old name.
@@ -138,6 +200,21 @@ final class StartAsksAgainTests: XCTestCase {
         return (server, user, password)
     }
 
+    /// The account as before its first start: no rule about articles, and the phone has not set one.
+    private static func newToArticles(_ server: String, user: String, password: String) async throws -> (token: String, blogID: String) {
+        let token = try await signInDirectly(server, user: user, password: password)
+        let blogID = try await blogRoom(server, token: token)
+        let onServer = PushRulesOnServer(server: server, token: token)
+        for rule in [NotificationPrefs.articleRuleID, NotificationPrefs.articleSilenceID] { try await onServer.delete("override", rule) }
+        try await onServer.delete("room", blogID)
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("articleRuleSeeded") {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        // Nor does it know the Blog room from an earlier launch.
+        WarmStart.forget(for: "@\(user):localhost")
+        return (token, blogID)
+    }
+
     /// A token of the test's own, beside the app's session.
     private static func signInDirectly(_ server: String, user: String, password: String) async throws -> String {
         let body = try JSONSerialization.data(withJSONObject: [
@@ -164,12 +241,6 @@ final class StartAsksAgainTests: XCTestCase {
                                                    token: token))
         let answer = try JSONSerialization.jsonObject(with: try await MatrixREST.send(ask).data) as? [String: Any]
         return try XCTUnwrap(answer?["room_id"] as? String, "the server does not know \(alias)")
-    }
-
-    private static func isQuiet(_ roomID: String, session: ChatSession) async -> Bool {
-        let settings = await session.client.getNotificationSettings()
-        let room = try? await settings.getRoomNotificationSettings(roomId: roomID, isEncrypted: false, isOneToOne: false)
-        return room?.isDefault == false
     }
 
     private func holds(within seconds: TimeInterval, _ condition: () async -> Bool) async -> Bool {

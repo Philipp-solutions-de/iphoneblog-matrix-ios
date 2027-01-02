@@ -1,10 +1,67 @@
 # UI tests
 
 `Tests/UITests/` drive the app in the simulator against a throwaway Synapse and the blog
-fixture (README, "Build it"). CI runs the smoke set (`scripts/smoke-tests.txt`) on every pull
-request and push, and all of them in shards on a release tag and every night (docs/mac-runner.md,
-"Smoke and full runs"). A hand run with `tests` = `only` runs just the UI tests you name on your
-branch. A new core path gets one quick test in the smoke list.
+fixture (README, "Build it").
+
+- **Which of them run when,** and how to run only the ones you name:
+  [mac-runner.md](mac-runner.md), "Smoke and full runs".
+- **May I add one?** There is a limit, and a new one replaces an old one: AGENTS.md, "UI tests: at most 250".
+- **What stops a release:** [releasing.md](releasing.md).
+
+## When a test is red
+
+**A red test shows at once and hides nothing.** It becomes an annotation on the run's page while the job still
+runs, and the other tests run on. At the end of its job it runs once more, alone (`scripts/red-alone.sh`,
+at most five a job). The job's summary then gives each one a verdict:
+
+| Verdict | What happened | The job |
+|---|---|---|
+| unsteady (green in the retry) | red, then green when xcodebuild tried it again at once | stays green |
+| unsteady (green alone) | red in the run, green alone | green with a warning, while there are at most three |
+| red alone | red alone too | red |
+| aborted, no result | the app or its runner was killed, a crash for example | red, even if it is green alone |
+| not run again | more than five red tests, or the repeat gave no result | red: look for one cause |
+
+The job also stays red after a red sign-in test, a crash, a test over its time limit, a step stopped at its
+limit or a test that never ran. A run of named tests forgives nothing.
+
+Tried on purpose on 2 January 2027 (#638): a test that fails only after another one was red twice in the run and
+green alone. The repeat took 11 seconds, the job stayed green with the test's name in its warning, and a job that
+waits for the same two jobs as a release's upload started.
+
+**What it stops, and what you do:**
+
+| Red in | Stops | Next |
+|---|---|---|
+| a pull request | the merge | repair it in the same pull request |
+| `main` | the next beta upload, which then waits for its own tests | the next pull request |
+| a release tag | the upload of the live app; with `RELEASE_GATE=core` only a red core path does. The submission to Apple only for a serious fault in the app | releasing.md, "A red test on a candidate" |
+| the nightly run | nothing | its issue, below |
+| the nightly iPad run, the weekly run | nothing | the run's own issue (mac-runner.md) |
+| the performance run | nothing | look at the numbers: [performance.md](performance.md), "The gate" |
+
+1. **Is it a test at all?** "Received a shutdown signal", "lost communication with the server" or "not
+   acquired by Runner" means that the Mac went away. The job runs again by itself (mac-runner.md, "Dropped
+   jobs").
+2. **Is the test wrong, or the app?** The log has the failed line; the pictures of the failed try, the
+   crash reports and the whole test logs are in the run's artifact `logs-<shard>`.
+3. **The test is wrong:** repair it within 7 days or delete it. Only the nightly run opens an issue for it.
+4. **The app is wrong:** it gets an issue if it passes the three questions in AGENTS.md, "Which findings
+   become work".
+5. **It was unsteady:** it blocks nothing. Put it on the list of unsteady tests in #638. One that is there
+   twice within 7 days is repaired or deleted.
+
+**Only tests changed since the red run?** On a release tag a part of the UI tests is then enough
+(releasing.md, "After a change to tests only"). Everywhere else the whole run starts again.
+
+**Each red test of the nightly run has an issue,** labelled `red-test` (`scripts/ci-red-tests.py`): the test's
+name, the run's link and the first failed line.
+
+- A test that is red again adds a line to its issue, and opens it again if it was closed.
+- One that was green on a later try only adds a line to an issue that is open.
+- More than ten red tests in one night share one issue: look for one cause first.
+- It names nobody. Our agents look at it first: the next free one takes it, and whoever repairs or
+  deletes the test closes it. The night never closes one.
 
 ## One running app, not a launch per test
 
@@ -61,9 +118,10 @@ running app (`SharedApp: … launches, … tests reused`).
 scripts/first-try.py
 ```
 
-reads the logs of the last 16 days and lists every test that was green at its first try in less than
-95 % of its runs on `main` (AGENTS.md, "Which UI tests stay"), with the number of runs behind it and
-whether they are enough to say so. The first time takes some minutes; after that it reads only new runs.
+lists every test that was green at its **first try** in less than 95 % of its runs on `main` and release tags
+in the last 16 days, with the number of runs behind it and whether they are enough to say so. A test
+below 95 % is repaired within 7 days or deleted (AGENTS.md, "Which UI tests stay"). Green in the retry or green
+alone is not green at the first try. The first time takes some minutes; after that it reads only new runs.
 
 **Read one state of the screen.** Two elements asked one after the other can come from two states of a
 list that still moves. Take both from one `app.snapshot()`, wait until two looks agree, then
@@ -79,8 +137,24 @@ and invitations on the test homeserver. A build with
 `DIRECT_MESSAGES="off"` in `brand/` skips these tests.
 
 `ActivePeopleUITests` plays the server's part in the green dot (hub#237) the same way.
-`DirectMessagesServerUITests` run against the chat server's own module
-instead, on a local Synapse that loads it. They skip unless `IPHONEBLOG_TEST_DM_PASSWORD` is set.
+
+## Direct messages on a real server
+
+`DirectMessagesServerUITests` run without a stub, against the chat server's own module on a local
+Synapse that loads it. Without `IPHONEBLOG_TEST_DM_PASSWORD` they skip, so no run of `build.yml` has them.
+`direct-messages.yml` runs them every night on GitHub's Mac, started by `nightly.yml`.
+
+**The module is private, and this repository is public.** It is packed into one secret, `DM_SERVER`, with its
+settings and the test accounts and without any credential. The secret lies in the environment
+`direct-messages`, which only `main` may use: GitHub refuses the job on any other branch and in a pull
+request. So a change to that workflow can be tried for real only after its merge.
+`scripts/dm-homeserver.sh` unpacks it, starts the server, deletes it, and shows nothing the private part printed.
+The workflow uploads no artifact and saves no cache. **Keep it so**, and use this environment nowhere else.
+
+**When the module changes, somebody has to store it again**; GitHub cannot see that here. The run says which
+day's module it used, and a red run says first to check that. How: the private server repository,
+`docs/direct-messages.md`, "The app's nightly tests". Without the secret the run only warns that
+nothing was tested.
 
 ## The browser sign-in
 

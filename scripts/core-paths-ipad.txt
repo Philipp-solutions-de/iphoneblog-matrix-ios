@@ -1,0 +1,3 @@
+# The core path that needs an iPad (core-paths.txt has the other 52; docs/releasing.md, "The core
+# gate"): the Foyer lists the rooms of #one on the iPhone, in the same order.
+MediathekUITests/testTheFoyerListsTheHubsRooms

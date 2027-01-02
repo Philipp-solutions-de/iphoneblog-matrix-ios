@@ -1,0 +1,252 @@
+name: Core gate
+
+# What must be green before a release candidate goes to TestFlight, once Thorsten's switch says so
+# (docs/releasing.md, "The core gate"): the unit tests, the sign-in and the 53 core paths
+# (scripts/core-paths.txt, scripts/core-paths-ipad.txt). build.yml calls this file, for a release
+# tag with RELEASE_GATE=core or by hand with tests=core. **It replaces no test**: the full suite in
+# build.yml runs every one of them again. Only on our own Macs.
+#
+# A file of its own because of the job's id: the Macs' runner hook gives a simulator slot only to
+# the jobs it knows by id (`test`, `perf`, …; scripts/mac-runner/simulator-slot.sh), and build.yml
+# has its `test` already. The steps are the ones of build.yml's `test`; the reasons stand there.
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        description: "The parts and their Macs (pick-runner.sh gate)"
+        type: string
+        required: true
+      of:
+        description: "How many parts"
+        type: string
+        required: true
+      helper:
+        description: "yes: a helper Mac runs most unit tests (docs/mac-runner.md)"
+        type: string
+        default: ""
+      build-seconds:
+        type: string
+        default: "0"
+      xcode:
+        description: "The Xcode that built the products"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  XCODE_MAJOR: "27"
+  IPHONEBLOG_PRIORITY: ${{ vars.MAC_RUNNER_PRIORITY == 'normal' && 'normal' || 'low' }}
+
+jobs:
+  test:
+    name: Part ${{ matrix.shard }} of ${{ inputs.of }}
+    # From the fourth attempt on the MacBook Pro (docs/mac-runner.md, "A Mac in use").
+    runs-on: >-
+      ${{ github.run_attempt > 3 && !contains(vars.MACS_PAUSED, 'mbp') && fromJSON('["self-hosted","mbp"]') || matrix.runs-on }}
+    timeout-minutes: 180   # room for the wait for the Mac's simulator slot, which the hook takes
+    strategy:
+      fail-fast: false     # a red part hides nothing of the other
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    env:
+      SHARD: gate-${{ matrix.shard }}
+      BUILD_XCODE: ${{ inputs.xcode }}
+      TEST_WITHOUT_BUILDING: "1"
+    steps:
+      - name: Start the clock
+        run: echo "TESTS_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Low priority (self-hosted Mac)
+        run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
+
+      - name: Xcode
+        timeout-minutes: 10
+        run: scripts/ci-xcode.sh
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+
+      - name: Take the products from this Mac's disk
+        id: local
+        run: |
+          if [ -d "$HOME/ci-products/$GITHUB_RUN_ID" ]; then
+            mkdir -p build/DerivedData/Build
+            cp -Rp "$HOME/ci-products/$GITHUB_RUN_ID" build/DerivedData/Build/Products
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "\"Build\" ran on the other Mac; taking its artifact"
+          fi
+      - name: Take the products (artifact)
+        if: steps.local.outputs.found != 'yes'
+        timeout-minutes: 15
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: products
+          path: build
+      - name: Unpack the products (artifact)
+        if: steps.local.outputs.found != 'yes'
+        run: |
+          mkdir -p build/DerivedData/Build
+          tar -xf build/products.tar -C build/DerivedData/Build
+
+      - name: Start a test homeserver
+        timeout-minutes: 10
+        run: scripts/test-homeserver.sh start
+
+      - name: Wait for a quiet Mac
+        timeout-minutes: 20
+        run: scripts/mac-runner/wait-for-quiet.sh
+
+      - name: The simulator launches the app
+        id: launch
+        timeout-minutes: 6
+        run: scripts/build.sh launch-check
+
+      # Part 1 has the unit tests and the sign-in, the last part the iPad. As in build.yml a red test
+      # hides no other, and "Red tests, once more alone" says whether the job is red.
+      - name: Unit tests
+        id: unit
+        continue-on-error: true
+        if: matrix.shard == 1
+        timeout-minutes: 30
+        env:
+          UNIT_PART: ${{ inputs.helper == 'yes' && 'ours' || '' }}
+        run: scripts/build.sh test
+      # The sign-in itself. The cases with a slow or broken server (4 minutes) stay in the full suite.
+      - name: Sign-in test
+        if: ${{ matrix.shard == 1 && !cancelled() && steps.launch.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          SIGNIN_ONLY: SignInAndRoomListTests
+        run: |
+          set -a; . build/test-homeserver.env; set +a
+          scripts/build.sh integration
+
+      # Two parts share the paths by time. Part 1's other work counts, less the 3 minutes the iPad
+      # takes in part 2: 7 minutes with a helper Mac at work, 12 without.
+      - name: Which core paths
+        id: enumerate
+        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PARTS: ${{ inputs.of }}
+          PART: ${{ matrix.shard }}
+          PRELOAD: ${{ inputs.helper == 'yes' && '240' || '540' }}
+        run: |
+          scripts/build.sh enumerate-ui
+          scripts/ui-shards.py build/ui-tests.json --smoke scripts/core-paths.txt "$PARTS" "$PART" --preload "$PRELOAD" > build/ui-shard.txt
+          scripts/ui-shards.py build/ui-tests.json --smoke scripts/core-paths-ipad.txt > build/ui-ipad.txt
+          cat build/ui-shard.txt
+
+      # The core paths. The step has build.yml's name: first-try.py finds the jobs with UI tests by it.
+      - name: UI tests
+        id: ui
+        continue-on-error: true
+        if: ${{ !cancelled() && steps.enumerate.outcome == 'success' }}
+        timeout-minutes: 60
+        run: |
+          set -a; . build/test-homeserver.env; set +a
+          UI_TESTS_FILE=build/ui-shard.txt scripts/build.sh ui
+
+      - name: Tests that did not run
+        if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
+        run: scripts/tests-not-run.py build/ui-shard.txt build/ui.log | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The other unit tests, unless green on a helper Mac
+        id: unit-rest
+        continue-on-error: true
+        if: ${{ !cancelled() && matrix.shard == 1 && inputs.helper == 'yes' && steps.launch.outcome == 'success' }}
+        timeout-minutes: 30
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          verdict="$(scripts/mac-runner/helper-run.py verdict 2> reason.txt || true)"
+          cat reason.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$verdict" == green ]] || UNIT_PART=helper RESULT_NAME=test-rest scripts/build.sh test
+
+      - name: Red tests, once more alone
+        if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure') }}
+        timeout-minutes: 30
+        env:
+          RED_STEPS: ${{ steps.unit.outcome == 'failure' && 'test' || '' }} ${{ steps.unit-rest.outcome == 'failure' && 'test-rest' || '' }} ${{ steps.ui.outcome == 'failure' && 'ui' || '' }}
+        run: |
+          set -a; . build/test-homeserver.env; set +a
+          scripts/red-alone.sh
+
+      # As in build.yml (#638): named, not run again, and never red.
+      - name: Tests that were green only on their second try
+        if: ${{ !cancelled() && steps.unit.outcome != 'failure' && steps.unit-rest.outcome != 'failure' && steps.ui.outcome != 'failure' && (steps.unit.outcome == 'success' || steps.unit-rest.outcome == 'success' || steps.ui.outcome == 'success') }}
+        env:
+          RED_ALONE_MAX: "0"
+        run: scripts/red-alone.sh
+
+      # Last, because it needs the iPhone's simulator gone: two would fill the MacBook Pro's memory.
+      # SHARD names another simulator of this job (build.sh, fresh_simulator). xcodebuild tries a red
+      # test once more; red then is red.
+      - name: Shut down the iPhone simulator
+        if: always()
+        run: scripts/mac-runner/shutdown-simulator.sh
+      - name: The core path on the iPad
+        if: ${{ !cancelled() && matrix.shard == fromJSON(inputs.of) && steps.enumerate.outcome == 'success' }}
+        timeout-minutes: 20
+        env:
+          DEVICE_TYPE: iPad Pro 11-inch (M5)
+          SHARD: gate-ipad
+          RESULT_NAME: ui-ipad
+          UI_TESTS_FILE: build/ui-ipad.txt
+        run: |
+          set -a; . build/test-homeserver.env; set +a
+          export DEVICE_NAME="iPad (${DEVICE_NAME:-ci})"
+          result=0; scripts/build.sh ui || result=$?
+          scripts/mac-runner/shutdown-simulator.sh
+          exit "$result"
+
+      - name: Stop the test homeserver
+        if: always()
+        run: scripts/test-homeserver.sh stop
+
+      - name: Mac time
+        if: always()
+        env:
+          BUILD_SECONDS: ${{ inputs.build-seconds }}
+        run: |
+          tests=$(( $(date +%s) - TESTS_STARTED ))
+          echo "Mac time: build $(( ${BUILD_SECONDS:-0} / 60 ))m$(( ${BUILD_SECONDS:-0} % 60 ))s, this part $(( tests / 60 ))m$(( tests % 60 ))s" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The job's processes and their priority
+        if: always()
+        run: scripts/mac-runner/lower-priority.sh report
+
+      - name: Failure screenshots
+        if: ${{ !cancelled() }}   # also for a test whose first try failed
+        timeout-minutes: 10
+        run: |
+          scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
+          [ ! -d build/ui-ipad.xcresult ] || scripts/failure-shots.sh build/ui-ipad.xcresult build/shots-ipad || true
+
+      - name: Crash reports
+        if: always()
+        run: scripts/crash-reports.sh "${TESTS_STARTED:-}" build/crashes
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-gate-${{ matrix.shard }}
+          path: |
+            build/*.log
+            build/red-alone.txt
+            build/synapse/homeserver.log
+            build/shots
+            build/shots-ipad
+            build/crashes
+          if-no-files-found: ignore

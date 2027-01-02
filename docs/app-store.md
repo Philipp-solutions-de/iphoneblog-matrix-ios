@@ -280,6 +280,13 @@ member Lena Hoffmann and four others, all fictional, so nobody's consent is need
 German about the news: a real public article's discussion, episode #532 in Allgemein, a thread
 about the Passwords app, and a mention of Lena.
 
+**In the store since 1.2.2, and in the folder:** six for the iPhone (`1_artikel`, `2_artikel-hoeren`:
+an article that is read aloud, `3_one`, `4_raum`, `5_thread`, `6_fuer-dich`) and two for the iPad
+(`ipad-1_artikel`, `ipad-2_foyer`). They were chosen by hand. The script still writes the older
+names below beside them, so take the old files out again after a run.
+
+The script's seven:
+
 1. `1_artikel`: the article list, signed out.
 2. `2_artikel-offen`: one public article, open.
 3. `3_diskussion`: the discussion under an article.
@@ -308,8 +315,8 @@ off: guideline 2.5.19 forbids "hidden, dormant, or undocumented features" (read 
 are in the build. The notes then say what they are (a request of one sentence, a conversation only
 after a yes, report and block as everywhere), whether they are on, and how the reviewer sees them. The
 paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
-agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
-step 1) is uploaded to App Review only if Apple asks.
+agreement; Alex's signed brand authorization (Philipp-solutions-de/iphoneblog#17) is uploaded to
+App Review only if Apple asks.
 
 **The demo account** (#331) is `appreview`, a #one member **on live**: Apple reviews against the
 App Store build, which signs in through live. Thorsten decided on 2026-12-10 ("Wire up the
@@ -336,6 +343,9 @@ binary, and it **never submits**. A person picks the build and presses "Submit f
 Store Connect. The workflow "App Store listing" runs the lane by hand on `main`, after the
 "Review account" check, with the `apple`
 environment's key. The demo account comes from the Actions secrets (#331, above).
+
+**Do not start "App Store listing" while the review notes in the repository are older than those in
+App Store Connect:** the run would put the older ones back. Compare the two first.
 
 Not through the lane, because Apple's API does not take them with an API key: the App Privacy
 labels and the age rating. Thorsten answers them as Admin in App Store Connect, from the sections

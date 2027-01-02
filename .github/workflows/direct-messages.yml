@@ -1,0 +1,133 @@
+name: Direct messages at night
+
+# The three DirectMessagesServerUITests on a server with the chat's own module, which is private
+# (docs/ui-tests.md, "Direct messages on a real server"). nightly.yml starts this beside the full run.
+#
+# **This repository is public, so nothing of the module may be seen.** It comes from the secret
+# DM_SERVER in the environment `direct-messages`, which GitHub hands to main only: a pull request, a fork
+# and another branch get no job with it. Only the step that starts the server gets it
+# (scripts/dm-homeserver.sh), and after the build. This workflow uploads no artifact, saves no cache, and the
+# server's log stays on the machine, which GitHub throws away.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: direct-messages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  XCODE_MAJOR: "27"     # as in build.yml
+
+jobs:
+  test:
+    # "Tests (" is what scripts/ci-red-tests.py looks for.
+    name: Tests (direct messages)
+    environment: direct-messages
+    # GitHub's Mac, never ours: what the secret starts stays off them, and this can wait for the night.
+    runs-on: xcode-27
+    timeout-minutes: 120
+    outputs:
+      ran: ${{ steps.ui.conclusion }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+      - name: Build the app and every test bundle
+        timeout-minutes: 45
+        run: |
+          scripts/ci-xcode.sh
+          PATH="$(scripts/install-xcodegen.sh build/tools):$PATH" scripts/configure.sh
+          scripts/build.sh resolve
+          scripts/build.sh build-for-testing
+      # One more try after the simulator service restarts, as in build.yml.
+      - name: The simulator launches the app
+        timeout-minutes: 24
+        run: |
+          scripts/build.sh launch-check || {
+            xcrun simctl shutdown all 2>/dev/null || true
+            sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService 2>/dev/null || true
+            scripts/build.sh launch-check
+          }
+      - name: Start the server with direct messages
+        id: server
+        timeout-minutes: 25   # the seed alone took 6 there (2027-01-02); this one starts twice
+        env:
+          DM_SERVER: ${{ secrets.DM_SERVER }}
+        run: |
+          rc=0; scripts/dm-homeserver.sh start || rc=$?
+          # Deleting the secret is the way back, so that is no red night.
+          if (( rc == 3 )); then
+            echo "::warning title=Direct messages::The secret DM_SERVER is gone, so the three tests did not run."
+            exit 0
+          fi
+          (( rc == 0 )) && echo "runs=yes" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: UI tests
+        id: ui
+        if: steps.server.outputs.runs == 'yes'
+        timeout-minutes: 45
+        env:
+          TEST_WITHOUT_BUILDING: "1"
+        run: |
+          for t in $(grep -oE 'func test[A-Za-z0-9_]+' Tests/UITests/DirectMessagesServerUITests.swift | cut -c6-); do
+            echo "UITests/DirectMessagesServerUITests/$t"
+          done > build/dm-tests.txt
+          set -a; . build/dm.env; set +a
+          UI_TESTS_FILE=build/dm-tests.txt scripts/build.sh ui
+          # Without the server's password they skip, and skipped is not tested.
+          if grep -E "Test Case .*DirectMessagesServerUITests.* skipped" build/ui.log; then
+            echo "::error title=Direct messages::a test skipped itself, so it tested nothing"; exit 1
+          fi
+      - name: How old is the server's part?
+        if: always() && steps.server.outputs.state != ''
+        env:
+          STATE: ${{ steps.server.outputs.state }}
+          RESULT: ${{ steps.ui.conclusion }}
+        run: |
+          line="The chat server's part is stored by hand, last on $STATE."
+          [[ "$RESULT" == success ]] || line="$line **Did the module change since? Then these tests ran against the old one:** store it again (the private server repository, docs/direct-messages.md, \"The app's nightly tests\") and start this workflow once more, before you look for a fault in the app."
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$RESULT" == success ]] || echo "::warning title=An old server part?::${line//\*\*/}"
+      - name: Stop the server
+        if: always()
+        run: scripts/homeserver.sh test stop
+
+  report:
+    name: An issue for each red test
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read        # the checkout
+      actions: read         # the job's log
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Each red test
+        if: needs.test.outputs.ran == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail   # a script that fails must not end green behind tee
+          scripts/ci-red-tests.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: No test ran
+        if: needs.test.outputs.ran != 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Red at night: the direct-message tests did not run"
+          open="$(gh issue list --label red-test --state open --limit 200 --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // \"\"")"
+          if [[ -n "$open" ]]; then gh issue comment "$open" --body "Again: $RUN_URL"
+          else gh issue create --title "$title" --label red-test --label needs-triage --body "The run's page says how far it came: $RUN_URL"; fi
