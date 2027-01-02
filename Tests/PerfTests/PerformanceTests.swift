@@ -201,12 +201,15 @@ final class PerformanceTests: XCTestCase {
         // element on screen, and after the thread's back swipe that timed out on a CI runner
         // (#98, #107: "Timed out while evaluating UI query", the test then reported nothing).
         let isLong = NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS '90'")
-        let summary = list.buttons.matching(isLong).firstMatch
+        let inList = list.buttons.matching(isLong).firstMatch
+        let summary = inList.waitForExistence(timeout: 20) ? inList : app.buttons.matching(isLong).firstMatch
+        print("PERF-STEP row \(inList.exists ? "in the list" : "from the app")")
         // The room's bar and its composer lie over the list: a tap there never reaches the row.
         let bar = app.scrollViews["one.roomBar"], send = app.buttons["room-send_button"]
         let top = bar.exists ? max(bar.frame.maxY, list.frame.minY) : list.frame.minY
         let bottom = send.exists ? min(send.frame.minY, list.frame.maxY) : list.frame.maxY
         let free = CGRect(x: list.frame.minX, y: top, width: list.frame.width, height: bottom - top)
+            .insetBy(dx: 0, dy: (bottom - top) * 0.15)   // away from whatever lies over the edges
         // **From the newest message on.** A room with unread messages opens at its "Neu" line, here
         // 150 messages above the long thread, and at its end once they are read: a search that only
         // went up from where the room opened ran away from the thread (2026-12-30, four of four).
