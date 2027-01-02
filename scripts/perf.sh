@@ -46,7 +46,7 @@ model="${PERF_MODEL:-iPhone 17 Pro}"
 device="${PERF_DEVICE:-}"
 perf_simulator() {
     simulator_take "$(basename "$here") perf.sh" "$model" "$device" "" \
-        "perf-$(tr '[:upper:] ' '[:lower:]-' <<<"$model")" anywhere
+        "perf-507-$(tr '[:upper:] ' '[:lower:]-' <<<"$model")" anywhere
     device="$sim_device"
     [[ -n "$device" ]] || { echo "perf.sh: no $model simulator" >&2; exit 1; }
     echo "perf.sh: $model, simulator $device"
@@ -103,7 +103,7 @@ start_servers() {
         fi
     done
     HOMESERVER_PORT="$port" scripts/homeserver.sh perf start
-    python3 scripts/seed-perf-data.py
+    python3 "${PERF_SEED:-scripts/seed-perf-data.py}"   # NEVER MERGE
     set -a; . build/perf-homeserver.env; . build/perf-data.env; set +a
     python3 scripts/blog-fixture-server.py "$fixture_port" "$IPHONEBLOG_TEST_ARTICLE_ROOT" >build/perf-fixture.log 2>&1 &
     echo $! > build/perf-fixture.pid
@@ -218,7 +218,7 @@ measure() {
         sampler=yes
     fi
     xcodebuild "${common[@]}" "${destination[@]}" -resultBundlePath "$bundle" "$@" \
-        -retry-tests-on-failure -test-iterations 2 test-without-building 2>&1 \
+        test-without-building 2>&1 \
         | tee "$log" | grep -E 'error:|Test Case .*(passed|failed|skipped)|measured \[|\*\* TEST '
     if [[ -n "$sampler" ]]; then
         perf_env >> "$env_log"
@@ -255,6 +255,7 @@ case "$action" in
               build; run ;;
     build)    build ;;
     run)      run; gate_run ;;
+    once)     run ;;   # NEVER MERGE: no gate, no second try
     gate)     python3 scripts/perf-gate.py "$result" ;;
     *) echo "usage: scripts/perf.sh [all|build|run|gate|device]" >&2; exit 2 ;;
 esac
