@@ -146,7 +146,7 @@ fresh_simulator() {
         xcrun simctl erase "$device"
         stamp "erased"
         xcrun simctl bootstatus "$device" -b >/dev/null
-        keyboard_tip_off
+        keyboard_tip_off "$device"
         for photo in "${test_photos[@]}"; do add_photo "$photo"; done
     else
         stamp "erased"
@@ -156,7 +156,7 @@ fresh_simulator() {
     if [[ "${CI:-}" != true && "${UPD_KEEP:-}" == 1 ]]; then
         stamp "update test: keychain and settings kept"
     elif [[ "${CI:-}" != true ]]; then
-        keyboard_tip_off
+        keyboard_tip_off "$device"
         xcrun simctl keychain "$device" reset
         clear_app_settings
     fi
@@ -164,15 +164,6 @@ fresh_simulator() {
         mkdir -p build && printf '%s\n%s\n' "$job_key" "$device" > build/job-simulator
     fi
     stamp "simulator ready"
-}
-
-# **No keyboard tip over the keyboard.** A freshly erased simulator shows "Speed up your typing
-# by sliding your finger" with Continue on the first keyboard; it stays until tapped and
-# swallows every test's typing (CI 2026-11-29: posting notice, message menu, contacts and
-# discussion reply tests, both attempts). Marked as seen, and sliding to type off.
-keyboard_tip_off() {
-    xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
-    xcrun simctl spawn "$device" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
 }
 
 # The pictures in the simulator's photo library: an animated GIF, and a photo dated 2001-01-01,
@@ -209,7 +200,7 @@ clone_golden() {
         golden="$(xcrun simctl create "$golden_name" "$device_type" "$runtime")"
         device="$golden"
         xcrun simctl bootstatus "$device" -b >/dev/null
-        keyboard_tip_off
+        keyboard_tip_off "$device"
         for photo in "${test_photos[@]}"; do add_photo "$photo"; done
         xcrun simctl shutdown "$device"
         stamp "golden simulator: photos imported"
