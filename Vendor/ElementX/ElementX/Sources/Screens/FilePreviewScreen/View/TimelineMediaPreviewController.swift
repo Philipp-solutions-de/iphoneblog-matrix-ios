@@ -186,6 +186,7 @@ class TimelineMediaPreviewController: QLPreviewController {
         observePageScrollViewIfNeeded()
         
         updateBarButtons()
+        keepPictureSharp() // iPhoneBlog
         
         // Ridiculous hack to undo the controller's attempt to replace our info button with the list button.
         if barButtonTimer == nil {
@@ -194,6 +195,7 @@ class TimelineMediaPreviewController: QLPreviewController {
                 MainActor.assumeIsolated {
                     self?.updateBarButtons()
                     self?.probe() // PROBE
+                    self?.keepPictureSharp() // iPhoneBlog: each page brings its own scroll view
                     // Also re-centers the overlay once the scroll view has settled on an item.
                     self?.updateOverlayPosition()
                 }
@@ -248,6 +250,17 @@ class TimelineMediaPreviewController: QLPreviewController {
         }
     }
 
+    /// iPhoneBlog: no edge effect over the picture from iOS 26 on, which blurs what lies at the bars.
+    /// As in Photos, the picture runs on sharp behind them; name and date bring their own glass.
+    private func keepPictureSharp() {
+        guard #available(iOS 26, *) else { return }
+        
+        view.subviews.first?.forEachScrollView { scrollView in
+            if !scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = true }
+            if !scrollView.bottomEdgeEffect.isHidden { scrollView.bottomEdgeEffect.isHidden = true }
+        }
+    }
+    
     private func updateBarButtons() {
         guard let topItem = navigationBar?.topItem else { return }
         
@@ -408,8 +421,21 @@ private struct HeaderView: View {
     }
     
     var body: some View {
-        content
+        glassContent
             .background(WindowTrackingView(onMoveToWindow: onMoveToWindow))
+    }
+    
+    /// iPhoneBlog: readable over any picture, now that no edge effect lies behind it (keepPictureSharp).
+    @ViewBuilder
+    private var glassContent: some View {
+        if #available(iOS 26, *) {
+            content
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .glassEffect(.regular, in: .capsule)
+        } else {
+            content
+        }
     }
     
     @ViewBuilder
@@ -605,6 +631,14 @@ private struct WindowTrackingView: UIViewRepresentable {
 }
 
 private extension UIView {
+    /// iPhoneBlog: every scroll view below this view, the nested ones too.
+    func forEachScrollView(_ body: (UIScrollView) -> Void) {
+        for view in subviews {
+            if let scrollView = view as? UIScrollView { body(scrollView) }
+            view.forEachScrollView(body)
+        }
+    }
+    
     func firstScrollView() -> UIScrollView? {
         for view in subviews {
             if let scrollView = view as? UIScrollView ?? view.firstScrollView() {
