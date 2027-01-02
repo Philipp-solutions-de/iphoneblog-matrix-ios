@@ -74,6 +74,12 @@ final class PerformanceTests: XCTestCase {
     /// trip (latency-proxy.py, 100 ms). Start-up steps that wait one after another cost a round
     /// trip each: the room list, the bots, the name and the picture held the screens back by
     /// about a second (2026-11-20, docs/performance.md).
+    ///
+    /// **It never asks the screen, only the app's own file.** Each question for a message made the
+    /// app build all the room's rows for the answer, once a second, while it was starting. On
+    /// GitHub's Mac XCUITest gave up on that ("Timed out while evaluating UI query"): of 228 runs up
+    /// to 2027-01-02 the first try failed in 70 and both tries in 14, and then there was no number.
+    /// That the messages are on the screen is testScrollOneChat's to see.
     func testOneChatAfterLaunch() throws {
         let app = try app()
         guard let slow = env["IPHONEBLOG_SLOW_HOMESERVER"] else { throw XCTSkip("no slow homeserver (scripts/perf.sh)") }
@@ -82,28 +88,37 @@ final class PerformanceTests: XCTestCase {
         let startFile = (statsPath as NSString).deletingLastPathComponent + "/perf-start.json"
         app.launchEnvironment["IPHONEBLOG_PERF_START"] = startFile
         // Signed in once outside the measurement: each measured launch restores that session.
+        try? FileManager.default.removeItem(atPath: startFile)
         launchSignedIn(app)
-        let message = app.staticTexts["Felix H."].firstMatch
-        XCTAssertTrue(message.waitForExistence(timeout: 120), "#one shows no seeded messages")
+        XCTAssertTrue(firstMessages(in: startFile, within: 120), "#one shows no messages")
         app.terminate()
         let measured = XCTMeasureOptions()
         measured.iterationCount = 5
         measured.invocationOptions = [.manuallyStop]
-        measure(metrics: [FirstMessagesMetric(path: startFile)], options: measured) {
+        measure(metrics: [FirstMessagesMetric(path: startFile, statsPath: statsPath)], options: measured) {
             app.launch()
-            XCTAssertTrue(message.waitForExistence(timeout: 60), "#one shows no seeded messages after a launch")
-            // The app writes "first messages" as the timeline fills, "fresh" when the server's
-            // answers have replaced a warm launch's cache: wait for both.
-            let until = Date().addingTimeInterval(15)
-            while Date() < until {
-                if let data = FileManager.default.contents(atPath: startFile),
-                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Double],
-                   object["first_messages_s"] != nil, object["fresh_s"] != nil { break }
-                usleep(200_000)
-            }
+            XCTAssertTrue(firstMessages(in: startFile, within: 60), "#one shows no messages after a launch")
             stopMeasuring()
             app.terminate()
         }
+    }
+
+    /// Waits for the app's "first messages", written as the timeline fills, and then up to 15 s for
+    /// "fresh", when the server's answers have replaced a warm launch's cache.
+    private func firstMessages(in file: String, within seconds: TimeInterval) -> Bool {
+        func has(_ key: String) -> Bool {
+            guard let data = FileManager.default.contents(atPath: file),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Double] else { return false }
+            return object[key] != nil
+        }
+        func wait(for key: String, _ seconds: TimeInterval) -> Bool {
+            let until = Date().addingTimeInterval(seconds)
+            while !has(key), Date() < until { usleep(200_000) }
+            return has(key)
+        }
+        guard wait(for: "first_messages_s", seconds) else { return false }
+        _ = wait(for: "fresh_s", 15)
+        return true
     }
 
     /// The channel with 160 messages, 30 of them photos up to 4032x3024: fling up through the

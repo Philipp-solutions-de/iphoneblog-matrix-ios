@@ -7,17 +7,25 @@ import XCTest
 /// launch and polling, which hid a second of start-up waits (2026-11-20, docs/performance.md).
 final class FirstMessagesMetric: NSObject, XCTMetric {
     let path: String
+    /// The app's frame totals (HitchMetric).
+    let statsPath: String
     private var seconds: Double?
     private var fresh: Double?
+    private var held: Double?
 
-    init(path: String) { self.path = path }
+    init(path: String, statsPath: String) {
+        self.path = path
+        self.statsPath = statsPath
+    }
 
-    func copy(with zone: NSZone? = nil) -> Any { FirstMessagesMetric(path: path) }
+    func copy(with zone: NSZone? = nil) -> Any { FirstMessagesMetric(path: path, statsPath: statsPath) }
 
     func willBeginMeasuring() {
         try? FileManager.default.removeItem(atPath: path)
+        try? FileManager.default.removeItem(atPath: statsPath)
         seconds = nil
         fresh = nil
+        held = nil
     }
 
     func didStopMeasuring() {
@@ -25,6 +33,9 @@ final class FirstMessagesMetric: NSObject, XCTMetric {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Double] else { return }
         seconds = object["first_messages_s"]
         fresh = object["fresh_s"]
+        if let data = FileManager.default.contents(atPath: statsPath),
+           let stats = try? JSONSerialization.jsonObject(with: data) as? [String: Double],
+           let counted = stats["seconds"], let frames = stats["frames"] { held = max(0, counted - frames / 60) }
     }
 
     func reportMeasurements(from startTime: XCTPerformanceMeasurementTimestamp,
@@ -37,6 +48,12 @@ final class FirstMessagesMetric: NSObject, XCTMetric {
         if let fresh {
             measured.append(XCTPerformanceMeasurement(identifier: "de.iphoneblog.first-fresh", displayName: "First fresh",
                                                       doubleValue: fresh, unitSymbol: "s"))
+        }
+        // How busy the app is as it starts: the time without frames, of 60 a second, from its first
+        // frame on. Shown, not judged.
+        if let held {
+            measured.append(XCTPerformanceMeasurement(identifier: "de.iphoneblog.first-held", displayName: "Main thread held",
+                                                      doubleValue: held, unitSymbol: "s"))
         }
         return measured
     }
