@@ -1,0 +1,76 @@
+# The core paths: what must work before a release candidate goes to TestFlight (docs/releasing.md,
+# "The core gate"; the list is ios#643's). One test per path, 52 on an iPhone here and one on an
+# iPad in core-paths-ipad.txt. The same tests stay in the full suite. One Class/test per line;
+# scripts/ui-shards.py --smoke fails when one of them no longer exists.
+
+# Signing in and access
+TabsUITests/testSignedOutSeesBlogAndASignIn
+TabsUITests/testMemberSeesAllFour
+TabsUITests/testSignedInNonMemberSeesMembersOnly
+SessionUITests/testRevokedSessionSignsOut
+AccessUITests/testChatAccessEndingSignsOutCleanly
+
+# Blog
+BlogLoadUITests/testArticleHasAVisibleWayBackToTheBlogPage
+ArticleReadUITests/testScrollingPastAndOpeningReadArticles
+BlogLoadUITests/testAnArticleInTheBlogTabCanBeShared
+BlogVideoUITests/testArticleVideoOpensTheEpisodeVideoPage
+
+# Comments under articles
+DiscussionUITests/testReaderOpensDiscussionAndSwipesBack
+DiscussionUITests/testMemberSeesTheRepliesOnTheFirstOpen
+DiscussionUITests/testMemberReplyShowsAndStays
+FailedSendUITests/testARefusedCommentUnderAnArticle
+DiscussionUITests/testLaunchLinkToABlogReplyOpensIt
+
+# Chat: reading and writing
+ThreadsUITests/testRoomListOpensARoom
+OneHubUITests/testRoomsAndThreadsRows
+RichMessagesUITests/testComposerSendsMarkdown
+RichMessagesUITests/testPhotoFromLibraryIsSent
+GIFPickerUITests/testATappedGIFGoesIntoTheRoom
+MentionComposerUITests/testPickedMentionGoesOutAsPlainBody
+ReactionsUITests/testQuickReactionIsSentWithOneTap
+MessageMenuUITests/testMenuIsGermanAndSelectsText
+FailedSendUITests/testAMessageWrittenWithoutANetworkHasNotFailed
+
+# Threads
+ThreadsUITests/testTapOnMessageOpensItsThread
+ThreadsUITests/testThreadRowShowsCountAndOpensTheThread
+CorePathsUITests/testATextReplyInAThreadReachesTheServer
+RichMessagesUITests/testPhotoInThreadIsSent
+GIFPickerUITests/testAGIFPickedInAThreadGoesIntoTheThread
+
+# Für dich, mentions and read state
+FourTabsUITests/testFuerDichInboxBadgeAndAlleGelesen
+MentionOpenUITests/testMentionsInASecondRoomOpen
+ForYouBackUITests/testBackFromAThreadReturnsToFuerDich
+ReadStateUITests/testRoomMentionTurnsReadAndStaysRead
+RedDotsUITests/testC02AndC11AReplyMarksRoomAndThreadsUntilItIsRead
+RedDotsUITests/testC33LookingAtTheListsReadsNothing
+RedDotsUITests/testC36InTheBackgroundNothingIsRead
+CrossClientReadUITests/testAThreadReadOnTheWebShowsReadInTheApp
+
+# Catching up
+CatchUpUITests/testGoingThroughReadsOnlyWhatIsMarkedRead
+CatchUpUITests/testStopAndCarryOnLater
+CatchUpUITests/testALongThreadOpensInFullAndComesBackToItsCard
+CatchUpUITests/testAPostArrivingWhileTheCardIsUpStaysNew
+
+# Direct messages
+DirectMessagesUITests/testSeeAndAccept
+DirectMessagesUITests/testTheirYesOpensAConversation
+DirectMessagesUITests/testEachWayToDecline
+DirectMessagesUITests/testAMessageInAnAcceptedConversationReachesTheOther
+
+# Videos and search
+OneHubUITests/testVideosListsEveryEpisodeWithItsState
+OneHubUITests/testEpisodePagePlaysWithCaptionsAndKeepsProgress
+SiteSearchUITests/testAPostOpensOverTheSearchAndAReplyInItsDiscussion
+SearchUITests/testFromARoomTheSwitchNarrowsTheSearchToIt
+
+# Safety and the account
+ReportUITests/testReportAMessageReachesTheServer
+CorePathsUITests/testReportACommentUnderAnArticle
+BlockHereUITests/testABlockFromTheOpenThreadKeepsTheOthersReplies
+ModerationUITests/testIchHasBlockedListContactAndDeletion

@@ -82,6 +82,41 @@ pull request ──▶ main ──●──────●──────●�
 the tag sets it for the live app, `brand.env` for the beta app. The build number is build.yml's
 run number, which `main` and tags share, so it only grows, as Apple requires.
 
+## The core gate
+
+**Built, and off** (ios#638, ios#643). A release run may upload the live app once a short gate is
+green, while the full suite still runs. The repository variable `RELEASE_GATE` decides:
+
+| `RELEASE_GATE` | The upload to TestFlight waits for | The full suite |
+|---|---|---|
+| not set, or anything but `core` (now) | the full suite, as in step 3 | before the upload; there is no gate |
+| `core` | the core gate | starts when the gate has ended, green or not, and runs to its end |
+
+The gate (`.github/workflows/core-gate.yml`) runs all unit tests, the sign-in itself and the 53 core
+paths: 52 on an iPhone (`scripts/core-paths.txt`) and one on an iPad (`scripts/core-paths-ipad.txt`).
+The same rules as in the full suite say when it is red. **It takes no test away**: the full suite
+runs all of them again, and with them the sign-in cases with a slow or broken server.
+
+- **Before the submission the full suite must have ended.** With `core`, the upload waits only for the
+  core paths, and the full suite starts right after them, in the same run. Cancelled or unfinished does
+  not count as ended. Look at every red test in it before you submit the build (step 5); it stops the
+  submission only for a serious fault in the app (AGENTS.md, "Which UI tests can stop a release").
+- One part on one Mac, or two parts while two Macs have their simulator slot free
+  (`pick-runner.sh gate`). An idle helper Mac takes most unit tests. Only on our own Macs: with none
+  online the full suite decides, whatever the variable says.
+- Runs that come later wait as for every release run (mac-runner.md, "Who goes first"), through the
+  gate too. What already runs on the Mac is not interrupted.
+- The variable is read once, at the start of the run (`scripts/ci-core-gate.py`), so changing it never
+  touches a run that has started.
+- If the Mac Studio drops its part because somebody uses it, that part runs again only after the full
+  suite; the upload then comes as late as it does without a gate.
+
+The gate alone, by hand on a branch, without an upload:
+
+```bash
+gh workflow run build.yml --ref <branch> -f tests=core
+```
+
 ## A fix for the live app
 
 Usually on `main`: fix, merge, raise `APP_VERSION` to the next patch, tag. When `main` already holds

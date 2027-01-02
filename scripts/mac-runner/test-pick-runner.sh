@@ -163,6 +163,23 @@ helper ""  "names not helper-<6 hex>"             WHERE=mac HELPER=on TESTS=full
 helper ""  "API error"                            WHERE=mac HELPER=on TESTS=full EVENT_NAME=pull_request STATUS_TOKEN=bad RUNNERS_JSON=
 shards "[$mbp,$any,$any,$any]"    "a helper Mac takes no shard"             WHERE=mac HELPER=on TESTS=full EVENT_NAME=pull_request "$idle"
 
+# **The core gate** (docs/releasing.md): one part, or two on two Macs that are both free now.
+gate() { # expected "of runs-on…" as JSON, description, env...
+    local want="$1" what="$2" out got; shift 2
+    out="$(env -i PATH="$PATH" REPO=Philipp-solutions-de/iphoneblog-matrix-ios WHERE=mac TESTS=core "$@" "$here/pick-runner.sh" gate 2>/dev/null)"
+    got="$(sed -n 's/^of=//p' <<<"$out") $(sed -n 's/^matrix=//p' <<<"$out" | jq -c '[.include[] | .["runs-on"]]') $(sed -n 's/^helper=//p' <<<"$out")"
+    if [[ "${got% }" == "$want" ]]; then echo "ok   gate: $what"
+    else echo "FAIL gate: $what: want '$want', got '$got'"; fails=$((fails + 1)); fi
+}
+gate "2 [$mbp,$studio]" "both Macs free: a part on each"             RUNNERS_JSON="$tmp/both-idle.json"
+gate "1 [$mbp]"         "Studio paused: all on the MacBook Pro"      MACS_PAUSED=mac-studio RUNNERS_JSON="$tmp/both-idle.json"
+gate "1 [$mbp]"         "Studio in use (offline)"                    RUNNERS_JSON="$tmp/studio-off.json"
+gate "1 [$any]"         "MBP's slot taken: the first free Mac"       RUNNERS_JSON="$tmp/mbp-busy.json"
+gate "1 [$mbp]"         "Studio paused, MBP busy: it waits there"    MACS_PAUSED=mac-studio RUNNERS_JSON="$tmp/mbp-full.json"
+gate "1 [$any]"         "API error"                                  STATUS_TOKEN=bad RUNNERS_JSON=
+gate "1 [$mbp] yes"     "an idle helper Mac takes unit tests"        MACS_PAUSED=mac-studio HELPER=on EVENT_NAME=push "$idle"
+gate "2 [$mbp,$studio] yes" "the same on two Macs"                   HELPER=on EVENT_NAME=push "$idle"
+
 # **MACS_PAUSED** (Thorsten's switch, 2026-12-28): a paused Mac takes no job, and nothing goes to
 # the shared label, which would reach it too. Empty: as before (every check above).
 shards "[$mbp,$mbp,$mbp,$mbp]"       "Studio paused: every shard to the MacBook Pro" WHERE=mac MACS_PAUSED=mac-studio RUNNERS_JSON="$tmp/both-idle.json"

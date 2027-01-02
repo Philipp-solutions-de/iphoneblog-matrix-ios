@@ -11,6 +11,12 @@
 #   pick-runner.sh shards   job "Send the shards", after "Build": prints `matrix=<json>`, one
 #                           `runs-on` per test shard on our Macs or GitHub, and `helper=yes` when
 #                           an idle helper Mac takes unit tests off shard 1 (else empty)
+#   pick-runner.sh gate     job "Send the core paths" (docs/releasing.md, "The core gate"): the
+#                           same two lines and `of=1|2`: one part, or two while two Macs have
+#                           their simulator slot free, so that they test at the same time. Only
+#                           here a job names the Mac Studio: free this minute, it starts at once,
+#                           and under the shared label the part could land on the MacBook Pro's
+#                           second instance and wait there for the first part
 #
 # The MacBook Pro comes first: a job goes to the label `mbp` while the MacBook Pro has a free
 # instance for it, otherwise to `[self-hosted, macOS]`, which every instance on both Macs
@@ -39,7 +45,8 @@
 #                  Mac take unit tests off shard 1 (docs/mac-runner.md, "A helper Mac's unit
 #                  tests"); EVENT_NAME must be pull_request, workflow_dispatch or push
 #                  (main and release tags)
-#   TESTS          shards only: smoke, full or only (named tests); a smoke run needs no helper
+#   TESTS          shards only: smoke, full, only (named tests) or core (the core gate); a smoke
+#                  run needs no helper
 #   MACS_PAUSED    the repository variable: Macs that take no job now, by label ("mac-studio";
 #                  Thorsten's switch, 2026-12-28: a game Game Mode does not see keeps the Mac
 #                  Studio's runner online). Their jobs go to the other Mac by its own label, never
@@ -101,6 +108,22 @@ slot_of() { # machine, json → 1 while its one simulator slot can be free: an i
         if length > 0 and all(.busy | not) then 1 else 0 end' <<<"$2"
 }
 
+of=""
+if [[ "${1:-}" == gate ]]; then
+    # Two parts on one Mac would run one after the other, each with its own start: then one is faster.
+    of=1 free=()
+    if json="$(runners_json)"; then
+        for m in ${macs[@]+"${macs[@]}"}; do
+            (( $(slot_of "$m" "$json") == 0 )) || free+=("[\"self-hosted\",\"$m\"]")
+        done
+    fi
+    (( ${#free[@]} < 2 )) || of=2
+    echo "of=$of"
+    echo "mac: the core paths in $of part(s)" >&2
+    SHARDS="$of"
+    set -- shards
+fi
+
 if [[ "${1:-}" == shards ]]; then
     # The shards' numbers: a JSON list ("[1]" on a smoke run, "[1, 2, 3, 4]" on a full one) or
     # a count.
@@ -135,9 +158,13 @@ if [[ "${1:-}" == shards ]]; then
     # Pro's time and past its 60 minutes after 28 of 122 tests (2026-12-29). Not on a smoke run,
     # which is over before a helper Mac is. Its runner carries only the label `helper`, named
     # helper-<6 hex>.
-    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" =~ ^(pull_request|workflow_dispatch|push)$ && "${TESTS:-}" =~ ^(full|only)$ ]]; then
+    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" =~ ^(pull_request|workflow_dispatch|push)$ && "${TESTS:-}" =~ ^(full|only|core)$ ]]; then
         helper="$(jq -r 'if any(.runners[]; (.name | test("^helper-[0-9a-f]{6}$")) and .status == "online" and (.busy | not)) then "yes" else "" end' <<<"$json")"
         [[ -z "$helper" ]] || echo "mac: a helper Mac is idle and takes unit tests off shard 1" >&2
+    fi
+    if [[ "$of" == 2 ]]; then   # the core gate on two free Macs
+        matrix "${free[0]}" "${free[1]}"
+        exit 0
     fi
     here="$(slot_of "$first" "$json")"
     (( here <= n )) || here=$n
