@@ -1,31 +1,34 @@
-name: Direct messages at night
-
-# The three DirectMessagesServerUITests on a server with the chat's own module, which is private
-# (docs/ui-tests.md, "Direct messages on a real server"). nightly.yml starts this beside the full run.
-#
-# **This repository is public, so nothing of the module may be seen.** It comes from the secret
-# DM_SERVER in the environment `direct-messages`, which GitHub hands to main only: a pull request, a fork
-# and another branch get no job with it. Only the step that starts the server gets it
-# (scripts/dm-homeserver.sh), and after the build. This workflow uploads no artifact, saves no cache, and the
-# server's log stays on the machine, which GitHub throws away.
+name: Proof, never merge
+# Who gets the secret of the environment direct-messages: this branch and its pull request must not.
 on:
+  push:
+    branches: [ai/dm-secret-proof-never-merge]
+  pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: direct-messages-${{ github.ref }}
-  cancel-in-progress: false
-
 env:
-  XCODE_MAJOR: "27"     # as in build.yml
-
+  XCODE_MAJOR: "27"
 jobs:
-  test:
-    # "Tests (" is what scripts/ci-red-tests.py looks for.
-    name: Tests (direct messages)
+  with-environment:
+    name: Asks for the environment
     environment: direct-messages
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          IT: ${{ secrets.DM_SERVER }}
+        run: echo "REACHED, ${#IT} characters"
+  without-environment:
+    name: Does not ask for it
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          IT: ${{ secrets.DM_SERVER }}
+        run: echo "without the environment the secret has ${#IT} characters"
+  rehearsal:
+    if: github.event_name == 'push'
+    # "Tests (" is what scripts/ci-red-tests.py looks for.
+    name: Rehearsal with a made-up server part
     # GitHub's Mac, never ours: what the secret starts stays off them, and this can wait for the night.
     runs-on: xcode-27
     timeout-minutes: 100
@@ -57,9 +60,9 @@ jobs:
       - name: Start the server with direct messages
         id: server
         timeout-minutes: 10
-        env:
-          DM_SERVER: ${{ secrets.DM_SERVER }}
         run: |
+          mkdir made-up; date +%F > made-up/state; cp scripts/proof-start.sh made-up/start.sh
+          DM_SERVER="$(tar -cJf - -C made-up . | base64 | tr -d '\n')"; export DM_SERVER
           rc=0; scripts/dm-homeserver.sh start || rc=$?
           # Deleting the secret is the way back, so that is no red night.
           if (( rc == 3 )); then
@@ -98,36 +101,3 @@ jobs:
         if: always()
         run: scripts/homeserver.sh test stop
 
-  report:
-    name: An issue for each red test
-    needs: test
-    if: failure()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read        # the checkout
-      actions: read         # the job's log
-      issues: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-      - name: Each red test
-        if: needs.test.outputs.ran == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -o pipefail   # a script that fails must not end green behind tee
-          scripts/ci-red-tests.py | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: No test ran
-        if: needs.test.outputs.ran != 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Red at night: the direct-message tests did not run"
-          open="$(gh issue list --label red-test --state open --limit 200 --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // \"\"")"
-          if [[ -n "$open" ]]; then gh issue comment "$open" --body "Again: $RUN_URL"
-          else gh issue create --title "$title" --label red-test --label needs-triage --body "The run's page says how far it came: $RUN_URL"; fi
