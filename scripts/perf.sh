@@ -4,8 +4,9 @@
 # the gate that compares the numbers with scripts/perf-baseline.json.
 #
 #   scripts/perf.sh               build, run, gate
-#   scripts/perf.sh run           run and gate without building again; a regressed test is
-#                                 measured twice more and judged by the median (gate_run)
+#   scripts/perf.sh run           run and gate without building again; a test that regressed or
+#                                 gave no number is measured twice more and judged by the median
+#                                 (gate_run). PERF_WARN_ONLY=1, on pull requests: then a warning
 #   scripts/perf.sh gate          gate the last result (build/perf.xcresult)
 #   scripts/perf.sh baseline      run, then write the medians into scripts/perf-baseline.json
 #   PERF_ONLY=testScrollOneChat scripts/perf.sh run     one test (or several, comma-separated)
@@ -220,15 +221,18 @@ measure() {
 # runner the Blog's hitch ratio came out between 0 and 70 ms/s for changes that never touched the
 # Blog (30 runs up to 2026-12-01), so one run over the line is not yet a regression. The tests the gate found regressed run twice more,
 # with the servers still up, and the gate judges each metric by the median of the three bests.
-# A test that did not run fails at once: running it again measures nothing new.
+# A test without a number too: on a slow one of GitHub's Macs XCUITest gives up reading the screen,
+# twice in a row in 3 of 55 runs up to 2027-01-01, and the next run on main had the number. The gate
+# ends with 3 when measuring again can change its verdict, and with 1 when not (a crash, say).
 gate_run() {
-    python3 scripts/perf-gate.py "$result" && return 0
+    local code=0
+    python3 scripts/perf-gate.py "$result" || code=$?
+    (( code == 3 )) || return $code
     local tests=() t
     while read -r t; do [[ -n "$t" ]] && tests+=(-only-testing "PerfTests/PerformanceTests/$t"); done \
-        < build/perf-regressed.txt
+        < build/perf-again.txt
     [[ ${#tests[@]} -gt 0 ]] || return 1
-    if grep -q "did not run\| missing |" build/perf-report.md; then return 1; fi
-    echo "perf.sh: over the line; measuring $(( ${#tests[@]} / 2 )) test(s) twice more" >&2
+    echo "perf.sh: over the line or no number; measuring $(( ${#tests[@]} / 2 )) test(s) twice more" >&2
     measure build/perf-rerun-1.log build/perf-rerun-1.xcresult "${tests[@]}"
     measure build/perf-rerun-2.log build/perf-rerun-2.xcresult "${tests[@]}"
     python3 scripts/perf-gate.py --median build/perf.log build/perf-rerun-1.log build/perf-rerun-2.log
