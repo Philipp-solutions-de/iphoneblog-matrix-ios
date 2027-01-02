@@ -57,8 +57,7 @@ pull request ──▶ main ──●──────●──────●�
    The tag is `v` plus `APP_VERSION` from `brand.env`, with `-rc<n>` for a candidate;
    otherwise the upload stops, hours later. Check it before you push the tag:
    `scripts/release-version.sh v1.0.0-rc1`. build.yml builds the tag, runs the full suite
-   and, **when all of it is green**, uploads the **live** app to its TestFlight (or after the core gate,
-   below). The candidate's build
+   and, **once the core gate is green** ("The core gate", below), uploads the **live** app to its TestFlight. The candidate's build
    carries the version it is a candidate for (1.0.0; Apple takes no "-rc"), so the one that passes
    the checks is the build you submit, and a failed one costs only the next number.
 
@@ -132,15 +131,15 @@ The run's summary names the earlier run and the reason, or why everything runs.
 
 ## The core gate
 
-**Built, and off** (#638, #643). With it the live app is uploaded once a short gate is green, and the full suite
+**On since 2 January 2027** (#638, #643). With it the live app is uploaded once a short gate is green, and the full suite
 runs behind the upload instead of before it. The repository variable `RELEASE_GATE` decides:
 
 | `RELEASE_GATE` | The upload to TestFlight waits for | The full suite |
 |---|---|---|
-| not set, or anything but `core` (now) | the full suite | before the upload; there is no gate |
-| `core` | the core gate | starts when the gate has ended, green or not, and runs to its end |
+| not set, or anything but `core` | the full suite | before the upload; there is no gate |
+| `core` (now) | the core gate | starts when the gate has ended, green or not, and runs to its end |
 
-**With `core` the upload waits only for the core paths. The full run starts right after the gate and must have
+**With `core` the upload waits only for the gate with its 53 core tests. The full run starts right after the gate and must have
 ended before the submission to Apple.** Every red test in it is looked at; it stops the submission only for a
 serious fault in the app (step 5). Nothing enforces that: look at the tag's run before you submit.
 
@@ -153,6 +152,8 @@ with a slow or broken server only there.
   online the full suite decides, whatever the variable says.
 - The variable is read once, at the start of the run (`scripts/ci-core-gate.py`): a change never touches a run
   that has started.
+- **The way back:** delete the variable (`gh variable delete RELEASE_GATE`). From the next tag on, the upload
+  waits for the full suite again.
 - If a Mac drops its part, that part runs again only after the full suite. The upload then comes as late
   as without a gate.
 
