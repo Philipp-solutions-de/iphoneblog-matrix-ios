@@ -125,6 +125,9 @@ itself.
 - **In doubt everything runs:** any other changed file, more than 5 further classes that use what changed, or no
   clear answer. So it does on GitHub's Mac.
 
+With `RELEASE_GATE=core` (below) the gate still runs whole and first; this part then takes the place of the full
+suite behind it, core paths included.
+
 The run's summary names the earlier run and the reason, or why everything runs.
 
 ## The core gate
