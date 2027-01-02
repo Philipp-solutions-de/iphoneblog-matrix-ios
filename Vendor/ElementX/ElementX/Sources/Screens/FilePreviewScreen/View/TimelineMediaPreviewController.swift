@@ -18,6 +18,7 @@ class TimelineMediaPreviewController: QLPreviewController {
     private let detailsButtonHostingController: UIHostingController<DetailsButton>
     private let captionHostingController: UIHostingController<CaptionView>
     private let downloadIndicatorHostingController: UIHostingController<DownloadIndicatorView>
+    private let titleGlass = UIVisualEffectView() // iPhoneBlog: see layTitleOnGlass
     private var detailsHostingController: UIHostingController<TimelineMediaPreviewDetailsView>?
     
     private var barButtonTimer: Timer?
@@ -260,7 +261,28 @@ class TimelineMediaPreviewController: QLPreviewController {
             if !scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = true }
             if !scrollView.bottomEdgeEffect.isHidden { scrollView.bottomEdgeEffect.isHidden = true }
         }
+        layTitleOnGlass()
     }
+    
+    /// iPhoneBlog: one glass behind name, date and the system's menu arrow beside them, which share a container.
+    /// Darkened, because the viewer's text is always white and the picture can be white too.
+    @available(iOS 26, *)
+    private func layTitleOnGlass() {
+        guard let title = headerHostingController.view.superview, title.bounds.height > 0, title.bounds.width < view.bounds.width - 120 else { return }
+        
+        if titleGlass.superview !== title {
+            let glass = UIGlassEffect(style: .regular)
+            glass.tintColor = UIColor.black.withAlphaComponent(Self.probeTint) // PROBE: 0.5
+            titleGlass.effect = glass
+            titleGlass.cornerConfiguration = .capsule()
+            titleGlass.isUserInteractionEnabled = false
+            titleGlass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            title.insertSubview(titleGlass, at: 0)
+        }
+        let frame = title.bounds.insetBy(dx: -14, dy: (title.bounds.height - 44) / 2)
+        if titleGlass.frame != frame { titleGlass.frame = frame }
+    }
+    private static let probeTint = CGFloat(Double(ProcessInfo.processInfo.environment["IPHONEBLOG_EDGE_TINT"] ?? "") ?? 0.5) // PROBE
     
     private func updateBarButtons() {
         guard let topItem = navigationBar?.topItem else { return }
@@ -422,21 +444,8 @@ private struct HeaderView: View {
     }
     
     var body: some View {
-        glassContent
+        content
             .background(WindowTrackingView(onMoveToWindow: onMoveToWindow))
-    }
-    
-    /// iPhoneBlog: readable over any picture, now that no edge effect lies behind it (keepPictureSharp).
-    @ViewBuilder
-    private var glassContent: some View {
-        if #available(iOS 26, *), !TimelineMediaPreviewController.measuresOld { // PROBE: switch
-            content
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .glassEffect(.regular, in: .capsule)
-        } else {
-            content
-        }
     }
     
     @ViewBuilder

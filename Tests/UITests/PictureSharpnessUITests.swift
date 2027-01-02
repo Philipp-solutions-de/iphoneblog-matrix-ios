@@ -134,4 +134,84 @@ final class PictureSharpnessUITests: XCTestCase {
             }
         }
     }
+
+    // MARK: contrast of name, date and arrow against what lies behind them
+
+    /// WCAG contrast in a rectangle of the screen (points): the median is the ground, the far end of the brightness is the glyph.
+    private func contrast(_ image: UIImage, _ rect: CGRect) -> (ratio: Double, ground: Double) {
+        let cg = image.cgImage!, scale = 3.0
+        let part = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale).integral
+            .intersection(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        guard !part.isEmpty, let cut = cg.cropping(to: part) else { return (0, 0) }
+        var data = [UInt8](repeating: 0, count: cut.width * cut.height * 4)
+        data.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width * 4,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            context.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
+        }
+        func linear(_ byte: UInt8) -> Double { let v = Double(byte) / 255; return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let light = stride(from: 0, to: data.count, by: 4).map { 0.2126 * linear(data[$0]) + 0.7152 * linear(data[$0 + 1]) + 0.0722 * linear(data[$0 + 2]) }.sorted()
+        func at(_ share: Double) -> Double { light[Int(share * Double(light.count - 1))] }
+        func ratio(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+        let ground = at(0.5)
+        return (max(ratio(at(0.98), ground), ratio(at(0.02), ground)), ground)
+    }
+
+    private func flat(_ grey: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        return UIGraphicsImageRenderer(size: Self.size, format: format).image { context in
+            UIColor(white: grey, alpha: 1).setFill(); context.fill(CGRect(origin: .zero, size: Self.size))
+        }
+    }
+
+    /// Opens a flat picture of each kind and prints the contrast of everything that lies on it at the top.
+    private func contrasts(_ rounds: [(look: String, grey: CGFloat, kind: String, tint: String)]) throws {
+        continueAfterFailure = true
+        let rig = try RedDotsRig(self, room: "Bilder")
+        for round in rounds {
+            let content: [String: Any] = ["msgtype": "m.image", "body": "bild.png", "filename": "bild.png", "url": try upload(flat(round.grey).pngData()!, rig.anna),
+                "info": ["w": Int(Self.size.width), "h": Int(Self.size.height), "mimetype": "image/png"]]
+            _ = try rig.anna.sendContent(content, in: rig.room)
+            let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_EDGE_PROBE": round.kind, "IPHONEBLOG_EDGE_TINT": round.tint, "IPHONEBLOG_APPEARANCE": round.look])
+            let tag = "contrast app \(round.look), picture \(round.grey < 0.5 ? "black" : "white"), \(round.kind) tint \(round.tint)"
+            let all = app.descendants(matching: .any).matching(identifier: "timeline-image.loaded")
+            guard all.firstMatch.waitForExistence(timeout: 120) else { print("PROBE \(tag): no picture in the room"); XCTFail("no picture in the room"); continue }
+            sleep(4)
+            all.allElementsBoundByIndex.max { $0.frame.maxY < $1.frame.maxY }!.tap()
+            sleep(6)
+            let image = XCUIScreen.main.screenshot().image
+            // Name and date as the app lays them out; the arrow is the system's, 8 points to the right, 18 wide.
+            // The room's own title can lie in the tree behind the viewer: the date leads to the name right above it.
+            let texts = app.staticTexts.allElementsBoundByIndex.map { (label: $0.label, frame: $0.frame) }.filter { $0.frame.minY > 55 && $0.frame.maxY < 120 }
+            let found = texts.first { $0.label.range(of: "20[0-9][0-9]", options: .regularExpression) != nil && $0.frame.width < 200 }
+            var spots: [(String, CGRect)] = []
+            if let date = found, let name = texts.first(where: { $0.frame.minY < date.frame.minY && abs($0.frame.midX - date.frame.midX) < 3 && $0.frame.maxY > date.frame.minY - 6 }) {
+                let right = max(name.frame.maxX, date.frame.maxX), middle = (name.frame.minY + date.frame.maxY) / 2
+                spots = [("name", name.frame), ("date", date.frame), ("arrow", CGRect(x: right + 8, y: middle - 9, width: 18, height: 18))]
+            } else {
+                print("PROBE \(tag): texts not found, fixed places", texts.map(\.label))
+                spots = [("name", CGRect(x: 163, y: 71, width: 49, height: 12)), ("date", CGRect(x: 151, y: 86, width: 73, height: 11)), ("arrow", CGRect(x: 232, y: 75.5, width: 17.5, height: 17.5))]
+            }
+            spots += [("close", CGRect(x: 28, y: 74, width: 20, height: 20)), ("info", CGRect(x: 354, y: 74, width: 20, height: 20)),
+                      ("ground beside the glass", CGRect(x: 80, y: 74, width: 20, height: 20))]
+            let numbers = spots.map { spot -> String in
+                let found = contrast(image, spot.1)
+                return String(format: "%@ %.2f (ground %.3f, %.0f/%.0f %.0fx%.0f)", spot.0, found.ratio, found.ground, spot.1.minX, spot.1.minY, spot.1.width, spot.1.height)
+            }
+            print("PROBE \(tag), screen \(image.size): \(numbers.joined(separator: "; "))")
+        }
+    }
+
+    func testContrastAsItIs() throws {
+        try contrasts([("dark", 0.98, "plain", "0"), ("dark", 0.02, "plain", "0"), ("light", 0.98, "plain", "0"), ("light", 0.02, "plain", "0")])
+    }
+
+    func testContrastRepaired() throws {
+        try contrasts([("dark", 0.98, "fixed", "0.5"), ("dark", 0.02, "fixed", "0.5"), ("light", 0.98, "fixed", "0.5"), ("light", 0.02, "fixed", "0.5")])
+    }
+
+    /// Darker glass, on the white picture, which is the hard one.
+    func testContrastOfDarkerGlass() throws {
+        try contrasts([("dark", 0.98, "fixed", "0.6"), ("dark", 0.98, "fixed", "0.7"), ("dark", 0.98, "fixed", "0.8"), ("dark", 0.98, "fixed", "0.9")])
+    }
 }

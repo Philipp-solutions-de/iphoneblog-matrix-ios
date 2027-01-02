@@ -1,6 +1,14 @@
 --- a/ElementX/Sources/Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift
 +++ b/ElementX/Sources/Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift
-@@ -186,6 +186,7 @@
+@@ -18,6 +18,7 @@
+     private let detailsButtonHostingController: UIHostingController<DetailsButton>
+     private let captionHostingController: UIHostingController<CaptionView>
+     private let downloadIndicatorHostingController: UIHostingController<DownloadIndicatorView>
++    private let titleGlass = UIVisualEffectView() // iPhoneBlog: see layTitleOnGlass
+     private var detailsHostingController: UIHostingController<TimelineMediaPreviewDetailsView>?
+     
+     private var barButtonTimer: Timer?
+@@ -186,6 +187,7 @@
          observePageScrollViewIfNeeded()
          
          updateBarButtons()
@@ -8,7 +16,7 @@
          
          // Ridiculous hack to undo the controller's attempt to replace our info button with the list button.
          if barButtonTimer == nil {
-@@ -193,6 +194,7 @@
+@@ -193,6 +195,7 @@
                  // The timer is scheduled on the main run loop so it always fires on the main actor.
                  MainActor.assumeIsolated {
                      self?.updateBarButtons()
@@ -16,7 +24,7 @@
                      // Also re-centers the overlay once the scroll view has settled on an item.
                      self?.updateOverlayPosition()
                  }
-@@ -222,6 +224,17 @@
+@@ -222,6 +225,37 @@
          }
      }
      
@@ -29,34 +37,32 @@
 +            if !scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = true }
 +            if !scrollView.bottomEdgeEffect.isHidden { scrollView.bottomEdgeEffect.isHidden = true }
 +        }
++        layTitleOnGlass()
++    }
++    
++    /// iPhoneBlog: one glass behind name, date and the system's menu arrow beside them, which share a container.
++    /// Darkened, because the viewer's text is always white and the picture can be white too.
++    @available(iOS 26, *)
++    private func layTitleOnGlass() {
++        guard let title = headerHostingController.view.superview, title.bounds.height > 0, title.bounds.width < view.bounds.width - 120 else { return }
++        
++        if titleGlass.superview !== title {
++            let glass = UIGlassEffect(style: .regular)
++            glass.tintColor = UIColor.black.withAlphaComponent(0.5)
++            titleGlass.effect = glass
++            titleGlass.cornerConfiguration = .capsule()
++            titleGlass.isUserInteractionEnabled = false
++            titleGlass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++            title.insertSubview(titleGlass, at: 0)
++        }
++        let frame = title.bounds.insetBy(dx: -14, dy: (title.bounds.height - 44) / 2)
++        if titleGlass.frame != frame { titleGlass.frame = frame }
 +    }
 +    
      private func updateBarButtons() {
          guard let topItem = navigationBar?.topItem else { return }
          
-@@ -382,15 +395,28 @@
-     }
-     
-     var body: some View {
--        content
-+        glassContent
-             .background(WindowTrackingView(onMoveToWindow: onMoveToWindow))
-     }
-     
-+    /// iPhoneBlog: readable over any picture, now that no edge effect lies behind it (keepPictureSharp).
-     @ViewBuilder
-+    private var glassContent: some View {
-+        if #available(iOS 26, *) {
-+            content
-+                .padding(.horizontal, 16)
-+                .padding(.vertical, 6)
-+                .glassEffect(.regular, in: .capsule)
-+        } else {
-+            content
-+        }
-+    }
-+    
-+    @ViewBuilder
+@@ -390,7 +424,7 @@
      private var content: some View {
          if let mediaItem = currentItem.mediaItem {
              VStack(spacing: 0) {
@@ -65,7 +71,7 @@
                      .font(.compound.bodySMSemibold)
                      .foregroundStyle(.compound.textPrimary)
                  Text(mediaItem.timestamp.formatted(date: .abbreviated, time: .omitted))
-@@ -432,6 +458,7 @@
+@@ -432,6 +466,7 @@
      var body: some View {
          if let mediaItem = currentItem.mediaItem, mediaItem.hasCaption {
              CaptionScrollView(mediaItem: mediaItem)
@@ -73,7 +79,7 @@
                  .transition(.move(edge: .bottom).combined(with: .opacity))
          }
      }
-@@ -578,6 +605,14 @@
+@@ -578,6 +613,14 @@
  }
  
  private extension UIView {
