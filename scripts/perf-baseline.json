@@ -6,6 +6,7 @@
     "First messages",
     "Tab switch"
   ],
+  "no_baseline_yet": [],
   "budgets": {},
   "tolerance": {
     "relative": 1.0,
@@ -20,6 +21,9 @@
     "testLaunch": {
       "Clock Monotonic Time": 9.34
     },
+    "testOneChatAfterLaunch": {
+      "First messages": 15.2
+    },
     "testOpenThread": {
       "Clock Monotonic Time": 10.9
     },
@@ -28,6 +32,9 @@
     },
     "testScrollOneChat": {
       "Hitch time ratio": 180.04
+    },
+    "testScrollSearch": {
+      "Hitch time ratio": 34.3
     },
     "testScrollThread": {
       "Hitch time ratio": 217.03

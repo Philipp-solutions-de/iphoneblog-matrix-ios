@@ -9,6 +9,8 @@ struct SearchPostPage: View {
     /// Nil while signed out.
     let session: ChatSession?
     @StateObject private var web: BlogWebModel
+    /// As in BlogTab: the comments under the post do not inherit it.
+    @Environment(\.openURL) private var openURL
 
     init(post: URL, router: Router, session: ChatSession?) {
         self.router = router
@@ -21,13 +23,23 @@ struct SearchPostPage: View {
             .navigationTitle("Beitrag")
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("search.post")
+            // The system share sheet with the page's public address (iphoneblog#219); on iPad it
+            // stands at the button. No address yet, no button.
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if let share = web.share {
+                        BlogShareButton(share: share, id: "search.post.share")
+                    }
+                }
+            }
             .onAppear {
                 web.openDiscussion = { [weak router] article in router?.places.searchPath.append(.discussion(article)) }
                 web.commentsFooter = { [weak router] article, resized in
                     guard let router else { return nil }
                     return AnyView(ArticleComments(article: article, router: router, resized: resized) { [weak router] article in
                         router?.places.searchPath.append(.discussion(article))
-                    })
+                    }
+                    .environment(\.openURL, openURL))
                 }
             }
             .blogMember(session, web: web)

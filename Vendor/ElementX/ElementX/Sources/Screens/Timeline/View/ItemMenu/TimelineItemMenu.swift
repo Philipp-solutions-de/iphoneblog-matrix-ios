@@ -80,7 +80,8 @@ struct TimelineItemMenu: View {
                     Text(item.timelineMenuDescription)
                         .font(.compound.bodyMD)
                         .foregroundColor(.compound.textSecondary)
-                        .lineLimit(1)
+                        // iphoneblog: a post that is only a link shows no address, so it stands here in full (hub#252).
+                        .lineLimit((item as? TextRoomTimelineItem)?.onlyLink == nil ? 1 : 8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 
@@ -110,10 +111,10 @@ struct TimelineItemMenu: View {
         }
     }
     
-    // iphoneblog: 👍 👀 🙌, then the add-reaction button right beside them, as the web chat's
-    // bar (Shim/QuickReactions.swift); no scrolling row of recently used emoji.
+    // iphoneblog: 👍 👀 🙌 as the web chat's bar, the emoji this person uses most as far as they
+    // fit, then the add-reaction button (Shim/QuickReactions.swift); no scrolling.
     private var reactionsSection: some View {
-        QuickReactionBar(hasReacted: hasReacted(to:)) { emoji in
+        QuickReactionBar(mostUsed: context.viewState.emojiProvider.frequentlyUsedSystemEmojis(), hasReacted: hasReacted(to:)) { emoji in
             feedbackGenerator.impactOccurred()
             dismiss()
             context.send(viewAction: .toggleReaction(key: emoji, itemID: item.id))
@@ -179,7 +180,7 @@ private struct VerifiedUserSendFailureView: View {
         self.action = action
         
         let userIDs = failure.affectedUserIDs
-        memberDisplayName = userIDs.first.map { members[$0]?.displayName ?? $0 } ?? ""
+        memberDisplayName = userIDs.first.map { UserIDText.name(members[$0]?.displayName, userID: $0) } ?? "" // iPhoneBlog: no server part
         isYou = ownUserID == userIDs.first
     }
     

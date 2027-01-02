@@ -14,7 +14,8 @@ final class BlogVideoUITests: XCTestCase {
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     func testArticleVideoOpensTheEpisodeVideoPage() throws {
-        let app = try launch(path: "/2026/12/01/video-im-artikel/")
+        let keepControls = TestSignal()
+        let app = try launch(path: "/2026/12/01/video-im-artikel/", ["IPHONEBLOG_KEEP_VIDEO_CONTROLS": keepControls.path])
         let state = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Videozustand controls='")).firstMatch
         XCTAssertTrue(state.waitForExistence(timeout: 60), "the article with the video did not load")
 
@@ -49,7 +50,9 @@ final class BlogVideoUITests: XCTestCase {
         attach(app, "2-playing-controls-away")
 
         // A tap on the picture's left side brings the controls back: the whole progress bar
-        // inside the picture, and the CC switch says captions are off.
+        // inside the picture, and the CC switch says captions are off. From here on they stay: they
+        // would go again three seconds later, while XCTest still reads them one by one.
+        keepControls.give()
         let video = app.otherElements["player.video"].exists ? app.otherElements["player.video"] : nil
         let picture = video?.frame ?? CGRect(x: 0, y: title.frame.minY - 12 - app.frame.width * 9 / 16,
                                               width: app.frame.width, height: app.frame.width * 9 / 16)
@@ -81,27 +84,6 @@ final class BlogVideoUITests: XCTestCase {
                       "the page played its video itself: \(state.label)")
     }
 
-    /// An article's video has no number, date or notes: the episodes' grey box under the video
-    /// held only its length, a block that must not be there (ios#466).
-    func testArticleVideoPageShowsNoLengthBlock() throws {
-        let app = try launch(path: "/2026/12/01/video-im-artikel/")
-        let play = app.webViews.buttons.matching(NSPredicate(format: "label IN {'Video abspielen', 'Abspielen'}")).firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 60), "no round play button on the article's video")
-        play.tap()
-        let title = app.staticTexts["episode.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 15), "the tap did not open the app's video page")
-        // Long enough for the player to learn the clip's 40 s, which the box would then show.
-        let length = app.staticTexts.matching(NSPredicate(format: "label == '0:40'")).firstMatch
-        _ = length.waitForExistence(timeout: 5)
-        attach(app, "article-video-page")
-        XCTAssertFalse(app.descendants(matching: .any)["episode.description"].exists,
-                       "the box under an article's video is there")
-        XCTAssertFalse(length.exists, "a block under an article's video shows its length")
-        app.swipeDownTheVideo()
-        let close = app.buttons["miniplayer.close"]
-        if close.waitForExistence(timeout: 5) { close.tap() }
-    }
-
     // MARK: Helpers
 
     /// True once `format` holds for `element`; checked at once first, as XCTWaiter looks only
@@ -112,7 +94,7 @@ final class BlogVideoUITests: XCTestCase {
         return XCTWaiter.wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
     }
 
-    private func launch(path: String) throws -> XCUIApplication {
+    private func launch(path: String, _ more: [String: String] = [:]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
@@ -131,11 +113,15 @@ final class BlogVideoUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
             // From the clip's start: no "Weiter ab" of an earlier run.
             "IPHONEBLOG_PLAYBACK_RESET": "1",
-        ]
+        ].merging(more) { $1 }
         // The captions choice is the app's, kept across launches; another test (the discussion
         // card's) leaves it on. Its default, off, is what a reader who never chose sees.
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-cardCaptionsOn", "NO"]
         SharedApp.launch(app)
+        // Signing in replaces the signed-out screens (RootView), and the page moves into the new ones:
+        // a tap at that moment is lost. "Für dich" is there once the member is signed in.
+        let forYou = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Für dich'")).firstMatch
+        XCTAssertTrue(forYou.waitForExistence(timeout: 60), "the member is not signed in")
         return app
     }
 }

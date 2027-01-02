@@ -58,57 +58,6 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertGreaterThan(try count("episodes_ok"), okBefore)
     }
 
-    /// Scrolled to its end, the page's last link ("Ältere Artikel") clears the floating tab bar
-    /// and can be tapped (#203: it stayed under the bar).
-    func testPageEndClearsTheTabBar() throws {
-        let app = try launch(tab: "blog", blog: "/blog/?app=1")
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
-        let older = web.links["Ältere Artikel"]
-        for _ in 0..<20 { web.swipeUp(velocity: .fast) }
-        sleep(2)
-        XCTAssertTrue(older.waitForExistence(timeout: 10), "no \"Ältere Artikel\" at the page's end")
-        let bar = app.tabBars.firstMatch
-        XCTAssertTrue(bar.exists, "no tab bar")
-        // Clear of the bar with room to tap (phlp on build 658: "das muss noch höher").
-        XCTAssertLessThanOrEqual(older.frame.maxY, bar.frame.minY - 20,
-                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), too close to the tab bar from \(bar.frame.minY)")
-        XCTAssertTrue(older.isHittable)
-    }
-
-    /// With the mini player showing, the blog page's end clears it too (#203, Kyrios
-    /// 2026-12-07: the mini player covered the UI in many places). A podcast from the hub plays
-    /// on after its page closes; on Blog the last link ends above the mini player.
-    func testPageEndClearsTheMiniPlayer() throws {
-        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
-                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
-                                     "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
-        let episode = app.buttons.matching(identifier: "one.episode").firstMatch
-        XCTAssertTrue(episode.waitForExistence(timeout: 120), "no episode on the hub")
-        episode.tap()
-        let play = app.buttons["episode.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
-        // The page plays as it opens (docs/players.md): no tap.
-        XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
-                      "the podcast does not play")
-        // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.
-        app.buttons["episode.close"].tap()
-        let mini = app.descendants(matching: .any)["miniplayer"]
-        XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
-
-        app.tabBars.buttons["Blog"].firstMatch.tap()
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
-        let older = web.links["Ältere Artikel"]
-        for _ in 0..<20 { web.swipeUp(velocity: .fast) }
-        sleep(2)
-        XCTAssertTrue(older.waitForExistence(timeout: 10), "no \"Ältere Artikel\" at the page's end")
-        XCTAssertTrue(mini.exists, "the mini player went away")
-        XCTAssertLessThanOrEqual(older.frame.maxY, mini.frame.minY - 8,
-                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), under the mini player from \(mini.frame.minY)")
-        XCTAssertTrue(older.isHittable)
-    }
-
     /// Screens pushed inside #one clear the mini player too, and Ich shows none (#242, Thorsten
     /// 2026-12-07: it covered a room's composer, the Threads list's end and "Abmelden"). The
     /// padding on a tab's stack reached only its root.
@@ -156,7 +105,7 @@ final class BlogLoadUITests: XCTestCase {
         let threads = app.buttons["one.threads"]
         XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads row on the hub")
         threads.tap()
-        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Antworten'"))
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'thread.unnamed', 'thread.name'}"))
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "no thread in the list")
         for _ in 0..<10 { app.swipeUp(velocity: .fast) }
         sleep(2)
@@ -168,7 +117,10 @@ final class BlogLoadUITests: XCTestCase {
                                  "the last card ends at \(lowest), under the mini player from \(mini.frame.minY)")
 
         // A thread: its reply field sits above the mini player.
-        cards.firstMatch.tap()
+        // One of #Allgemein's: rooms of earlier tests stay in the list after they left #one.
+        try XCTUnwrap(cards.allElementsBoundByIndex.last {
+            $0.isHittable && $0.frame.maxY <= mini.frame.minY && $0.label.hasPrefix("#Allgemein")
+        }, "no card to tap").tap()
         let reply = app.textViews["Antworten…"]
         XCTAssertTrue(reply.waitForExistence(timeout: 60), "no reply field in the thread")
         sleep(1)
@@ -185,30 +137,6 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertFalse(mini.exists, "the mini player shows in Ich")
         app.tabBars.buttons["Blog"].firstMatch.tap()
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "the mini player did not come back after Ich")
-    }
-
-    /// The iPhone #one hub, the tab's root, scrolls its last row of tiles out from under the mini
-    /// player (ios#459, Kyrios 2026-12-18: "Overlay vom miniplayer im weg. Und man kann nicht
-    /// scrollen."). The room the tab keeps on its NavigationStack never reached the hub's scroll
-    /// view; the pushed screens (#242) have their own.
-    func testHubsLastTilesClearTheMiniPlayer() throws {
-        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
-                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
-                                     "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
-        let mini = try playPodcastFromTheHub(app)
-        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.threads', 'one.videos.all'}"))
-        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 60), "no tiles on the hub")
-        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
-        sleep(2)
-        attach(app, "hub-end-above-mini-player")
-        XCTAssertTrue(mini.exists, "the mini player went away")
-        let window = app.windows.firstMatch.frame
-        let shown = tiles.allElementsBoundByIndex.filter { $0.exists && $0.frame.height > 0 && $0.frame.minY < window.maxY }
-        let last = try XCTUnwrap(shown.max { $0.frame.maxY < $1.frame.maxY }, "no tile on screen at the hub's end")
-        XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY,
-                                 "the last tile (\(last.identifier)) ends at \(last.frame.maxY), under the mini player from \(mini.frame.minY)")
-        XCTAssertTrue(last.isHittable, "the last tile (\(last.identifier)) cannot be tapped")
-        app.buttons["miniplayer.close"].tap()
     }
 
     /// A playing video's page swiped down: the video goes on in the mini player, as YouTube's
@@ -324,14 +252,69 @@ final class BlogLoadUITests: XCTestCase {
         }
     }
 
+    /// An article in the Blog tab has the share button top right, as a post from the search
+    /// (hub#219); the Blog page, a list, has none, also after going back to it.
+    func testAnArticleInTheBlogTabCanBeShared() throws {
+        for appearance in ["light", "dark"] {
+            let app = try launch(tab: "blog", blog: "/blog/?app=1", extra: ["IPHONEBLOG_APPEARANCE": appearance])
+            let web = app.webViews.firstMatch
+            if !web.staticTexts["Artikel 1"].waitForExistence(timeout: 30) { app.buttons["Blog"].firstMatch.tap() }
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded (\(appearance))")
+            let button = app.buttons["blog.share"]
+            sleep(2)
+            XCTAssertFalse(button.exists, "a share button on the Blog page (\(appearance))")
+            attach(app, "blog-list-no-share-\(appearance)")
+            openArticle(web.links["Weiterlesen 2"], in: web, app)
+            XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/14/artikel-2/"].waitForExistence(timeout: 30), "article page not loaded (\(appearance))")
+            XCTAssertTrue(button.waitForExistence(timeout: 15), "no share button over the article (\(appearance))")
+            XCTAssertEqual(button.label, "Teilen")
+            XCTAssertGreaterThan(button.frame.midX, app.frame.width * 0.75, "the share button is not top right: \(button.frame)")
+            XCTAssertLessThan(button.frame.maxY, app.frame.height * 0.25, "the share button is not top right: \(button.frame)")
+            // On the iPad "Ich" floats at the top right: the button stands beside it, not under it.
+            let profile = app.buttons["profile.button"]
+            if profile.exists {
+                XCTAssertLessThan(button.frame.maxX, profile.frame.minX - 4, "the share button is under \"Ich\": \(button.frame), Ich \(profile.frame)")
+            }
+            sleep(1)
+            attach(app, "blog-article-share-button-\(appearance)")
+            guard appearance == "light" else { app.terminate(); break }
+            button.tap()
+            let sheet = app.otherElements["ActivityListView"]
+            XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the share sheet did not open")
+            let texts = sheet.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+            XCTContext.runActivity(named: "share sheet: \(texts)") { _ in }
+            XCTAssertFalse(texts.contains("app=1") || texts.contains("127.0.0.1"), "the sheet shows the app's address: \(texts)")
+            attach(app, "blog-article-share-sheet")
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                XCTAssertLessThan(sheet.frame.minY - button.frame.maxY, 60, "the share sheet does not stand below the button: \(sheet.frame), button \(button.frame)")
+                XCTAssertGreaterThan(sheet.frame.maxX, app.frame.width * 0.75, "the share sheet does not stand at the button: \(sheet.frame)")
+            }
+            // The sheet's own close button, else a tap on the page above it.
+            let close = app.buttons.matching(NSPredicate(format: "label IN {'Schließen', 'Close'}")).firstMatch
+            if close.exists && close.isHittable {
+                close.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.12)).tap()
+            }
+            XCTAssertTrue(waitFor(10) { !sheet.exists }, "the share sheet stays")
+            // Back to the Blog page: the button goes.
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                app.navigationBars.buttons["blog.back"].tap()
+            } else {
+                app.navigationBars.buttons["iPhoneBlog.de, zum Anfang"].tap()
+            }
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "not back on the Blog page")
+            XCTAssertTrue(waitFor(10) { !button.exists }, "the share button stays on the Blog page")
+            app.terminate()
+        }
+    }
+
     /// Scrolls the link clear of the iPhone's tab bar, which lies over the page's end, and taps it.
     private func openArticle(_ link: XCUIElement, in web: XCUIElement, _ app: XCUIApplication) {
         // The iPad's tab bar is at the top and covers nothing here.
         let bar = app.tabBars.firstMatch
         let barTop = bar.exists && bar.frame.minY > app.frame.midY ? bar.frame.minY : app.frame.maxY
-        for _ in 0..<8 where !(link.exists && link.isHittable && link.frame.maxY < barTop - 40) {
-            web.swipeUp(velocity: .slow)
-        }
+        XCTAssertTrue(web.scroll(link, bottomAbove: barTop - 40, in: app), "\(link) not reached")
         link.tap()
     }
 

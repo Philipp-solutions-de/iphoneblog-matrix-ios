@@ -665,6 +665,11 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
     }
 
     private func handleSuggestion(_ suggestion: SuggestionItem) {
+        // iphoneblog: the text changed after the list was made (hub#208); the list looks again.
+        guard context.composerFormattingEnabled || suggestion.stillStands(in: state.bindings.plainComposerText.string) else {
+            completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: state.bindings.selectedRange)
+            return
+        }
         switch suggestion.suggestionType {
         case let .user(user):
             guard let url = try? URL(string: matrixToUserPermalink(userId: user.id)) else {
@@ -715,6 +720,12 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                 let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count + spaced, length: 0)
                 state.bindings.selectedRange = newSelectedRange
             }
+        case let .emoji(emoji): // iphoneblog: hub#147; the list opens in the plain composer only
+            guard !EmojiCodeTyping.insert(emoji.emoji, text: state.bindings.plainComposerText.string),
+                  let result = EmojiCodes.inserting(emoji.emoji, into: state.bindings.plainComposerText,
+                                                          selectedRange: state.bindings.selectedRange) else { return }
+            state.bindings.plainComposerText = result.text
+            state.bindings.selectedRange = result.selectedRange
         }
     }
     

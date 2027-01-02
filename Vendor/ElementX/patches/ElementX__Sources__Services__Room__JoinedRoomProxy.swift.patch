@@ -1,20 +1,56 @@
 --- a/ElementX/Sources/Services/Room/JoinedRoomProxy.swift
 +++ b/ElementX/Sources/Services/Room/JoinedRoomProxy.swift
-@@ -88,7 +88,7 @@
+@@ -58,6 +58,14 @@
+     var typingMembersPublisher: CurrentValuePublisher<[String], Never> {
+         typingMembersSubject.asCurrentValuePublisher()
+     }
++
++    // iPhoneBlog: who is typing, by ID, and their names (ChatTypingNames): as they are when the
++    // typing starts, else from the member list.
++    private let typingUserIDsSubject = CurrentValueSubject<[String], Never>([])
++    private let typingNamesNowSubject = CurrentValueSubject<[String: String], Never>([:])
++    private var typingNamesTask: Task<Void, Never>?
++    private var hasHeardTyping = false
++    private var typingNamesCancellable: AnyCancellable?
+     
+     private let identityStatusChangesSubject = CurrentValueSubject<[IdentityStatusChange], Never>([])
+     var identityStatusChangesPublisher: CurrentValuePublisher<[IdentityStatusChange], Never> {
+@@ -83,13 +91,14 @@
+         infoSubject = try await .init(RoomInfoProxy(roomInfo: room.roomInfo()))
+         
+         let openRoomSpan = analyticsService.signpost.addSpan(.timelineLoad, toTransaction: .openRoom)
+-        timeline = try await TimelineProxy(timeline: room.timelineWithConfiguration(configuration: .init(focus: .live(hideThreadedEvents: userSettings.app.threadsEnabled),
+-                                                                                                         filter: .eventFilter(filter: Self.excludedEventsFilter),
++        timeline = try await TimelineProxy(timeline: room.timelineWithConfiguration(configuration: .init(focus: .live(hideThreadedEvents: userSettings.app.threadsEnabled && ChatConversations.hasThreads(room.id())),
++                                                                                                         filter: .eventFilter(filter: Self.excludedEventsFilter(withInvitations: ChatConversations.contains(room.id()))),
                                                                                                           internalIdPrefix: nil,
                                                                                                           dateDividerMode: .daily,
                                                                                                           trackReadReceipts: .messageLikeEvents,
 -                                                                                                         reportUtds: true)),
+-                                           kind: .live)
 +                                                                                                         reportUtds: false)),
-                                            kind: .live)
++                                           kind: .live,
++                                           roomID: room.id())
          openRoomSpan?.finish()
          
-@@ -151,11 +151,11 @@
+         Task {
+@@ -146,19 +155,24 @@
+     }
+     
+     func timelineFocusedOnEvent(eventID: String, numberOfEvents: UInt16) async -> Result<TimelineProxyProtocol, RoomProxyError> {
++        await timelineFocusedOnEvent(eventID: eventID, numberOfEvents: numberOfEvents, asThread: false) // iphoneblog
++    }
++    
++    /// iphoneblog: `asThread` is the SDK's other way to a thread's reply (Shim/ChatMissingReplies, hub#203).
++    private func timelineFocusedOnEvent(eventID: String, numberOfEvents: UInt16, asThread: Bool) async -> Result<TimelineProxyProtocol, RoomProxyError> {
+         do {
+             let openRoomSpan = analyticsService.signpost.addSpan(.timelineLoad, toTransaction: .notificationToMessage)
              let sdkTimeline = try await room.timelineWithConfiguration(configuration: .init(focus: .event(eventId: eventID,
                                                                                                            numContextEvents: numberOfEvents,
-                                                                                                           threadMode: .automatic(hideThreadedEvents: userSettings.app.threadsEnabled)),
+-                                                                                                          threadMode: .automatic(hideThreadedEvents: userSettings.app.threadsEnabled)),
 -                                                                                            filter: .all,
-+                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter), // iphoneblog: as the live timeline
++                                                                                                          threadMode: asThread ? .forceThread : .automatic(hideThreadedEvents: userSettings.app.threadsEnabled && ChatConversations.hasThreads(room.id()))), // iphoneblog: asThread; a conversation of two has no threads (hub#234)
++                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter(withInvitations: ChatConversations.contains(room.id()))), // iphoneblog: as the live timeline
                                                                                              internalIdPrefix: UUID().uuidString,
                                                                                              dateDividerMode: .daily,
                                                                                              trackReadReceipts: .disabled,
@@ -22,22 +58,34 @@
 +                                                                                            reportUtds: false))
              openRoomSpan?.finish()
              
-             return .success(TimelineProxy(timeline: sdkTimeline, kind: .detached))
-@@ -180,11 +180,11 @@
+-            return .success(TimelineProxy(timeline: sdkTimeline, kind: .detached))
++            return .success(TimelineProxy(timeline: sdkTimeline, kind: .detached, roomID: room.id()))
+         } catch let error as FocusEventError {
+             switch error {
+             case .InvalidEventId(_, let error):
+@@ -180,14 +194,18 @@
      func threadTimeline(eventID: String) async -> Result<TimelineProxyProtocol, RoomProxyError> {
          do {
              let sdkTimeline = try await room.timelineWithConfiguration(configuration: .init(focus: .thread(rootEventId: eventID),
 -                                                                                            filter: .all,
-+                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter), // iphoneblog: as the live timeline
++                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter(withInvitations: ChatConversations.contains(room.id()))), // iphoneblog: as the live timeline
                                                                                              internalIdPrefix: UUID().uuidString,
                                                                                              dateDividerMode: .daily,
                                                                                              trackReadReceipts: .messageLikeEvents,
 -                                                                                            reportUtds: true))
 +                                                                                            reportUtds: false))
              
-             let timeline = TimelineProxy(timeline: sdkTimeline, kind: .thread(rootEventID: eventID))
+-            let timeline = TimelineProxy(timeline: sdkTimeline, kind: .thread(rootEventID: eventID))
++            let timeline = TimelineProxy(timeline: sdkTimeline, kind: .thread(rootEventID: eventID), roomID: room.id())
              await timeline.subscribeForUpdates()
-@@ -236,7 +236,7 @@
++            // iphoneblog: the replies its own copy lacks (Shim/ChatMissingReplies, hub#203).
++            timeline.missingReplies = ChatMissingReplies(roomID: id, root: eventID, own: timeline.timelineItemProvider) { [weak self] route in
++                try? await self?.timelineFocusedOnEvent(eventID: route.eventID, numberOfEvents: 50, asThread: route.asThread).get()
++            }
+             
+             return .success(timeline)
+         } catch {
+@@ -236,7 +254,7 @@
                                                                                              internalIdPrefix: nil,
                                                                                              dateDividerMode: .monthly,
                                                                                              trackReadReceipts: .disabled,
@@ -46,7 +94,7 @@
              
              let timeline = TimelineProxy(timeline: sdkTimeline, kind: .media(presentation))
              await timeline.subscribeForUpdates()
-@@ -267,7 +267,7 @@
+@@ -267,7 +285,7 @@
                                                                                                      internalIdPrefix: nil,
                                                                                                      dateDividerMode: .daily,
                                                                                                      trackReadReceipts: .disabled,
@@ -55,7 +103,74 @@
                      
                      let timeline = TimelineProxy(timeline: sdkTimeline, kind: .pinned)
                      
-@@ -807,7 +807,22 @@
+@@ -750,22 +768,46 @@
+     // MARK: - Private
+     
+     private func subscribeToTypingNotifications() {
++        // iPhoneBlog: never the full ID; the name follows once the member list is loaded
++        // (updateMembers, already under way since init, so no request of its own).
++        // That list stays as it was when the room opened, so who starts to type is looked up again.
++        let displayNames = membersSubject.combineLatest(typingNamesNowSubject).map { members, now -> ChatTypingNames.Lookup in
++            { userID in now[userID] ?? members.first { $0.userID == userID }?.displayName }
++        }
++        typingNamesCancellable = ChatTypingNames.publisher(typing: typingUserIDsSubject, displayNames: displayNames)
++            .sink { [weak self] in self?.typingMembersSubject.send($0) }
++        
+         typingNotificationObservationToken = room.subscribeToTypingNotifications(listener: SDKListener.onMainActor { [weak self] typingUserIDs in
+             guard let self else { return }
+             
+             MXLog.info("Received typing notification update, typingUsers: \(typingUserIDs)")
+             
+-            let typingMembers = typingUserIDs.compactMap { userID in
+-                if let member = self.membersPublisher.value.first(where: { $0.userID == userID }) {
+-                    return member.displayName ?? member.userID
+-                } else {
+-                    return userID
+-                }
+-            }
+-            
+-            typingMembersSubject.send(typingMembers)
++            hasHeardTyping = true
++            showTyping(typingUserIDs) // iPhoneBlog: the names come from ChatTypingNames
+         })
++        // iPhoneBlog: the listener hears only what changes from now on. Who types already, the
++        // server says; what the listener heard meanwhile is newer.
++        Task { [weak self, id] in
++            guard let typing = await ChatKitAccount.host?.typing(roomID: id), let self, !hasHeardTyping else { return }
++            showTyping(typing)
++        }
+     }
++
++    /// iPhoneBlog: with the names their messages show, from the SDK's store. While the members are
++    /// not loaded that would wait for the server: the line comes at once, the names follow.
++    private func showTyping(_ userIDs: [String]) {
++        typingNamesTask?.cancel()
++        guard !userIDs.isEmpty, !membersSubject.value.isEmpty else { return typingUserIDsSubject.send(userIDs) }
++        typingNamesTask = Task { [weak self, room] in
++            var names: [String: String] = [:]
++            for userID in userIDs {
++                do { names[userID] = try await room.memberDisplayName(userId: userID) ?? "" } catch { }
++            }
++            guard !Task.isCancelled, let self else { return }
++            typingNamesNowSubject.send(names)
++            typingUserIDsSubject.send(userIDs)
++        }
++    }
+     
+     private func subscribeToIdentityStatusChanges() async {
+         do {
+@@ -794,7 +836,9 @@
+         }
+     }
+     
+-    private static let excludedEventsFilter: TimelineEventFilter = {
++    /// iphoneblog: a conversation of two keeps who was invited, whose reason is its first message
++    /// (ChatConversations, hub#234).
++    private static func excludedEventsFilter(withInvitations: Bool) -> TimelineEventFilter {
+         var stateEventFilters: [TimelineEventType] = [.roomCanonicalAlias,
+                                                       .roomGuestAccess,
+                                                       .roomHistoryVisibility,
+@@ -807,7 +851,23 @@
                                                        .spaceParent,
                                                        .policyRuleRoom,
                                                        .policyRuleServer,
@@ -76,6 +191,8 @@
 +                                                      .roomRetention,
 +                                                      .memberHints,
 +                                                      .callMember]
++        if withInvitations { stateEventFilters.removeAll { $0 == .roomMember } }
          return .exclude(stateEventFilters.map { TimelineEventCondition.eventType($0) })
-     }()
+-    }()
++    }
  }

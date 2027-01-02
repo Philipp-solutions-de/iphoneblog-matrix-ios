@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MatrixRustSDK
 
@@ -6,8 +7,20 @@ struct RoomSummary: Identifiable, Equatable {
     let id: String
     var name: String
     var isDirect: Bool
-    /// Messages since the last read marker.
-    var unreadMessages: Int = 0
+    /// Messages since the last read marker: the SDK's count, or, where the newest event is no
+    /// room message, the server's answer (HiddenNews, hub#148). The answer holds until a message
+    /// newer than it arrives; the SDK sees that one.
+    var unreadMessages: Int {
+        guard let checked = checkedUnread else { return sdkUnread }
+        return (lastActivity ?? 0) <= checked.upTo ? checked.count : max(sdkUnread, checked.count)
+    }
+    var sdkUnread = 0
+    var checkedUnread: CheckedUnread?
+    /// The unread messages by the server's answer, and the time (ms) of the newest event in it.
+    struct CheckedUnread: Equatable {
+        let count: Int
+        let upTo: UInt64
+    }
     /// Mentions of me since the last read marker. The SDK counts them in the few last events it
     /// holds for a room, so a mention with six or more messages after it drops out; the server's
     /// notification list (as @Mentions reads it) sees them all, and the larger count wins.
@@ -18,6 +31,7 @@ struct RoomSummary: Identifiable, Equatable {
     /// The newest message: when (ms), who, what. "Gerade aktiv" on the #one hub sorts and shows them.
     var lastActivity: UInt64?
     var lastSender: String?
+    var lastSenderID: String?
     var lastLine: String?
 }
 
@@ -33,18 +47,37 @@ final class RoomListModel: ObservableObject {
     var hidden: Set<String> = []
     /// The #one space's children: the channels #one-Chat shows.
     @Published var channelIDs: Set<String> = []
+    /// Rooms marked "ungelesen" (RoomMarks): told what the sync says, and each row shows its answer.
+    var marks: RoomMarks? {
+        didSet {
+            marksWatch = marks?.$marked.dropFirst().sink { [weak self] marked in
+                guard let self else { return }
+                let merged = Self.withMarks(rooms, marked)
+                if merged != rooms { rooms = merged }
+            }
+        }
+    }
+    private var marksWatch: AnyCancellable?
     /// Unread mentions per room from the server (MentionsModel), merged into each row.
     var serverMentions: [String: Int] = [:] {
         didSet {
             guard serverMentions != oldValue else { return }
-            let merged = rooms.map { room in
-                var room = room
-                room.serverMentions = serverMentions[room.id] ?? 0
-                return room
-            }
+            let merged = Self.withServerMentions(rooms, serverMentions)
             if merged != rooms { rooms = merged }
         }
     }
+    /// Unread messages per room by the server's answer (HiddenNewsFinder), merged into each row.
+    var checkedUnread: [String: RoomSummary.CheckedUnread] = [:] {
+        didSet {
+            guard checkedUnread != oldValue else { return }
+            let merged = Self.withCheckedUnread(rooms, checkedUnread)
+            if merged != rooms { rooms = merged }
+        }
+    }
+    /// After every update from the SDK, changed rows or not.
+    var onUpdate: (() -> Void)?
+    /// The same for the marks (SessionNews).
+    let updates = PassthroughSubject<Void, Never>()
     var channels: [RoomSummary] { rooms.filter { !$0.isDirect && !hidden.contains($0.id) && channelIDs.contains($0.id) } }
     var withMentions: [RoomSummary] { rooms.filter { $0.unreadMentions > 0 && !hidden.contains($0.id) } }
 
@@ -74,6 +107,32 @@ final class RoomListModel: ObservableObject {
         _ = result.controller().setFilter(kind: .all(filters: [.joined, .nonSpace]))
     }
 
+    /// The rows with the server's mention counts: a room it does not name has none.
+    nonisolated static func withServerMentions(_ rooms: [RoomSummary], _ mentions: [String: Int]) -> [RoomSummary] {
+        rooms.map { room in
+            var room = room
+            room.serverMentions = mentions[room.id] ?? 0
+            return room
+        }
+    }
+
+    /// The rows with the server's answers: a room without one goes by the SDK's count.
+    nonisolated static func withCheckedUnread(_ rooms: [RoomSummary], _ unread: [String: RoomSummary.CheckedUnread]) -> [RoomSummary] {
+        rooms.map { room in
+            var room = room
+            room.checkedUnread = unread[room.id]
+            return room
+        }
+    }
+
+    nonisolated static func withMarks(_ rooms: [RoomSummary], _ marked: Set<String>) -> [RoomSummary] {
+        rooms.map { room in
+            var room = room
+            room.isMarkedUnread = marked.contains(room.id)
+            return room
+        }
+    }
+
     private func apply(_ updates: [RoomListEntriesUpdate]) async {
         for update in updates {
             switch update {
@@ -95,13 +154,13 @@ final class RoomListModel: ObservableObject {
             var summary = RoomSummary(id: room.id(), name: room.displayName() ?? room.id(), isDirect: await room.isDirect())
             if let info = try? await room.roomInfo() {
                 summary.isDirect = info.isDirect
-                summary.unreadMessages = Int(info.numUnreadMessages)
+                summary.sdkUnread = Int(info.numUnreadMessages)
                 summary.sdkMentions = Int(info.numUnreadMentions)
                 summary.isMarkedUnread = info.isMarkedUnread
             }
-            summary.serverMentions = serverMentions[summary.id] ?? 0
             if case let .remote(timestamp, sender, _, profile, content) = await room.latestEvent() {
                 summary.lastActivity = timestamp
+                summary.lastSenderID = sender
                 if case let .ready(displayName, _, _, _, _) = profile { summary.lastSender = displayName }
                 let deleted = DeletedAccountsStore.shared.accounts
                 summary.lastSender = DeletedAccounts.shownName(sender, given: summary.lastSender, deleted: deleted)
@@ -115,10 +174,25 @@ final class RoomListModel: ObservableObject {
             }
             summaries.append(summary)
         }
+        publish(summaries)
+    }
+
+    /// The rows go out, with the counts that come from elsewhere merged in.
+    func publish(_ rows: [RoomSummary]) {
+        // Both merged counts last, with no await before the rows go out: they can arrive while the
+        // rooms above are read, and rows built with the older counts would take the mention's
+        // bubble away again until the next change (hub#148).
+        var summaries = Self.withCheckedUnread(Self.withServerMentions(rows, serverMentions), checkedUnread)
+        if let marks {
+            marks.sync(Dictionary(rows.map { ($0.id, $0.isMarkedUnread) }, uniquingKeysWith: { $1 }))
+            summaries = Self.withMarks(summaries, marks.marked)
+        }
         // Publish only a real change: every publish re-renders the tab bar and wakes @Mentions
         // and the membership check (perf review, 2026-11-16).
         if summaries != rooms { rooms = summaries }
         hasLoaded = true
+        onUpdate?()
+        updates.send()
     }
 }
 

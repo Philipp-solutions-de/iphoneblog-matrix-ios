@@ -4,7 +4,7 @@ import SwiftUI
 /// A reply's text for readers who are not signed in. The guest API hands out the plain `body`,
 /// which carries what the writer typed: markdown and bare addresses. This shows the markdown's
 /// inline parts (bold, italic, code, links), makes every address a link, and drops the quoted
-/// lines a Matrix reply starts with ("> <@stefan:…> …"), which the chat shows as a quote instead.
+/// lines a Matrix reply starts with ("> <@anna:…> …"), which the chat shows as a quote instead.
 enum ReplyText {
     /// The server's sanitized HTML when the reply has it, otherwise the plain body.
     static func attributed(body: String, formattedBody: String?) -> AttributedString {

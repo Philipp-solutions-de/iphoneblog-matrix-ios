@@ -8,6 +8,8 @@ import SwiftUI
 struct EpisodeCommentsSheet: View {
     let episode: Episode
     let router: Router
+    /// Whether a comment is being written: the next video waits for it (hub#187).
+    @Binding var writing: Bool
     let close: () -> Void
     @EnvironmentObject private var model: AppModel
     @State private var comments: DiscussionStore.Comments?
@@ -31,7 +33,7 @@ struct EpisodeCommentsSheet: View {
             Divider()
             if let thread = memberThread {
                 ChatScreens.current.discussionScreen(roomID: thread.roomID, rootEventID: thread.root,
-                                                     host: thread.session, startPostInHeader: true)
+                                                     host: thread.session, startPostInHeader: true) { writing = $0 }
             } else if comments == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

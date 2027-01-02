@@ -24,7 +24,10 @@ final class NotificationService: UNNotificationServiceExtension {
         let userInfo = request.content.userInfo
         // The server's count on the icon: the push carries it as `unread_count`, and without
         // this the icon stayed as it was until the app was opened (PushBadge, ios#373).
-        if let badge = PushBadge.badge(from: userInfo) { content.badge = badge }
+        if let badge = PushBadge.badge(from: userInfo, blockedUnread: SharedStorage.blockedUnread) { content.badge = badge }
+        #if DIRECT_MESSAGES
+        if PushActions.isRequest(userInfo) { return fillRequest(content, from: request.content) }
+        #endif
         guard let roomID = userInfo["room_id"] as? String,
               let eventID = userInfo["event_id"] as? String else {
             return deliver()
@@ -56,9 +59,57 @@ final class NotificationService: UNNotificationServiceExtension {
                 let read = ReadPushCounts.read(pushes, counts: counts, arriving: arriving)
                 if !read.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: read) }
             }
+            // Rings once, until I look (RingsOnce). Last, and the silent one is a copy: what iOS
+            // shows when the time runs out still rings.
+            let filled = fill == nil ? nil : ReadPushCounts.Push(id: request.identifier, userInfo: content.userInfo)
+            if let filled, !Task.isCancelled {
+                let verdict = await Self.ringsOnce(filled, eventID: eventID)
+                if verdict.followed { content.userInfo[PushActions.followedKey] = true }
+                if !verdict.rings, let silent = content.mutableCopy() as? UNMutableNotificationContent {
+                    silent.sound = nil
+                    silent.interruptionLevel = .passive
+                    bestAttempt = silent
+                }
+            }
             deliver()
         }
     }
+
+    #if DIRECT_MESSAGES
+    /// A request (hub#234): who asks, and no buttons, since it is answered in the app. Without a name
+    /// the push's own words.
+    private func fillRequest(_ content: UNMutableNotificationContent, from push: UNNotificationContent) {
+        content.title = push.title.isEmpty ? RequestPush.title : push.title
+        content.body = push.body.isEmpty ? RequestPush.anonymousBody : push.body
+        content.categoryIdentifier = ""
+        guard let roomID = push.userInfo["room_id"] as? String else { return deliver() }
+        content.threadIdentifier = roomID
+        let eventID = push.userInfo["event_id"] as? String
+        task = Task {
+            var name = await Self.requester(roomID: roomID)
+            if name == nil, let eventID, !Task.isCancelled {
+                // An expired token: the SDK refreshes it on its way.
+                _ = try? await Deadline.run(seconds: 12) { await Self.fillViaSDK(roomID: roomID, eventID: eventID) }
+                name = await Self.requester(roomID: roomID)
+            }
+            if let name {
+                content.title = RequestPush.title
+                content.body = RequestPush.body(name: name)
+            }
+            deliver()
+        }
+    }
+
+    private static func requester(roomID: String) async -> String? {
+        guard let stored = SessionStore().load(),
+              let body = try? JSONSerialization.data(withJSONObject: RequestPush.body),
+              let request = MatrixREST.request("POST", homeserver: stored.homeserverURL, path: RequestPush.path,
+                                               token: stored.accessToken, body: body, timeout: 6),
+              let answer = try? await MatrixREST.send(request), answer.status == 200,
+              let json = try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any] else { return nil }
+        return RequestPush.name(in: json, roomID: roomID, me: stored.userID)
+    }
+    #endif
 
     /// The delivered message pushes and the server's unread counts for their rooms (ReadPushCounts),
     /// or nil: no pushes, no session, or no answer within 8 seconds.
@@ -73,6 +124,29 @@ final class NotificationService: UNNotificationServiceExtension {
                                                           rooms: Array(Set(pushes.map(\.roomID)))) else { return nil }
             return (pushes, counts)
         } ?? nil
+    }
+
+    /// Whether this push rings; keeps what the next one needs and removes the push it replaces.
+    /// Asked after the fill, not beside it: the SDK may just have refreshed an expired token.
+    private static func ringsOnce(_ arriving: ReadPushCounts.Push, eventID: String) async -> RingsOnce.Verdict {
+        let answer = try? await Deadline.run(seconds: 5) { () -> RingsOnce.Answer? in
+            guard let stored = SessionStore().load() else { return nil }
+            return await RingsOnce.ask(homeserver: stored.homeserverURL, token: stored.accessToken,
+                                       me: stored.userID, roomID: arriving.roomID)
+        }
+        let verdict = RingsOnce.verdict(event: eventID, place: .init(roomID: arriving.roomID, root: arriving.threadRoot),
+                                        answer: answer, state: RingsOnce.stored,
+                                        reportsFollowed: SharedStorage.reportsFollowed(in: arriving.roomID))
+        RingsOnce.stored = verdict.state
+        if verdict.followed {
+            let center = UNUserNotificationCenter.current()
+            let delivered = await center.deliveredNotifications().compactMap {
+                ReadPushCounts.Push(id: $0.request.identifier, userInfo: $0.request.content.userInfo)
+            }
+            let replaced = RingsOnce.replaced(delivered, by: arriving)
+            if !replaced.isEmpty { center.removeDeliveredNotifications(withIdentifiers: replaced) }
+        }
+        return verdict
     }
 
     override func serviceExtensionTimeWillExpire() {
@@ -102,7 +176,12 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     static func fill(from item: NotificationItem, bots: Set<String>) -> PushFill {
-        let sender = item.senderInfo.displayName ?? "Jemand"
+        let sender: String
+        if case .timeline(let event) = item.event {
+            sender = PushText.senderName(item.senderInfo.displayName, userID: event.senderId())
+        } else {
+            sender = item.senderInfo.displayName.map(UserIDText.shortening) ?? "Jemand"
+        }
         let room = item.roomInfo.displayName
         var fill = PushFill()
         let fromBot: Bool
@@ -145,7 +224,7 @@ final class NotificationService: UNNotificationServiceExtension {
               let sender = event["sender"] as? String else { return nil }
         async let member = get("rooms", roomID, "state", "m.room.member", sender)
         async let name = get("rooms", roomID, "state", "m.room.name", "")
-        let senderName = await member?["displayname"] as? String ?? PushText.localPart(sender)
+        let senderName = PushText.senderName(await member?["displayname"] as? String, userID: sender)
         let roomName = await name?["name"] as? String
         let fromBot = SharedStorage.bots.contains(sender)
         let threadID = PushText.threadRoot(ofContent: content)
@@ -171,14 +250,14 @@ final class NotificationService: UNNotificationServiceExtension {
         // Plain text on the lock screen: no markdown, links or HTML (PushText).
         case .text(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
         case .notice(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
-        case .emote(let c): "* " + PushText.plain(body: c.body, formattedBody: html(c.formatted))
-        case .image(let c): c.caption ?? "Bild"
+        case .emote(let c): PushText.emote(body: c.body, formattedBody: html(c.formatted))
+        case .image(let c): PushText.caption(c.caption, formattedBody: html(c.formattedCaption))
         case .video: "Video"
         case .audio: "Audio"
         case .file(let c): c.filename
         case .gallery: "Bilder"
         case .location: "Standort"
-        case .other(_, let body): body
+        case .other(_, let body): UserIDText.shortening(body)
         }
     }
 

@@ -92,17 +92,44 @@ enum PushText {
         let html = (content["format"] as? String) == "org.matrix.custom.html" ? content["formatted_body"] as? String : nil
         switch content["msgtype"] as? String {
         case "m.text", "m.notice": return plain(body: body, formattedBody: html)
-        case "m.emote": return "* " + plain(body: body, formattedBody: html)
+        case "m.emote": return emote(body: body, formattedBody: html)
         case "m.image":
             // A caption is a body beside a filename; a bare image's body is its filename.
-            if let file = content["filename"] as? String, file != body, !body.isEmpty { return body }
+            if let file = content["filename"] as? String, file != body { return caption(body, formattedBody: html) }
             return "Bild"
         case "m.video": return "Video"
         case "m.audio": return "Audio"
         case "m.file": return content["filename"] as? String ?? body
         case "m.location": return "Standort"
-        default: return body.isEmpty ? "Neue Nachricht" : body
+        default: return body.isEmpty ? "Neue Nachricht" : UserIDText.shortening(body)
         }
+    }
+
+    #if DIRECT_MESSAGES
+    /// The yes to a request (hub#234): its body by the contract, from the one who accepted.
+    static let acceptedBody = "hat deine Anfrage angenommen."
+    static func accepted(_ body: String) -> String? { body == acceptedBody ? "Hat deine Anfrage angenommen." : nil }
+    #else
+    static func accepted(_ body: String) -> String? { nil }
+    #endif
+
+    /// "* waves", as Element shows it; the yes to a request as a sentence below the name.
+    static func emote(body: String, formattedBody: String?) -> String {
+        accepted(body) ?? "* " + plain(body: body, formattedBody: formattedBody)
+    }
+
+    /// A picture's caption as the push shows it, "Bild" without one: a mention in it is "@Name", as
+    /// in a text message, not a link with the full ID (hub#97).
+    static func caption(_ caption: String?, formattedBody: String?) -> String {
+        let text = plain(body: caption ?? "", formattedBody: formattedBody)
+        return text.isEmpty ? "Bild" : text
+    }
+
+    /// Who wrote it, for the push's title or subtitle: the display name, without the server part
+    /// should it be a full ID, else the part of the ID before the colon.
+    static func senderName(_ displayName: String?, userID: String) -> String {
+        guard let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty else { return localPart(userID) }
+        return UserIDText.name(displayName, userID: userID)
     }
 
     /// "anna" for "@anna:iphoneblog.de": a sender whose display name is not to be had.

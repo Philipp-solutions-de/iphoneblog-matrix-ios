@@ -69,31 +69,46 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-/// The Darstellung row on Ich: an icon like the page rows beside it, and an inline menu.
+/// The Darstellung row on Ich.
 struct AppearanceRow: View {
     @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
 
     var body: some View {
+        MenuSettingRow(title: "Darstellung", icon: "circle.lefthalf.filled", identifier: "me.appearance",
+                       selection: $appearance, label: \.label)
+            .onChange(of: appearance) { AppAppearance.apply() }
+    }
+}
+
+/// A setting on Ich with a few choices: an icon like the page rows beside it, and an inline menu.
+struct MenuSettingRow<Choice: CaseIterable & Identifiable & Hashable>: View where Choice.AllCases: RandomAccessCollection {
+    let title: String
+    let icon: String
+    let identifier: String
+    @Binding var selection: Choice
+    let label: (Choice) -> String
+
+    var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "circle.lefthalf.filled")
+            Image(systemName: icon)
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.teal)
                 .frame(width: 28, height: 28)
                 .background(Theme.tealSoft, in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityHidden(true)
-            Text("Darstellung").font(.system(size: 16)).foregroundStyle(Theme.ink)
+            Text(title).font(.system(size: 16)).foregroundStyle(Theme.ink)
                 .accessibilityHidden(true)
             Spacer(minLength: 8)
             // A menu with a picker inside, not a menu-style picker: that one reads its title twice
             // to VoiceOver ("Darstellung, Darstellung").
             Menu {
-                Picker("Darstellung", selection: $appearance) {
-                    ForEach(AppAppearance.allCases) { Text($0.label).tag($0) }
+                Picker(title, selection: $selection) {
+                    ForEach(Choice.allCases) { Text(label($0)).tag($0) }
                 }
                 .pickerStyle(.inline)
             } label: {
                 HStack(spacing: 4) {
-                    Text(appearance.label).font(.system(size: 15))
+                    Text(label(selection)).font(.system(size: 15))
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundStyle(Theme.ink3)
@@ -101,14 +116,13 @@ struct AppearanceRow: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel("Darstellung")
-            .accessibilityValue(appearance.label)
-            .accessibilityIdentifier("me.appearance")
+            .accessibilityLabel(title)
+            .accessibilityValue(label(selection))
+            .accessibilityIdentifier(identifier)
         }
         .padding(.leading, 16)
         .padding(.trailing, 6)
         .padding(.vertical, 8)
         .frame(minHeight: 56)
-        .onChange(of: appearance) { AppAppearance.apply() }
     }
 }

@@ -4,13 +4,19 @@
     scripts/blog-fixture-server.py <port> [root-event-id]
 
 /blog/          a long app-view page: twelve articles, each with its "Diskussion" link, and
-                "Ältere Artikel" at its end
+                "Ältere Artikel" at its end; ?slow=<s> adds a picture that takes s seconds;
+                ?wait=<s> the page itself comes s seconds late (20 at most)
+/slow-picture   that picture (?s=<seconds>, 20 at most); ?slowfont=<s> a font that takes s seconds
+/slow-font      that font (it never comes: 404 after the wait)
 /api/links.json the threads that exist (articles 2 and 6 have one)
 /api/threads/<root>.json
 /article-thread POST as on chat.iphoneblog.de (2026-11-14_interfaces.md): 401 without a token;
                 with one, the first call for article 1 makes its thread, later calls return
                 the same root with created=false. <root-event-id> is that thread's root, the
                 test server's article root when the member test runs.
+/issuer/.well-known/openid-configuration
+                the sign-in service answers (SessionUITests: the app asks it before it ends a
+                session the server refuses); counted in /calls ("issuer_asks")
 /calls          how many article-thread calls made a thread and how many found one, how often the
                 blog page loaded, and the staff-gate counts below
 /video/fx1/      an article video for article 2's card: manifest.json, h264.mp4 (the app's
@@ -39,8 +45,14 @@
                 {"receive": true, "fail_put": false} sets it up; fail_put answers every PUT 500
 /20…/           an article page, as a search hit or article 2's "Weiterlesen 2" opens it, with its
                 "Kommentare lesen" link; counted in /calls ("article_loads")
+/matrix-gate?mode=open|hold|fail
+                the app's Matrix requests come through here as an HTTP proxy when a test sets
+                IPHONEBLOG_MATRIX_HTTP_PROXY (ThreadEchoUITests): every request is passed on to
+                the test server, but a message sent (PUT …/send/…) waits while the mode is "hold"
+                and is refused with 403 while it is "fail". Answers the mode and how many sends
+                were held, refused and passed on.
 """
-import html, json, os, secrets, sys, urllib.parse
+import html, http.client, json, os, secrets, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port = int(sys.argv[1])
@@ -54,10 +66,13 @@ gif_library = {"gifs": [], "last_tags": [], "last_query": ""}
 calls = {"gif_lists": 0, "gif_reports": 0, "gif_tag_changes": 0, "gif_lookups": 0, "created": 0, "found": 0, "blog_loads": 0, "gate_starts": 0, "episodes_ok": 0, "episodes_gated": 0}
 gate = {"token": secrets.token_hex(16)}
 contact_share = {"receive": True, "fail_put": False, "puts": []}
+# The proxy's gate for sent messages (/matrix-gate).
+matrix_gate = {"mode": "open", "held": 0, "refused": 0, "passed": 0}
+matrix_gate_changed = threading.Condition()
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures")
 EPISODES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures", "episodes-fixture.json")
 
-def page():
+def page(slow=0, slow_font=0):
     body = []
     for i, link, title in ARTICLES:
         href = "iphoneblog-chat://diskussion?url=" + urllib.parse.quote(link, safe="")
@@ -66,14 +81,22 @@ def page():
         more = f'<p><a href="{urllib.parse.urlparse(link).path}?app=1">Weiterlesen {i}</a></p>' if i == 2 else ""
         body.append(f'<article><h2>{html.escape(title)}</h2><p>{text}</p>{more}'
                     f'<p class="post__discussion"><a data-app-discussion href="{href}">Diskussion {i}</a></p></article>')
+    # slow_font=<s>: the page's font takes s seconds and shows meanwhile in the fallback font
+    # (font-display: swap, as on the blog), BlogLoadUITests, ios#534.
+    font = ('<style>@font-face{font-family:slowfont;src:url(/slow-font?s=%s) format("woff2");font-display:swap}'
+            'body{font-family:slowfont,-apple-system !important}</style>' % slow_font) if slow_font else ''
     # The blog's own viewport, viewport-fit=cover included: with it the page runs under the tab
     # bar unless the app gives it room (#203).
     return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" '
             'content="minimum-scale=1.0, initial-scale=1, width=device-width, viewport-fit=cover">'
             '<style>body{font:17px -apple-system;margin:16px}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}'
-            'a{color:#0f7d78}</style></head><body class="app-view">' + "".join(body)
+            'a{color:#0f7d78}</style>' + font + '</head><body class="app-view">' + "".join(body)
             # The page's last link, as the blog's pagination ends a page (BlogLoadUITests, #203).
-            + '<p class="nav-previous"><a href="/blog/?app=1&amp;page=2">Ältere Artikel</a></p></body></html>')
+            + '<p class="nav-previous"><a href="/blog/?app=1&amp;page=2">Ältere Artikel</a></p>'
+            # slow=<s>: a picture that takes s seconds, so the page is on screen long before it
+            # has loaded (BlogLoadUITests, ios#534).
+            + (f'<img src="/slow-picture?s={slow}" width="1" height="1" alt="">' if slow else '')
+            + '</body></html>')
 
 SEARCH_KINDS = ["post", "video", "link", "discussion", "one", "post", "chat", "video", "post", "link"]
 LABELS = {"post": "Beitrag", "one": "#one", "video": "Video", "link": "Link", "chat": "Chat", "discussion": "Diskussion"}
@@ -214,19 +237,67 @@ def thread(root):
     title = next((t for _, l, t in ARTICLES if EXISTING.get(l) == root or made.get(l) == root), "Artikel")
     replies = [] if root == new_root else [{"event_id": "$r1", "ts": 1763290000000, "sender_name": "Jana Sommer", "body": "Guter Punkt."}]
     # Article 2's card has a video (blog-card-video.md); the others have none.
-    video, link = None, None
+    # The others' links lead to this server's own article page, so a tap on the card loads that.
+    article_link = next((l for _, l, _ in ARTICLES if EXISTING.get(l) == root or made.get(l) == root), None)
+    video = None
+    link = f"http://127.0.0.1:{port}{urllib.parse.urlparse(article_link).path}" if article_link else None
     if root == "$existing":
         base = f"http://127.0.0.1:{port}/video/fx1/"
         video = {"id": "fx1", "manifest_url": base + "manifest.json", "poster_url": None,
                  "captions_url": base + "captions.de.vtt", "duration_ms": 10000, "width": 1280, "height": 720}
         link = ARTICLES[1][1]
-    return {"root": {"root_event_id": root, "title": title, "link": link, "image_url": None, "teaser": None,
+    return {"root": {"root_event_id": root, "title": title, "link": link, "image_url": None,
+                     # As long as the bot makes them: 200 characters at most.
+                     "teaser": f"{title} in einem Satz: Das neue Gerät ist leichter, sein Akku hält länger und die Kamera "
+                               "sieht nachts mehr. Was das im Alltag bringt, zeigt der Test nach zwei Wochen ohne Ladegerät …",
                      "published_ts": 1763290000000, "reply_count": len(replies), "latest_reply_ts": None,
                      "last_repliers": [], "video": video}, "replies": replies, "next": None}
 
 class Handler(BaseHTTPRequestHandler):
+    def matrix_proxy(self):
+        """A request for the test server, sent to this server as a proxy (absolute URL)."""
+        target = urllib.parse.urlparse(self.path)
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
+        if self.command == "PUT" and "/send/" in target.path:
+            with matrix_gate_changed:
+                if matrix_gate["mode"] == "hold":
+                    matrix_gate["held"] += 1
+                matrix_gate_changed.wait_for(lambda: matrix_gate["mode"] != "hold")
+                refuse = matrix_gate["mode"] == "fail"
+                matrix_gate["refused" if refuse else "passed"] += 1
+            if refuse:
+                return self.send(403, {"errcode": "M_FORBIDDEN", "error": "fixture: matrix-gate fail"})
+        connection = http.client.HTTPConnection(target.hostname, target.port or 80, timeout=120)
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in ("proxy-connection", "connection", "keep-alive")}
+        path = target.path + (f"?{target.query}" if target.query else "")
+        try:
+            connection.request(self.command, path, body=body or None, headers=headers)
+            answer = connection.getresponse()
+            data = answer.read()
+        except OSError as error:
+            return self.send(502, {"errcode": "M_UNKNOWN", "error": f"fixture proxy: {error}"})
+        finally:
+            connection.close()
+        self.send_response(answer.status)
+        for name, value in answer.getheaders():
+            if name.lower() not in ("transfer-encoding", "connection", "content-length", "keep-alive"):
+                self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_DELETE(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
+        return self.send(404, {})
+
+    def do_OPTIONS(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
+        return self.send(404, {})
+
     def send(self, status, body, kind="application/json", headers=()):
-        data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        data = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode()
         self.send_response(status)
         for name, value in headers:
             self.send_header(name, value)
@@ -236,11 +307,33 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         parsed = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(parsed.path)
         if path.startswith("/blog"):
             calls["blog_loads"] += 1
-            return self.send(200, page(), "text/html; charset=utf-8")
+            query = urllib.parse.parse_qs(parsed.query)
+            # wait=<s>: the page itself comes s seconds late, the app shows its spinner (ios#540).
+            time.sleep(min(float(query.get("wait", ["0"])[0]), 20))
+            slow, slow_font = float(query.get("slow", ["0"])[0]), float(query.get("slowfont", ["0"])[0])
+            return self.send(200, page(slow, slow_font), "text/html; charset=utf-8")
+        if path == "/slow-font":
+            time.sleep(min(float(urllib.parse.parse_qs(parsed.query).get("s", ["0"])[0]), 20))
+            # Not a font: the page keeps its fallback, as when a font fails.
+            return self.send(404, "", "text/plain")
+        if path == "/slow-picture":
+            time.sleep(min(float(urllib.parse.parse_qs(parsed.query).get("s", ["0"])[0]), 20))
+            # A 1×1 transparent GIF.
+            gif = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
+            return self.send(200, gif, "image/gif")
+        if path == "/matrix-gate":
+            mode = urllib.parse.parse_qs(parsed.query).get("mode", [None])[0]
+            with matrix_gate_changed:
+                if mode in ("open", "hold", "fail"):
+                    matrix_gate["mode"] = mode
+                    matrix_gate_changed.notify_all()
+                return self.send(200, dict(matrix_gate))
         if path == "/gate/start":
             calls["gate_starts"] += 1
             target = urllib.parse.parse_qs(parsed.query).get("rd", ["/blog/?app=1"])[0]
@@ -302,6 +395,9 @@ class Handler(BaseHTTPRequestHandler):
                                    "tags": known["tags"] if known else [], "needs_tag": not (known and known["tags"])})
         if path == "/gifs-state":
             return self.send(200, gif_library)
+        if path == "/issuer/.well-known/openid-configuration":
+            calls["issuer_asks"] = calls.get("issuer_asks", 0) + 1
+            return self.send(200, {})
         if path == "/calls":
             return self.send(200, calls)
         self.send(404, {})
@@ -338,11 +434,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200, {"id": gid, "tags": tags})
 
     def do_PATCH(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         if urllib.parse.urlparse(self.path).path.endswith("/tags"):
             return self.gif_tags(replace=True)
         return self.send(404, {})
 
     def do_PUT(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         if urllib.parse.urlparse(self.path).path != "/_iphoneblog/v1/contact-share":
             return self.send(404, {})
         if not self.headers.get("Authorization", "").startswith("Bearer "):
@@ -357,6 +457,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200, {"receive": contact_share["receive"]})
 
     def do_POST(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         path = urllib.parse.urlparse(self.path).path
         if path == "/contact-share-fixture":
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
@@ -378,9 +480,10 @@ class Handler(BaseHTTPRequestHandler):
             gate["token"] = secrets.token_hex(16)
             return self.send(200, {})
         if urllib.parse.urlparse(self.path).path == "/article-root":
-            # A test's own thread for an article: {"article": 4, "root": "$…"} (DiscussionUITests).
+            # A test's own thread for an article: {"article": 4, "root": "$…"} (DiscussionUITests),
+            # or for an episode's post: {"url": "https://…", "root": "$…"} (EpisodePageUITests).
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            EXISTING[ARTICLES[int(body["article"]) - 1][1]] = body["root"]
+            EXISTING[body.get("url") or ARTICLES[int(body["article"]) - 1][1]] = body["root"]
             return self.send(200, {})
         if urllib.parse.urlparse(self.path).path != "/article-thread":
             return self.send(404, {})

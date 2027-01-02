@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The #one tab for everyone (Thorsten, 2026-11-16): members get the #one rooms; signed
@@ -11,6 +12,9 @@ struct OneChatGate: View {
         Group {
             if let session, router.isMember {
                 OneChatTab(router: router, session: session)
+            } else if session != nil, !router.membershipKnown {
+                // No answer about #one yet (ios#572): loading, never "Kein Zugang".
+                OneMembershipLoading()
             } else if let session {
                 OneMembersOnly(session: session, router: router)
             } else {
@@ -21,6 +25,35 @@ struct OneChatGate: View {
         // tint"): the tab bar tints the #one tab red, and that tint would reach every control here.
         .environment(\.oneTint, true)
         .tint(Theme.teal)
+    }
+}
+
+/// No answer from the server about #one yet (ios#572): a spinner, and after a while a line that
+/// says so and a way to ask again, so a server that keeps failing leaves no silent spinner.
+struct OneMembershipLoading: View {
+    @State private var long = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+            if long {
+                Text("#one lädt noch. Der Server hat noch nicht geantwortet.")
+                    .font(Theme.Font.footnote)
+                    .foregroundStyle(Theme.ink3)
+                    .multilineTextAlignment(.center)
+                Button("Nochmal") { ConnectionStatus.shared.retryNow() }
+                    .accessibilityIdentifier("one.membershipRetry")
+            }
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A container: its identifier would otherwise replace "Nochmal"'s own.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("one.membershipLoading")
+        .task {
+            try? await Task.sleep(for: .seconds(20))
+            long = true
+        }
     }
 }
 
@@ -193,6 +226,7 @@ struct OneChatTab: View {
                         RulesNoticeSlot { router.presentedURL = LegalPage.rules.url }
                     }
                 }
+                .modifier(OneHubTitleBar(page: router.places.chatPath.first, isWide: layout.isWide))
                 .modifier(OneNavigationBar())
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     destination(route)
@@ -280,6 +314,10 @@ func chatRouteScreen(_ route: Router.ChatRoute, screens: ChatScreenProviding, se
                        roomName: session.oneRooms.first { $0.id == current }?.name)
     case .discussion(let root):
         DiscussionView(route: .thread(rootEventID: root), session: session, router: router)
+    case .directs:
+        DirectsScreen(session: session, router: router)
+    case .direct(let direct):
+        DirectScreen(route: direct, session: session, router: router)
     case .chat, .videos:
         EmptyView()
     }
@@ -393,7 +431,7 @@ struct OneRoomView: View {
         .onChange(of: current, initial: true) { _, id in show(id) }
         // The back button pushed onto the screens above this one.
         .navigationTitle("Foyer")
-        // No bar above the pills (2026-12-07: "remove the top line"): the pills sit right under
+        // No bar above the pills (decided 2026-12-07): the pills sit right under
         // the status bar, the open one naming the room; search is in the Suche tab, the hub one
         // tap on the "one" tab away.
         .toolbar(.hidden, for: .navigationBar)
@@ -407,8 +445,8 @@ struct OneRoomView: View {
 /// The #one rooms as pills, tap only (no swipe between rooms), like the category tabs in Apple
 /// Mail (2026-12-06): the open room's pill shows icon and name in teal and takes the rest
 /// of the row; every other room is a light capsule of one width with its icon in grey and, with
-/// news, a dot at the icon's corner. The open one counts its unread, with "@" for a mention and
-/// 99+ as the cap. A room with news scrolled out of sight (many rooms) leaves a teal dot at that edge.
+/// news, the red dot at the icon's corner. The open one has its mark beside the name (NewsMark). A
+/// room with news scrolled out of sight (many rooms) leaves a red dot at that edge.
 ///
 /// Smooth on a tap (Thorsten: "der Resize ruckelt"): every pill's width is computed here, not
 /// measured, so nothing re-measures while it animates; one spring moves the teal capsule
@@ -416,7 +454,7 @@ struct OneRoomView: View {
 /// room below, a whole timeline to build, changes only as the spring arrives (0.28 s), so building
 /// it never stalls the animation. No state is written per frame: the edge dots follow visibility
 /// changes, not frames.
-private struct RoomBar: View {
+struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
     let summary: (String) -> RoomSummary?
@@ -432,9 +470,6 @@ private struct RoomBar: View {
     @State private var taps = 0
     /// Lens: where the finger is along the row while it holds and drags; nil otherwise.
     @State private var lensX: CGFloat?
-    /// True while the lens is held. Resets on release and also when the scroll view cancels the
-    /// drag, where `onEnded` never comes; the room under the lens is picked on that reset.
-    @GestureState private var lensHeld = false
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The back button at the row's left goes back to the hub (the screen this one was pushed on).
@@ -449,36 +484,37 @@ private struct RoomBar: View {
     private static let backSize: CGFloat = 44
     private static let spacing: CGFloat = 8
     /// The other rooms' pills: up to 96 when there is room, down to an icon-only 48, so the open
-    /// pill and three others fit on an iPhone (2026-12-08: "four pills, make it fit").
+    /// pill and three others fit on an iPhone (decided 2026-12-08).
     private static let inactive: ClosedRange<CGFloat> = 48...96
     private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
-    private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
+    private static let badgeFont = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+    private static let dotSize: CGFloat = 9
     /// How much the lens magnifies the label under it.
     private static let lensZoom: CGFloat = 1.15
 
     private var open: String? { shown ?? current }
     /// The lens and the gliding teal: not with Reduce Motion.
     private var lensOn: Bool { !reduceMotion }
-    private func unread(_ id: String) -> Int { summary(id)?.unreadMessages ?? 0 }
-    private func mentions(_ id: String) -> Int { summary(id)?.unreadMentions ?? 0 }
+    @ObservedObject private var news = ChatNewsStore.shared
+    private func mark(_ id: String) -> ChatNews.Mark { RoomSummary.mark(id, summary(id), news: news) }
+    private func hasNews(_ id: String) -> Bool { mark(id) != .none }
 
     // MARK: Widths
 
-    private static func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
-    }
+    private static func textWidth(_ text: String, _ font: UIFont) -> CGFloat { TextWidths.shared.width(of: text, font) }
 
     /// Label and padding of a room's open pill, without its count. The open pill has no icon
-    /// (2026-12-08: "remove the icon for the active pill"): its name says which room it is.
+    /// (decided 2026-12-08): its name says which room it is.
     private static func labelWidth(_ room: ChatSession.OneRoom) -> CGFloat {
         14 + textWidth("#\(room.name)", font) + 14
     }
 
     private func badgeWidth(_ id: String) -> CGFloat {
-        let count = unread(id)
-        guard count > 0 else { return 0 }
-        let text = RoomBadge.text(count: count, mention: mentions(id) > 0, look: .pill)
-        return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
+        switch mark(id) {
+        case .none: 0
+        case .dot: 6 + Self.dotSize
+        case .mentions(let count, _): 6 + max(21, Self.textWidth(NewsMark.count(count), Self.badgeFont) + 12)
+        }
     }
 
     /// What unfolds in the icon's place: the name and the count.
@@ -536,7 +572,7 @@ private struct RoomBar: View {
         guard let first = ids.firstIndex(where: visible.contains),
               let last = ids.lastIndex(where: visible.contains) else { return (false, false) }
         var left = false, right = false
-        for (index, id) in ids.enumerated() where id != open && unread(id) > 0 && !visible.contains(id) {
+        for (index, id) in ids.enumerated() where id != open && hasNews(id) && !visible.contains(id) {
             if index < first { left = true }
             if index > last { right = true }
         }
@@ -546,7 +582,7 @@ private struct RoomBar: View {
     // MARK: Views
 
     var body: some View {
-        // Back at the row's left (2026-12-08: "the back button in the pills row, at the left"),
+        // Back at the row's left (decided 2026-12-08),
         // as Mail puts it beside its category pills; the pills scroll beside it.
         HStack(spacing: 0) {
             backButton
@@ -564,6 +600,9 @@ private struct RoomBar: View {
                 pills
             }
         }
+        // Beside the window's controls in a small iPad window, which lay over the chevron. On the
+        // whole row, so the pills give the room: on the button alone it slid under the first pill.
+        .clearOfWindowControls()
         // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
         .padding(.top, 15)
         // "Double glass" as in Mail's top area
@@ -577,7 +616,7 @@ private struct RoomBar: View {
     }
 
     /// The system's back button as iOS 26 draws it in a navigation bar: a 44 pt glass circle with
-    /// the backward chevron, larger than the pills (2026-12-08: "the original iOS back button").
+    /// the backward chevron, larger than the pills (decided 2026-12-08).
     private var backButton: some View {
         Button { dismiss() } label: {
             Image(systemName: "chevron.backward")
@@ -605,8 +644,7 @@ private struct RoomBar: View {
                                 }
                         }
                     }
-                    .simultaneousGesture(lensGesture, including: lensOn ? .all : .subviews)
-                    .onChange(of: lensHeld) { _, held in if !held { releaseLens(proxy) } }
+                    .gesture(LensHold(isOn: lensOn) { moveLens($0, to: $1, proxy) })
                 }
                 // Outside the glass container, which draws its glass over what it holds: the teal
                 // under the row, the open pill's label on top of it; the lens over everything.
@@ -700,18 +738,16 @@ private struct RoomBar: View {
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
-    /// Lens: hold, then drag along the row; on release the pill under the finger opens.
-    private var lensGesture: some Gesture {
-        LongPressGesture(minimumDuration: 0.25)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .updating($lensHeld) { value, held, _ in
-                if case .second(true, _) = value { held = true }
-            }
-            .onChanged { value in
-                guard case let .second(true, drag?) = value else { return }
-                let x = drag.location.x
-                withAnimation(lensX == nil ? .spring(duration: 0.25, bounce: 0.3) : .interactiveSpring) { lensX = x }
-            }
+    /// Lens: hold, then drag along the row; on release the pill under the finger opens. When the
+    /// system takes the touch away (a call, the app switcher), the lens goes and no room opens.
+    private func moveLens(_ state: UIGestureRecognizer.State, to x: CGFloat, _ proxy: ScrollViewProxy) {
+        switch state {
+        case .began: withAnimation(.spring(duration: 0.25, bounce: 0.3)) { lensX = x }
+        case .changed: withAnimation(.interactiveSpring) { lensX = x }
+        case .ended: releaseLens(proxy)
+        case .cancelled, .failed: withAnimation(Self.glide) { lensX = nil }
+        default: break
+        }
     }
 
     /// The lens lets go: it settles on the glide spring while the room under it opens, the teal
@@ -724,7 +760,7 @@ private struct RoomBar: View {
     }
 
     private var edgeDot: some View {
-        Circle().fill(Theme.teal).frame(width: 8, height: 8)
+        NewsMark(mark: .dot, dot: 8)
             .accessibilityElement()
             .accessibilityLabel("Weitere Räume mit Neuem")
             .accessibilityIdentifier("one.roomBar.moreNews")
@@ -732,7 +768,6 @@ private struct RoomBar: View {
 
     private func chip(_ room: ChatSession.OneRoom, proxy: ScrollViewProxy) -> some View {
         let selected = room.id == open
-        let count = unread(room.id)
         return Button { tap(room.id, proxy: proxy) } label: {
             PillLayout(unfolded: selected ? 1 : 0, closed: inactiveWidth, open: openWidth(room.id),
                        label: revealWidth(room), height: Self.height) {
@@ -740,9 +775,9 @@ private struct RoomBar: View {
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 26)
                     .overlay(alignment: .topTrailing) {
-                        if !selected && count > 0 {
-                            Circle().fill(Theme.teal)
-                                .frame(width: 7, height: 7)
+                        // A closed pill has room for the dot only; VoiceOver says the mentions.
+                        if !selected && hasNews(room.id) {
+                            NewsMark(mark: .dot, dot: 7)
                                 .offset(x: 3, y: -2)
                                 .transition(.opacity)
                         }
@@ -753,9 +788,9 @@ private struct RoomBar: View {
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    // The count stays whole; the name gives way.
-                    if RoomBadge.shows(count: count, mention: mentions(room.id) > 0, look: .pill) {
-                        RoomBadge(count: count, mention: mentions(room.id) > 0, look: .pill).fixedSize().layoutPriority(1)
+                    // The mark stays whole; the name gives way.
+                    if hasNews(room.id) {
+                        NewsMark(mark: mark(room.id), font: 12, dot: Self.dotSize).fixedSize().layoutPriority(1)
                     }
                 }
                 .accessibilityHidden(true)
@@ -767,16 +802,60 @@ private struct RoomBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions(room.id) > 0 ? ", Erwähnung" : "") : room.name)
+        .accessibilityLabel(NewsMark.spoken(room.name, mark(room.id)))
         // The open pill is the screen's heading now that the title above it is gone.
         .accessibilityAddTraits(selected ? [.isSelected, .isButton, .isHeader] : .isButton)
         .accessibilityIdentifier("one-room")
     }
 }
 
+/// The room bar's hold, which brings up the lens. UIKit's long press, not SwiftUI's: a
+/// `LongPressGesture` followed by a `DragGesture` on the row kept the scroll view from ever
+/// scrolling, so rooms past the edge could not be reached (ios#509). This one gives up once the
+/// finger moves before the hold is over, and the row scrolls; after the hold it has the finger alone.
+private struct LensHold: UIGestureRecognizerRepresentable {
+    let isOn: Bool
+    /// The hold's state, and where the finger is along the row, also when the row is scrolled.
+    let handle: (UIGestureRecognizer.State, CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.delegate = context.coordinator
+        press.minimumPressDuration = 0.25
+        press.isEnabled = isOn
+        return press
+    }
+
+    func updateUIGestureRecognizer(_ press: UILongPressGestureRecognizer, context: Context) {
+        // Only on a change: setting it ends a hold under way.
+        if press.isEnabled != isOn { press.isEnabled = isOn }
+    }
+
+    func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
+        handle(press.state, context.converter.localLocation.x)
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Beside the pill's own button, which has the touch as well: without this the hold never
+        /// begins. Never beside the scrolling.
+        func gestureRecognizer(_ press: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer)
+        }
+
+        /// The row scrolls only once the hold has given up, so a drag after the hold moves the lens.
+        func gestureRecognizer(_ press: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
+    }
+}
+
 /// A pill: its icon and, beside it, its label, both laid out anew on every frame from one value,
-/// `unfolded` (0 closed, 1 open), which the pill's spring moves (2026-12-07: "how and when the
-/// text appears makes no sense yet"). The pill's width and the label's room come from it
+/// `unfolded` (0 closed, 1 open), which the pill's spring moves (2026-12-07: before, the
+/// text appeared at the wrong moment). The pill's width and the label's room come from it
 /// together, so the old pill's label folds away while the new one's unfolds, with the widths;
 /// the text fades in whole over the last 30 % only, never before the pill has room for it. (An
 /// implicit width animation next to a per-frame label slot drifted apart: the label slid over the
@@ -820,11 +899,11 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
 
 
 
-/// The glass band behind the status bar and the room pills (#225). Testers, 2026-12-08 (#257):
-/// "Mehr Transparenz beim Glas hinter den Pills. Das Glas soll auch weiter nach unten gehen.
-/// Nicht an den Pills enden." So a thin material, which lets the messages show through, fully
-/// there only behind the status bar, thinning over the pills and fading out `fadeBelow` under
-/// them instead of ending at their lower edge. Reduce Transparency turns the material solid.
+/// The glass band behind the status bar and the room pills (#225). Testers asked for more
+/// transparency behind the pills, and for glass that goes on below them (#257, 2026-12-08).
+/// So a thin material, which lets the messages show through, fully there only behind the status
+/// bar, thinning over the pills and fading out `fadeBelow` under them instead of ending at their
+/// lower edge. Reduce Transparency turns the material solid.
 struct RoomBarGlass: View {
     /// How far below the pill row the band fades out.
     static let fadeBelow: CGFloat = 48
@@ -893,7 +972,8 @@ private struct PillSurface: ViewModifier {
     }
 }
 
-/// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material.
+/// The surface of a round button without a bar, such as the back button: Liquid Glass like the pills
+/// (iOS 26), else thin material.
 struct BackButtonSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
@@ -910,6 +990,9 @@ struct BackButtonSurface: ViewModifier {
 /// turns the system's interactive pop off with a hidden bar; this turns it back on while the
 /// room is on screen and gives the old delegate back when it leaves. It replaced a strip at the
 /// left edge that closed the room after 60 pt without following the finger (2026-12-07).
+/// In an iPad card the system's edge pan never starts: it counts from the window's edge, where the
+/// room list stands. There the system's content pop does it, for a touch at the card's own left edge
+/// only, so a swipe further in stays the message's ("Zitieren").
 struct InteractiveBackSwipe: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
@@ -917,6 +1000,12 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
     final class Controller: UIViewController, UIGestureRecognizerDelegate {
         private weak var navigation: UINavigationController?
         private weak var previousDelegate: UIGestureRecognizerDelegate?
+        /// The content pop while a card has it, and how it was before.
+        private weak var cardPop: UIGestureRecognizer?
+        private weak var previousCardDelegate: UIGestureRecognizerDelegate?
+        private var cardPopWasEnabled = false
+        /// How far from a card's left edge the swipe back may start.
+        private static let cardEdge: CGFloat = 24
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
@@ -930,6 +1019,11 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
 
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
+            if let cardPop, cardPop.delegate === self {
+                cardPop.delegate = previousCardDelegate
+                cardPop.isEnabled = cardPopWasEnabled
+            }
+            cardPop = nil
             guard let pop = navigation?.interactivePopGestureRecognizer, pop.delegate === self else { return }
             pop.delegate = previousDelegate
         }
@@ -942,6 +1036,25 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
             }
             pop.isEnabled = true
             self.navigation = navigation
+            if #available(iOS 26.0, *), isInCard(navigation), let content = navigation.interactiveContentPopGestureRecognizer {
+                if content.delegate !== self {
+                    previousCardDelegate = content.delegate
+                    cardPopWasEnabled = content.isEnabled
+                    content.delegate = self
+                }
+                content.isEnabled = true
+                cardPop = content
+            }
+        }
+
+        /// The stack stands away from the window's left edge.
+        private func isInCard(_ navigation: UINavigationController) -> Bool {
+            navigation.view.window != nil && navigation.view.convert(navigation.view.bounds, to: nil).minX > 1
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === cardPop, let view = navigation?.view else { return true }
+            return touch.location(in: view).x < Self.cardEdge
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -951,7 +1064,7 @@ struct InteractiveBackSwipe: UIViewControllerRepresentable {
         /// The edge swipe wins over the timeline's own pans (a reply swipe starts further in).
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            gestureRecognizer === navigation?.interactivePopGestureRecognizer
+            gestureRecognizer === navigation?.interactivePopGestureRecognizer || gestureRecognizer === cardPop
         }
     }
 }

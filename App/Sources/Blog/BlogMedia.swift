@@ -21,7 +21,15 @@ enum BlogMedia {
 
     /// Reports every play of an audio or video element, in the page and its frames. A video
     /// also reports what the app's video page needs: its captions, picture, title and size.
+    ///
+    /// **The headline of the article a player stands in**, for its title: the blog's front page is a
+    /// list of whole articles, each with an `h1`, so the page's first one is the newest article's
+    /// (hub#176). A player outside every article has the page's.
     static let script = WKUserScript(source: """
+    window.__ipbHeadline = function (media) {
+      var article = media.closest ? media.closest('article') : null;
+      return (article && article.querySelector('h1')) || document.querySelector('h1');
+    };
     window.__ipbPlayed = function (media, tap) {
       var src = media.currentSrc || media.src || '';
       if (!src) { var source = media.querySelector('source'); if (source) src = source.src; }
@@ -34,7 +42,10 @@ enum BlogMedia {
         });
         var figure = media.closest ? media.closest('figure') : null;
         var caption = figure ? figure.querySelector('figcaption') : null;
-        var h1 = document.querySelector('h1');
+        var h1 = window.__ipbHeadline(media);
+        // In a list the headline links to the article; on the article's own page it does not.
+        var link = h1 ? h1.querySelector('a[href]') : null;
+        message.article = link ? link.href : '';
         message.video = true;
         message.tracks = tracks;
         message.poster = media.poster || '';
@@ -135,8 +146,9 @@ enum BlogMedia {
         let width = (message["width"] as? NSNumber)?.intValue ?? 0
         let height = (message["height"] as? NSNumber)?.intValue ?? 0
         let title = (message["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Video"
-        return Episode(articleVideo: url, title: title, article: article, poster: absolute(message["poster"]),
-                       captions: captions, durationS: seconds.isFinite && seconds > 0 ? Int(seconds.rounded()) : nil,
+        // Its comments are its own article's, also when it was opened from the list (hub#176).
+        return Episode(articleVideo: url, title: title, article: absolute(message["article"]) ?? article,
+                       poster: absolute(message["poster"]), captions: captions, durationS: seconds.isFinite && seconds > 0 ? Int(seconds.rounded()) : nil,
                        width: width > 0 ? width : nil, height: height > 0 ? height : nil)
     }
 

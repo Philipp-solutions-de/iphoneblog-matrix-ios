@@ -1,0 +1,24 @@
+--- a/ElementX/Sources/Screens/FilePreviewScreen/TimelineMediaPreviewViewModel.swift
++++ b/ElementX/Sources/Screens/FilePreviewScreen/TimelineMediaPreviewViewModel.swift
+@@ -77,6 +77,13 @@
+                 state.dataSource.paginationState = paginationState
+                 paginateIfNeeded()
+             }
++            .store(in: &cancellables)
++        
++        // iphoneblog: an ask the timeline held back is asked again (Shim/ChatPageRequest).
++        timelineViewModel.context.$viewState.map(\.timelineState.pageChecks)
++            .removeDuplicates()
++            .dropFirst()
++            .sink { [weak self] _ in self?.paginateIfNeeded() }
+             .store(in: &cancellables)
+     }
+     
+@@ -223,6 +230,7 @@
+     }
+     
+     private func rebuildCurrentItemActions() {
++        state.asksReason = !ChatConversations.contains(timelineViewModel.context.viewState.roomID) // iphoneblog: hub#234
+         let timelineContext = timelineViewModel.context
+         state.currentItemActions = state.currentItem.mediaItem.flatMap { mediaItem in
+             TimelineItemMenuActionProvider(timelineItem: mediaItem.timelineItem,

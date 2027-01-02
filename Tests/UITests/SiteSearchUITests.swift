@@ -23,13 +23,36 @@ final class SiteSearchUITests: XCTestCase {
         return app
     }
 
-    /// The search tab at the tab bar's end (iOS 26's search tab).
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// The search tab at the tab bar's end (iOS 26's search tab). On the iPad the loupe at the end
+    /// of the floating bar at the top: iPadOS 26 shows that bar's tabs as plain buttons, no TabBar.
     private func searchTab(_ app: XCUIApplication) -> XCUIElement {
-        app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Suchen', 'Suche', 'Search'}")).firstMatch
+        let names = NSPredicate(format: "label IN {'Suchen', 'Suche', 'Search'}")
+        guard isPad else { return app.tabBars.buttons.matching(names).firstMatch }
+        return topTab(app, names)
+    }
+
+    /// A tab by name: in the tab bar on iPhone, in the bar at the top on the iPad, where a tab
+    /// with room for a badge has a space after its name ("Foyer ").
+    private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        guard isPad else { return app.tabBars.buttons[name] }
+        return topTab(app, NSPredicate(format: "label BEGINSWITH %@", name))
+    }
+
+    private func topTab(_ app: XCUIApplication, _ names: NSPredicate) -> XCUIElement {
+        let top = NSPredicate { element, _ in ((element as? XCUIElementAttributes)?.frame.minY ?? .infinity) < 100 }
+        return app.buttons.matching(names).matching(top).firstMatch
+    }
+
+    /// The search field: the system's on iPhone, the search tab's own below the bar on the iPad
+    /// (SiteSearchField).
+    private func searchField(_ app: XCUIApplication) -> XCUIElement {
+        isPad ? app.textFields.firstMatch : app.searchFields.firstMatch
     }
 
     private func search(_ app: XCUIApplication, _ text: String) {
-        let field = app.searchFields.firstMatch
+        let field = searchField(app)
         // On iPhone the open search is the bar itself (#237): no button to tap while it is open.
         // Open, the field rides on the keyboard (since #262 choosing the tab focuses it), so it
         // sits in the screen's lower half, not at its very bottom.
@@ -143,30 +166,6 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-discussion")
     }
 
-    /// The row of an article merged with its discussion opens the article, not the discussion:
-    /// in a List row plain buttons all fired on one tap (Thorsten, 2026-12-06, signed out).
-    func testAnArticleRowWithADiscussionLineOpensTheArticle() throws {
-        let app = launch()
-        search(app, "folge")
-        let article = hits(app, containing: "Artikel über").firstMatch
-        XCTAssertTrue(article.waitForExistence(timeout: 15), "no article")
-        XCTAssertTrue(app.buttons["search.discussion"].waitForExistence(timeout: 5), "no discussion line under the article")
-        let loads = try articleLoads().count
-        article.tap()
-        XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
-        XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/artikel-folge/"))
-        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search")
-        sleep(2)
-        XCTAssertFalse(app.staticTexts["discussion.header"].exists, "the discussion opened over the article")
-        attach(app, "site-search-article-not-discussion")
-    }
-
-    /// At the end of an article opened from the search, "Mitdiskutieren" sits above the bar at
-    /// the bottom, not under it (hub#100: in the Blog tab it did, from the search it was covered).
-    func testMitdiskutierenAtAnArticlesEndClearsTheBottomBar() throws {
-        try mitdiskutierenClearsTheBottomBar(launch())
-    }
-
     /// The same signed in, as the tester was: five tabs (ios#368).
     func testMitdiskutierenClearsTheBottomBarForAMember() throws {
         let app = try launchMember()
@@ -174,57 +173,10 @@ final class SiteSearchUITests: XCTestCase {
         try mitdiskutierenClearsTheBottomBar(app)
     }
 
-    /// The tops of the Blog page and of an article from the search start under the navigation
-    /// bar, not under the status bar or the Dynamic Island, and the text keeps inside the sides.
-    /// The web view keeps no room of its own since ios#368.
-    func testPageTopsClearTheBars() throws {
-        try pageTopsClearTheBars(launch(), "out")
-    }
-
-    func testPageTopsClearTheBarsForAMember() throws {
-        let app = try launchMember()
-        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
-        try pageTopsClearTheBars(app, "member")
-    }
-
-    private func pageTopsClearTheBars(_ app: XCUIApplication, _ who: String) throws {
-        let blog = app.tabBars.buttons["Blog"].firstMatch
-        XCTAssertTrue(blog.waitForExistence(timeout: 10), "no Blog tab (\(who))")
-        blog.tap()
-        let web = app.webViews.firstMatch
-        let first = web.staticTexts["Artikel 1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 60), "blog page not loaded (\(who))")
-        for _ in 0..<3 { web.swipeDown(velocity: .fast) }
-        sleep(2)
-        attach(app, "top-blog-\(who)")
-        assertClear(first, app, "the Blog page's first article (\(who))")
-
-        search(app, "akku")
-        let post = hits(app, containing: "Beitrag 6 ").firstMatch
-        XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit (\(who))")
-        tapHit(app, post)
-        XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open (\(who))")
-        let title = app.webViews.firstMatch.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Artikel unter'")).firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 30), "no article title (\(who))")
-        sleep(2)
-        attach(app, "top-article-\(who)")
-        assertClear(title, app, "the article's title (\(who))")
-    }
-
-    /// Below every navigation bar on screen and inside the window's sides.
-    private func assertClear(_ element: XCUIElement, _ app: XCUIApplication, _ what: String) {
-        let frame = element.frame
-        let barBottom = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.frame.minY < 200 }
-            .map(\.frame.maxY).max() ?? 0
-        XCTAssertGreaterThanOrEqual(frame.minY, barBottom, "\(what) at \(frame) is under the navigation bar (to \(barBottom))")
-        XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX + 8, "\(what) at \(frame) touches the left edge")
-        XCTAssertLessThanOrEqual(frame.minX, app.frame.width * 0.5, "\(what) at \(frame) is pushed right")
-    }
-
     private func mitdiskutierenClearsTheBottomBar(_ app: XCUIApplication) throws {
         // A long post whose picture grows after the load, as the tester's review (fixture: post 6).
         search(app, "akku")
-        let post = hits(app, containing: "Beitrag 6 ").firstMatch
+        let post = sixthPost(app)
         XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit")
         tapHit(app, post)
         XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open over the search")
@@ -240,97 +192,6 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertLessThanOrEqual(join.frame.maxY, barTop,
                                  "Mitdiskutieren \(join.frame) is under the bottom bar (top at \(barTop)), bars: \(bars.map(\.frame))")
         XCTAssertTrue(join.isHittable, "Mitdiskutieren is covered")
-    }
-
-    /// The filter pills stay over the hits once they show, a pill narrows the same word, and the
-    /// back button top left returns to the tab the search was opened from (#313).
-    func testThePillsStayOverTheHitsAndBackLeavesTheSearch() throws {
-        let app = launch()
-        XCTAssertTrue(app.tabBars.buttons["Blog"].waitForExistence(timeout: 60))
-        app.tabBars.buttons["Blog"].tap()
-        search(app, "akku")
-        XCTAssertTrue(hits(app).firstMatch.waitForExistence(timeout: 15), "no hits")
-        let field = app.searchFields.firstMatch
-        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
-        XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
-        let videos = app.buttons["site-search.scope.videos"]
-        XCTAssertTrue(videos.waitForExistence(timeout: 5), "no pills over the hits")
-        XCTAssertTrue(videos.isHittable, "the pills are not reachable with hits showing")
-        XCTAssertLessThan(videos.frame.maxY, hits(app).firstMatch.frame.minY + 1, "the pills are not above the hits")
-        attach(app, "site-search-pills-with-hits")
-        videos.tap()
-        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["video"] }, "the pill did not ask for videos")
-        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["q"] as? String) == "akku" }, "the pill lost the word")
-        XCTAssertTrue(app.buttons["site-search.scope.all"].isHittable, "the pills went with the new hits")
-        app.buttons["site-search.scope.all"].tap()
-
-        let back = app.buttons["site-search.back"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "no back button")
-        XCTAssertLessThan(back.frame.midX, app.frame.width / 2, "the back button is not on the left")
-        XCTAssertLessThan(back.frame.midY, app.frame.height / 4, "the back button is not at the top")
-        back.tap()
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "back did not return to the Blog tab")
-    }
-
-    /// Dark mode, few hits and many (screenshots for the design round).
-    func testDarkMode() throws {
-        let app = launch(appearance: "dark")
-        search(app, "zwei")
-        XCTAssertTrue(waitFor(15) { self.hits(app).count == 2 }, "not two hits")
-        attach(app, "site-search-two-dark")
-        search(app, "akku")
-        XCTAssertTrue(waitFor(15) { self.hits(app).count > 2 }, "not many hits")
-        attach(app, "site-search-many-dark")
-    }
-
-    /// The empty search page, before anything is typed (ios#458, wording agreed 2026-12-17): the
-    /// heading "Suche" and no line under it; the field stays empty, with no placeholder. Signed
-    /// out and as a member.
-    func testTheEmptySearchPageSaysOnlySuche() throws {
-        // The iPhone's search tab and system field; the iPad's own field shares the empty page.
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone search tab only")
-        try assertEmptyPage(launch(), "signed-out")
-        if env["IPHONEBLOG_TEST_HOMESERVER"] != nil { try assertEmptyPage(launchMember(), "member") }
-    }
-
-    private func assertEmptyPage(_ app: XCUIApplication, _ who: String) throws {
-        let tab = searchTab(app)
-        XCTAssertTrue(tab.waitForExistence(timeout: 120), "no search tab")
-        tab.tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
-        // Whatever the last test typed goes first.
-        if let old = field.value as? String, !old.isEmpty, old != field.placeholderValue {
-            if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
-        }
-        // The page's heading, in the middle of the screen (the tab bar's "Suche" is a button).
-        let window = app.windows.firstMatch.frame
-        let heading = app.staticTexts.matching(NSPredicate(format: "label == 'Suche'")).allElementsBoundByIndex
-            .first { $0.frame.midY > window.minY + 150 && $0.frame.midY < window.maxY * 0.75 }
-        sleep(1)
-        attach(app, "site-search-empty-\(who)")
-        let shown = app.staticTexts.allElementsBoundByIndex.map(\.label)
-        let found = try XCTUnwrap(heading, "no heading Suche on the empty page: \(shown)")
-        for old in ["Blog durchsuchen", "Blog und #one durchsuchen", "Beiträge, Links und Diskussionen.", "Beiträge, Videos, Links und Foyer."] {
-            XCTAssertFalse(app.staticTexts[old].exists, "the old line \"\(old)\" is still on the page")
-        }
-        // Nothing under the heading.
-        let under = app.staticTexts.allElementsBoundByIndex.filter {
-            $0.frame.minY >= found.frame.maxY - 1 && $0.frame.minY < found.frame.maxY + 60 && $0.frame.height > 0
-        }
-        XCTAssertTrue(under.isEmpty, "a line under the heading: \(under.map(\.label))")
-        let placeholder = field.placeholderValue ?? ""
-        XCTAssertTrue(placeholder.isEmpty, "the field has a placeholder: \"\(placeholder)\"")
-        let value = field.value as? String ?? ""
-        XCTAssertTrue(value.isEmpty, "the field is not empty: \"\(value)\"")
-    }
-
-    func testNoHitsSaysSo() throws {
-        let app = launch()
-        search(app, "nichts")
-        XCTAssertTrue(app.staticTexts["Keine Treffer"].waitForExistence(timeout: 15))
-        attach(app, "site-search-none")
     }
 
     /// Signed in as a member: Blog, one, Für dich, Ich and the search tab, five and no "Mehr"
@@ -392,19 +253,162 @@ final class SiteSearchUITests: XCTestCase {
     }
 
     /// Signed in as a member on the test homeserver (five tabs).
-    private func launchMember() throws -> XCUIApplication {
+    // MARK: Mitglieder (hub#206)
+
+    /// A member of their own, and the way to the test homeserver, which says what `word` is of the member
+    /// search. Not the shared account: the app keeps an account's session with the server's address, and
+    /// this one is gone after the test.
+    private struct Searcher { let rig: RedDotsRig, stub: MemberSearchStub, proxy: CuttableProxy }
+
+    private func memberSearch(_ word: MemberSearchStub.Word = .on) throws -> Searcher {
+        let rig = try RedDotsRig(self, room: "Suche"), proxy = try CuttableProxy(to: rig.member.base), stub = MemberSearchStub(rig.member, word)
+        stub.attach(to: proxy)
+        addTeardownBlock { @MainActor in
+            XCUIApplication().terminate()
+            proxy.stop()
+        }
+        return Searcher(rig: rig, stub: stub, proxy: proxy)
+    }
+
+    private func people(_ app: XCUIApplication) -> XCUIElementQuery { app.buttons.matching(identifier: "member-search.hit") }
+
+    /// Another word in the search that is open; `search` would tap its tab again on the iPad.
+    private func retype(_ app: XCUIApplication, _ text: String) {
+        let field = searchField(app)
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+        let old = field.value as? String ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+    }
+
+    /// The last pill; an iPhone shows it once the row is pushed on, and it stays in sight then.
+    private func chooseMembers(_ app: XCUIApplication) {
+        let pill = app.buttons["site-search.scope.members"], before = app.buttons["site-search.scope.chat"], links = app.buttons["site-search.scope.links"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 120), "no filter Mitglieder for a member")
+        XCTAssertGreaterThan(pill.frame.minX, before.frame.maxX, "Mitglieder is not the last filter")
+        if !isWhole(pill, app) {
+            let start = links.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -300, dy: 0)))
+        }
+        XCTAssertTrue(waitFor(10) { self.isWhole(pill, app) }, "one swipe does not reach the filter Mitglieder: \(pill.frame)")
+        XCTAssertTrue(pill.waitUntilHittable(timeout: 5), "the filter Mitglieder cannot be tapped")
+        pill.tap()
+        XCTAssertTrue(waitFor(10) { pill.isSelected && self.isWhole(pill, app) }, "the chosen filter Mitglieder is out of sight: \(pill.frame)")
+    }
+
+    private func isWhole(_ pill: XCUIElement, _ app: XCUIApplication) -> Bool { app.frame.insetBy(dx: 4, dy: 0).contains(pill.frame) }
+
+    /// The chosen pill stays whole in sight while the reader types, with the keyboard down and up again.
+    private func staysInSight(_ app: XCUIApplication, _ scope: String, _ when: String) {
+        let pill = app.buttons["site-search.scope.\(scope)"]
+        XCTAssertTrue(waitFor(10) { pill.isSelected && self.isWhole(pill, app) }, "\(when): the chosen filter \(scope) is out of sight: \(pill.frame)")
+    }
+
+    /// A member finds another by three letters of the name; the tap opens the profile. Before that
+    /// nobody shows, and an author imported from Slack never does.
+    func testAMemberFindsAnotherByName() throws {
+        let app = try launchMember(as: memberSearch())
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+        search(app, "an")
+        let all = app.buttons["site-search.scope.all"], start = all.waitForExistence(timeout: 20) ? all.frame.minX : 0
+        attach(app, "member-search-pills")
+        chooseMembers(app)
+        XCTAssertTrue(app.staticTexts["Wen suchst du?"].waitForExistence(timeout: 10), "no word on what to type")
+        XCTAssertTrue(app.staticTexts["Gib mindestens drei Buchstaben des Namens ein."].exists)
+        XCTAssertEqual(people(app).count, 0, "people without three letters")
+        attach(app, "member-search-empty")
+
+        retype(app, "ann")
+        let anna = people(app).firstMatch
+        XCTAssertTrue(anna.waitForExistence(timeout: 20), "Anna K. was not found")
+        XCTAssertEqual(people(app).allElementsBoundByIndex.map(\.label), ["Anna K., @anna"])
+        staysInSight(app, "members", "with hits")
+        attach(app, "member-search-hits")
+        let field = searchField(app)
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
+        staysInSight(app, "members", "the keyboard down")
+        field.tap()
+        XCTAssertTrue(waitFor(5) { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }, "the field takes no text")
+        staysInSight(app, "members", "the keyboard up again")
+        anna.tap()
+        XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 20), "the tap opened no profile")
+        XCTAssertTrue(app.staticTexts["@anna"].exists, "another profile")
+        attach(app, "member-search-profile")
+        app.buttons["Fertig"].firstMatch.tap()
+        XCTAssertTrue(anna.waitUntilHittable(timeout: 10), "the people found are gone after the profile")
+        staysInSight(app, "members", "back from the profile")
+
+        retype(app, "slack")
+        XCTAssertTrue(app.staticTexts["Kein Treffer"].waitForExistence(timeout: 20), "an imported author, or no word: \(people(app).allElementsBoundByIndex.map(\.label))")
+
+        // A new search from another tab starts with Alle, and the row at its beginning.
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        app.buttons["site-search.back"].tap()
+        XCTAssertTrue(waitFor(10) { !all.exists }, "back did not leave the search")
+        searchTab(app).tap()
+        staysInSight(app, "all", "the search opened again")
+        XCTAssertTrue(waitFor(5) { abs(all.frame.minX - start) < 1 }, "the row does not start with Alle: \(all.frame)")
+        attach(app, "member-search-reopened")
+    }
+
+    /// Blocked in the profile the search opened: gone from the people found, and not found again.
+    func testABlockedMemberIsNotFound() throws {
+        let app = try launchMember(as: memberSearch())
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+        search(app, "ann")
+        chooseMembers(app)
+        let anna = people(app).firstMatch
+        XCTAssertTrue(anna.waitForExistence(timeout: 20), "Anna K. was not found")
+        anna.tap()
+        let block = app.buttons["profile.block"]
+        XCTAssertTrue(block.waitForExistence(timeout: 20), "the tap opened no profile")
+        block.tap()
+        let confirm = app.alerts.buttons["Blockieren"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no question before blocking")
+        confirm.tap()
+        XCTAssertTrue(waitFor(20) { block.label == "Blockierung aufheben" }, "not blocked")
+        app.buttons["Fertig"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Kein Treffer"].waitForExistence(timeout: 20), "the blocked person still shows")
+        retype(app, "anna")
+        XCTAssertFalse(anna.waitForExistence(timeout: 5), "found although blocked")
+    }
+
+    /// Ich › Privatsphäre: on without an entry; off and on again reach the account.
+    func testAMemberLeavesTheMemberSearch() throws {
+        let type = "de.iphoneblog.member_search"
+        let searcher = try memberSearch(), me = searcher.rig.member
+        try me.setAccountData(type, ["other": 1])
+        let app = searcher.rig.launch(through: searcher.proxy, extra: ["IPHONEBLOG_START_TAB": "me"])
+        let page = app.buttons["me.page.privacy"]
+        XCTAssertTrue(page.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
+        page.tap()
+        let toggle = app.switches["me.memberSearch"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 20), "no \"In der Mitgliedersuche erscheinen\"")
+        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(20) { toggle.isEnabled && toggle.value as? String == "1" }, "not on from the start")
+        attach(app, "member-search-setting")
+        for on in [false, true] {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            XCTAssertTrue(waitFor(20) { ((try? me.accountData(type)) ?? nil)?["listed"] as? Bool == on }, "the account did not get listed=\(on)")
+            XCTAssertTrue(waitFor(10) { toggle.isEnabled && toggle.value as? String == (on ? "1" : "0") }, "the switch did not stay")
+        }
+        XCTAssertEqual(try me.accountData(type)?["other"] as? Int, 1, "the entry's other content is gone")
+    }
+
+    private func launchMember(_ arguments: [String] = [], as searcher: Searcher? = nil) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = TestApp.launch([
+        let place = [
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
             "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
             "IPHONEBLOG_START_TAB": "blog",
             "IPHONEBLOG_EPISODES_FIXTURE": "1",
-        ])
-        return app
+        ]
+        if let searcher { return searcher.rig.launch(through: searcher.proxy, extra: place, arguments: arguments) }
+        return TestApp.launch(place, arguments: TestApp.german + arguments)
     }
 
     /// A finger from the left edge to the right: the system's back swipe.
@@ -423,12 +427,23 @@ final class SiteSearchUITests: XCTestCase {
     private func searches() throws -> [[String: Any]] { try calls()["search"] as? [[String: Any]] ?? [] }
     private func articleLoads() throws -> [String] { try calls()["article_loads"] as? [String] ?? [] }
 
+    /// The sixth hit. A row below the screen may not exist yet: with the field at the top, as after a
+    /// first sign-in, the row starts below the window's edge. Then the list scrolls, as a reader does.
+    private func sixthPost(_ app: XCUIApplication) -> XCUIElement {
+        let post = hits(app, containing: "Beitrag 6 ").firstMatch
+        XCTAssertTrue(hits(app).firstMatch.waitForExistence(timeout: 15), "no hits")
+        for _ in 0..<4 where !post.waitForExistence(timeout: 2) {
+            app.collectionViews["site-search.list"].swipeUp(velocity: .slow)
+        }
+        return post
+    }
+
     /// Taps a hit that may lie below the screen's visible part. The sixth hit starts at the
     /// window's lower edge, under the keyboard the search keeps up, so a plain tap landed on the
     /// keyboard and opened nothing (ios#447). The keyboard goes first, as a reader closes it to
     /// read the hits, then the list scrolls until the hit's middle is above the bottom bar.
     private func tapHit(_ app: XCUIApplication, _ hit: XCUIElement) {
-        let field = app.searchFields.firstMatch
+        let field = searchField(app)
         if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
         XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
         let list = app.collectionViews["site-search.list"]

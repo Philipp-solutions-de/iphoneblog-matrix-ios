@@ -7,8 +7,8 @@ import XCTest
 final class ArticleReadsTests: XCTestCase {
     private typealias Rules = ArticleReads
 
-    private func article(_ id: String, ts: Int64, link: String? = nil) -> ArticleReads.Article {
-        ArticleReads.Article(id: id, ts: ts, key: link.flatMap(URL.init(string:)).map(DiscussionStore.key(for:)))
+    private func article(_ id: String, ts: Int64, link: String? = nil, quiet: Bool = false) -> ArticleReads.Article {
+        ArticleReads.Article(id: id, ts: ts, key: link.flatMap(URL.init(string:)).map(DiscussionStore.key(for:)), quiet: quiet)
     }
 
     // MARK: Format
@@ -76,6 +76,73 @@ final class ArticleReadsTests: XCTestCase {
         XCTAssertNil(Rules.newUpTo(newestFirst: [], read: []))
     }
 
+    // MARK: Quiet posts (hub#166), the same cases as chat-web's test/articlereads.test.ts
+
+    private func isQuiet(_ json: String) throws -> Bool {
+        Rules.isQuiet(try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]))
+    }
+
+    func testQuietIsOnlyAPostThatMentionsAndNotTheRoom() throws {
+        XCTAssertTrue(try isQuiet(#"{"m.mentions": {}}"#))
+        XCTAssertTrue(try isQuiet(#"{"m.mentions": {"user_ids": ["@a:localhost"]}}"#))
+        XCTAssertTrue(try isQuiet(#"{"m.mentions": {"room": "true"}}"#))
+        XCTAssertTrue(try isQuiet(#"{"m.mentions": {"room": 1}}"#))
+        XCTAssertFalse(try isQuiet(#"{"m.mentions": {"room": true}}"#))
+        // No field, or junk: counted as announced, as before the rule.
+        for json in ["{}", #"{"m.mentions": null}"#, #"{"m.mentions": 1}"#, #"{"m.mentions": []}"#] {
+            XCTAssertFalse(try isQuiet(json), json)
+        }
+    }
+
+    func testTheEventSaysWhetherItIsQuiet() {
+        func event(_ content: [String: Any]) -> [String: Any] {
+            ["event_id": "$a", "origin_server_ts": 2_000,
+             "content": content.merging(["de.iphoneblog.article": ["title": "x"]]) { a, _ in a }]
+        }
+        XCTAssertEqual(Rules.article(event(["m.mentions": [String: Any]()]))?.quiet, true)
+        XCTAssertEqual(Rules.article(event(["m.mentions": ["room": true]]))?.quiet, false)
+        XCTAssertEqual(Rules.article(event([:]))?.quiet, false)
+    }
+
+    func testAPostWithoutTheFieldStaysAsItWas() {
+        let window = [article("$a", ts: 3_000)]
+        XCTAssertEqual(Rules.unread(window, read: []).map(\.id), ["$a"])
+        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: []))
+    }
+
+    func testAQuietPostBetweenTwoUnreadOnes() {
+        let window = [article("$c", ts: 4_000), article("$q", ts: 3_000, quiet: true), article("$a", ts: 2_000)]
+        XCTAssertEqual(Rules.unread(window, read: []).map(\.id), ["$c", "$a"], "the quiet one is not unread, both others are")
+        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: []), "up_to waits for the older one")
+        XCTAssertEqual(Rules.newUpTo(newestFirst: window, read: ["$a"])?.id, "$q")
+        XCTAssertEqual(Rules.pruned(["$a"], newestFirst: window, target: "$q"), [])
+        XCTAssertEqual(Rules.unread(window, read: ["$a"]).map(\.id), ["$c"])
+    }
+
+    func testAQuietPostAsTheNewest() {
+        let window = [article("$q", ts: 3_000, quiet: true), article("$a", ts: 2_000)]
+        XCTAssertEqual(Rules.unread(window, read: []).map(\.id), ["$a"])
+        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: []))
+        XCTAssertEqual(Rules.newUpTo(newestFirst: window, read: ["$a"])?.id, "$q")
+    }
+
+    /// As accounts have it today: `up_to` stands right before quiet posts, one of them opened.
+    func testUpToMovesPastQuietPosts() {
+        let window = [article("$q3", ts: 5_000, quiet: true), article("$a", ts: 4_000),
+                      article("$q2", ts: 3_000, quiet: true), article("$q1", ts: 2_000, quiet: true)]
+        XCTAssertEqual(Rules.newUpTo(newestFirst: window, read: ["$q2"])?.id, "$q2")
+        XCTAssertEqual(Rules.pruned(["$q2"], newestFirst: window, target: "$q2"), [])
+        XCTAssertEqual(Rules.unread(window, read: ["$q2"]).map(\.id), ["$a"])
+    }
+
+    /// The first count puts `up_to` on the newest article, a quiet one too: nothing is unread, and
+    /// the next announced article is new.
+    func testAfterAFirstCountOnAQuietPostTheNextArticleIsNew() {
+        XCTAssertEqual(Rules.unread([], read: []), [])
+        XCTAssertEqual(Rules.unread([article("$next", ts: 4_000)], read: []).map(\.id), ["$next"])
+        XCTAssertNil(Rules.newUpTo(newestFirst: [article("$next", ts: 4_000)], read: []))
+    }
+
     // MARK: Pruning
 
     func testIDsAtOrBeforeUpToLeaveRead() {
@@ -92,11 +159,11 @@ final class ArticleReadsTests: XCTestCase {
 
     private var times: [String: Int64] { ["$a": 1_500, "$b": 2_000, "$c": 3_000, "$d": 4_000] }
 
-    /// The newest card read gets the receipt, though older ones are unread: their dots stay,
+    /// The newest card read gets the receipt, though older ones are unread: they stay so,
     /// the receipt clears their notifications (Thorsten, 2026-12-15).
     func testReceiptGoesOnTheNewestArticleRead() {
         XCTAssertEqual(Rules.receiptTarget(read: ["$b", "$d"], times: times, current: 1_500), "$d")
-        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: ["$d"]), "the dots of a, b, c stay")
+        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: ["$d"]), "a, b, c stay unread")
     }
 
     func testReceiptNeverMovesBack() {

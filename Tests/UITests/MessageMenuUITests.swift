@@ -63,6 +63,14 @@ final class MessageMenuUITests: XCTestCase {
         XCTAssertTrue(text.waitForNonExistence(timeout: 10), "\"Fertig\" did not close the sheet")
     }
 
+    private static func icon(in element: XCUIElementSnapshot) -> XCUIElementSnapshot? {
+        for child in element.children {
+            if child.elementType == .image { return child }
+            if let found = icon(in: child) { return found }
+        }
+        return nil
+    }
+
     /// "Link kopieren" copies a readable link on the brand's chat host, not matrix.to; opened (as iOS
     /// hands over a universal link), a room message's link opens the room, a thread reply's link
     /// its thread.

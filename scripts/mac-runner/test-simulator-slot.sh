@@ -8,6 +8,10 @@
 # and scripts/homeserver.sh's profiles, all without a real simulator or Synapse.
 #   scripts/mac-runner/test-simulator-slot.sh
 set -uo pipefail
+# GitHub sets CI=true on every runner, and session_slot_take takes no slot in CI: the checks of
+# a session's slot then all failed there and passed on a Mac (2026-12-26 to 28). The one check of
+# the CI case sets CI=true itself.
+unset CI
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 pids=()
@@ -16,7 +20,7 @@ export SIMULATOR_SLOT="$tmp/slot" SIMULATOR_SLOT_NO_SHUTDOWN=1 GITHUB_JOB=test
 export SIMULATOR_SLOT_SHARED="$tmp/shared"   # none yet: own slots
 fails=0
 check() { # name, condition
-    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi
+    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); return 1; fi
 }
 # A stand-in for a job's Runner.Worker: a process that lives until it is killed.
 worker() { sleep 600 >/dev/null 2>&1 & pids+=($!); }
@@ -25,6 +29,25 @@ slot() { SLOT_WORKER_PID="$1" "$here/simulator-slot.sh" "$2"; }
 worker; a=$!; worker; b=$!; worker; c=$!
 slot "$a" take >/dev/null
 check "the first job takes the free slot" '[[ "$(cat "$SIMULATOR_SLOT/pid")" == "$a" ]]'
+
+# **Every job that boots a simulator takes a slot** (2026-12-29: the fallback of a helper's shard,
+# job test-helper-again, ran beside another shard on a Mac with one slot). A job with the test
+# shard's steps or a launch check of its own boots one.
+booting="$(python3 - "$here/../../.github/workflows" <<'PY'
+import pathlib, re, sys, yaml
+class L(yaml.SafeLoader): pass
+for f in sorted(pathlib.Path(sys.argv[1]).glob("*.yml")):
+    text = f.read_text()
+    for name, job in (yaml.load(text, L).get("jobs") or {}).items():
+        steps = " ".join(str(s.get("run", "")) for s in job.get("steps") or [] if isinstance(s, dict))
+        if re.search(r"build\.sh (launch-check|ui|test)\b|perf\.sh", steps):
+            print(name)
+PY
+)"
+slot_jobs="$(sed -n 's/^SLOT_JOBS="\(.*\)"$/\1/p' "$here/simulator-slot.sh")"
+for j in $booting; do
+    check "job $j boots a simulator and is in SLOT_JOBS" '[[ " $slot_jobs " == *" $j "* ]]'
+done
 
 out="$(GITHUB_JOB=build slot "$b" take)"
 check "a build job does not wait" '[[ "$out" == *"not needed"* && "$(cat "$SIMULATOR_SLOT/pid")" == "$a" ]]'
@@ -81,14 +104,29 @@ check "device: each slot records its own holder's simulator" '[[ "$(cat "$sh/2/d
 # build.sh's way (scripts/session-slot.sh): take the slot with no simulator yet, then name it
 # after the slot. Two runs at once get two slots and two names.
 session "$s1" give >/dev/null; session "$s2" give >/dev/null
-names="$(for i in 1 2; do bash -c '
+# `wait` with the two pids: on Ubuntu 26.04 a bare one in here never came back, it repeated
+# "wait: pid … is not a child of this shell" until the job's limit.
+names="$(runs=(); for i in 1 2; do bash -c '
     cd "$1" && . scripts/session-slot.sh
-    session_slot_take "" "test $2" 2>/dev/null
+    session_slot_take "" "test $2"
     session_slot_device "UDID-RUN-$2"
     echo "$SESSION_SLOT_NUMBER $(cat "$3/$SESSION_SLOT_NUMBER/device")"
-    sleep 3' run "$here/../.." "$i" "$sh" 2>/dev/null & done; wait)"
-check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]'
+    sleep 3' run "$here/../.." "$i" "$sh" 2>>"$tmp/two-runs.err" & runs+=($!); done; wait "${runs[@]}")"
+check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]' \
+    || { echo "     got: $(paste -sd , - <<<"$names")"; sed 's/^/     run: /' "$tmp/two-runs.err"; }
 check "two runs: both slots given back on exit" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
+# A live holder stays the holder for everyone who looks, at any time and in any language: one that
+# looked gone lost its slot, and two runs then shared a simulator.
+session "$s1" take >/dev/null
+lost=0
+for i in $(seq 1 40); do
+    l=C; (( i % 2 )) || l=de_DE.UTF-8
+    [[ "$(LC_ALL=$l "$here/simulator-slot.sh" status 2>/dev/null)" == *"2 held by $s1 "* ]] || lost=$((lost + 1))
+    sleep 0.05
+done
+check "a live holder never looks gone (40 looks, two languages)" '(( lost == 0 ))' || echo "     looked gone $lost times"
+echo "note: ps gave $(for i in $(seq 1 100); do LC_ALL=C ps -o lstart= -p "$s1"; sleep 0.02; done | sort -u | wc -l | tr -d ' ') different start time(s) for one process in 100 calls"
+session "$s1" give >/dev/null
 session "$s1" take >/dev/null; session "$s2" take >/dev/null
 session "$s3" take 2> "$tmp/s3.err" > /dev/null & waiter=$!
 sleep 7
@@ -127,6 +165,8 @@ if [[ "$2" == list ]]; then cat <<'JSON'
  "devicetypes": [{"name": "iPhone 17 Pro", "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"}],
  "devices": {
   "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+    {"name": "Thorsten iPhone 17 Pro", "udid": "UDID-272-OWNER", "isAvailable": true, "state": "Booted"},
+    {"name": "slotB iPhone 17 Pro Max", "udid": "UDID-272-OWNER-MAX", "isAvailable": true, "state": "Shutdown"},
     {"name": "iPhone 17 Pro (slot 2)", "udid": "UDID-272-SLOT2", "isAvailable": true}],
   "com.apple.CoreSimulator.SimRuntime.iOS-26-0": [
     {"name": "iPhone 17 Pro (slot 3)", "udid": "UDID-260-SLOT3", "isAvailable": true},
@@ -143,6 +183,22 @@ check "pick: one on an older runtime does not count; made on the newest" '[[ "$(
 rm -f "$tmp/creates"
 check "pick anywhere: perf's own simulator on any runtime, nothing made" '[[ "$(pick perf-iphone-17-pro "iPhone 17 Pro" anywhere)" == *" UDID-260-PERF" && ! -e "$tmp/creates" ]]'
 check "pick: an unknown type fails and makes nothing" '! pick "iPhone 99 (slot 2)" "iPhone 99" >/dev/null && [[ ! -e "$tmp/creates" ]]'
+
+# simulator_is_own: build.sh test resets only a slot's simulator, and in a slot only that one's.
+own() { PATH="$tmp/bin:$PATH" bash -c 'SESSION_SLOT_NUMBER="$2"; . "$1/scripts/simulator.sh"; simulator_is_own "$3"' own "$repo" "$@" 2>&1; }
+check "own: the held slot's simulator, and without a slot any slot's" 'own 2 UDID-272-SLOT2 && own "" UDID-260-SLOT3'
+check "own: not another slot's, not one of another name, not an unknown one" '! own 3 UDID-272-SLOT2 >/dev/null && [[ "$(own 2 UDID-260-PERF)" == *"perf-iphone-17-pro"*"not this run"* ]] && ! own "" UDID-260-PERF >/dev/null && ! own "" NONE >/dev/null'
+
+# The owner's two simulators: refused by udid and by name, before a slot is taken; any other passes.
+not_private() { PATH="$tmp/bin:$PATH" bash -c '. "$1/scripts/simulator.sh"; simulator_not_private "$2"' np "$repo" "$1" 2>/dev/null; }
+for d in UDID-272-OWNER udid-272-owner UDID-272-OWNER-MAX "Thorsten iPhone 17 Pro" "slotB iPhone 17 Pro Max" booted; do
+    check "private: $d is refused" '! not_private "$d"'
+done
+check "private: any other named one passes" 'not_private UDID-260-PERF && not_private "slotB iPad Pro 11" && not_private "iPhone 17 Pro (slot 2)"'
+for a in test ui integration launch-check; do for v in DEVICE=UDID-272-OWNER "DEVICE_NAME=slotB iPhone 17 Pro Max"; do
+    out="$(env PATH="$tmp/bin:$PATH" FAKE_LOG="$tmp/creates" "$v" bash "$repo/scripts/build.sh" "$a" 2>&1)"; status=$?
+    check "build.sh $a with $v stops before it takes a slot" '[[ "$status" == 1 && "$out" == *"owner'"'"'s own"* && "$out" != *"simulator slot:"* ]]'
+done; done
 
 # simulator_take: the slot first, then the name (simulator_pick stubbed: it echoes the name).
 take_run() { # what, type, udid, name, fallback, [anywhere] → "slot|name|device|recorded device"
@@ -165,9 +221,30 @@ check "take without a slot (CI): the fallback name, anywhere" '[[ "$out" == "|pe
 out="$(take_run "store" "iPhone 17 Pro Max" "" "" "iPhone 17 Pro Max" anywhere)"
 check "take in a slot: never anywhere, the slot's own on the newest runtime" '[[ "$out" == "2|iPhone 17 Pro Max (slot 2)|UDID[iPhone 17 Pro Max (slot 2)|]|"* ]]'
 # Two runs at once (build.sh and perf.sh, say): two slots, two simulators.
-names="$(TAKE_HOLD=3 take_run "ui" "iPhone 17 Pro" "" "" "iPhone 17 Pro" & TAKE_HOLD=3 take_run "perf" "iPhone 17 Pro" "" "" "perf-iphone-17-pro" anywhere & wait)"
+names="$(TAKE_HOLD=3 take_run "ui" "iPhone 17 Pro" "" "" "iPhone 17 Pro" & u=$!; TAKE_HOLD=3 take_run "perf" "iPhone 17 Pro" "" "" "perf-iphone-17-pro" anywhere & wait "$u" $!)"
 check "take: two runs at once, two slots and two simulators" '[[ "$(cut -d"|" -f1,2 <<<"$names" | sort | paste -sd , -)" == "2|iPhone 17 Pro (slot 2),3|iPhone 17 Pro (slot 3)" ]]'
 check "take: both slots given back" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
+
+# The keyboard tip: off on the simulator named, for build.sh and perf.sh from one place; perf.sh
+# turns it off once the boot has ended, never on a simulator PERF_DEVICE names.
+mkdir -p "$tmp/tip/scripts"   # with a bundle-id.sh of its own: CI checks out scripts/ only, no brand/
+printf '#!/bin/sh\necho test.app\n' > "$tmp/tip/scripts/bundle-id.sh"; chmod +x "$tmp/tip/scripts/bundle-id.sh"
+printf '#!/bin/sh\necho "$*" >> "$TIP_LOG"\n' > "$tmp/tip/xcrun"; chmod +x "$tmp/tip/xcrun"
+tip() { # shell code run after simulator.sh → the simctl calls, one per line
+    rm -f "$tmp/tip/log"; : > "$tmp/tip/log"
+    PATH="$tmp/tip:$PATH" TIP_LOG="$tmp/tip/log" bash -c 'set -euo pipefail; . "$1/scripts/simulator.sh"; cd "$2"; eval "$3"' tip "$repo" "$tmp/tip" "$1" >/dev/null 2>&1 || echo "failed"
+    cat "$tmp/tip/log"
+}
+tip_writes="simctl spawn U1 defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+simctl spawn U1 defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false"
+check "keyboard tip: both settings, on the simulator named" '[[ "$(tip "keyboard_tip_off U1")" == "$tip_writes" ]]'
+clean="$(sed -n '/^clean_simulator() {/,/^}/p' "$repo/scripts/perf.sh")"
+out="$(tip "$clean"$'\n''device=U1; clean_simulator')"
+check "perf.sh: waits for the boot first, the tip off last" '[[ "$(head -1 <<<"$out")" == "simctl bootstatus U1 -b" && "$(tail -2 <<<"$out")" == "$tip_writes" && "$out" == *"simctl keychain U1 reset"* ]]'
+out="$(tip "$clean"$'\n''device=U1 PERF_DEVICE=U1; clean_simulator')"
+check "perf.sh with PERF_DEVICE: no setting and no keychain touched" '[[ "$out" == "simctl bootstatus U1 -b"* && "$out" != *failed* && "$out" != *keychain* && "$out" != *defaults* ]]'
+check "perf.sh: never on a real phone" '[[ "$(grep -c "clean_simulator; fi" "$repo/scripts/perf.sh")" == 1 ]] && grep -q "if \[\[ -z \"\$lan\" \]\]; then clean_simulator; fi" "$repo/scripts/perf.sh"'
+check "build.sh: each place that prepares a simulator names it" '[[ "$(grep -c "keyboard_tip_off \"\$device\"" "$repo/scripts/build.sh")" == 3 && "$(grep -c "^keyboard_tip_off()" "$repo/scripts/build.sh")" == 0 ]]'
 
 # pass_to_tests: only what is set, under TEST_RUNNER_.
 out="$(IPHONEBLOG_TEST_USER=tester IPHONEBLOG_TEST_ROOM2= bash -c '. "$1/scripts/xcodebuild-common.sh"
@@ -188,8 +265,21 @@ echo "$t" > "$tmp/hs/build/synapse/homeserver.pid"; echo "$q" > "$tmp/hs/build/p
 check "homeserver.sh perf stop: perf's server only" '[[ "$status" == 0 ]] && ! kill -0 "$q" 2>/dev/null && kill -0 "$t" 2>/dev/null'
 "$tmp/hs/scripts/homeserver.sh" test stop; status=$?; sleep 1
 check "homeserver.sh test stop: the test server" '[[ "$status" == 0 ]] && ! kill -0 "$t" 2>/dev/null'
+mkdir -p "$tmp/hs/build/oauth-synapse"; worker; t=$!; worker; q=$!
+echo "$t" > "$tmp/hs/build/oauth-synapse/homeserver.pid"; echo "$q" > "$tmp/hs/build/oauth-synapse/account-service.pid"
+"$tmp/hs/scripts/homeserver.sh" oauth stop; status=$?; sleep 1
+check "homeserver.sh oauth stop: its Synapse and its account service" '[[ "$status" == 0 ]] && ! kill -0 "$t" 2>/dev/null && ! kill -0 "$q" 2>/dev/null'
 "$tmp/hs/scripts/homeserver.sh" store stop; status=$?
 check "homeserver.sh store stop with nothing running" '[[ "$status" == 0 ]]'
+# homeserver.sh oauth with a Synapse that ends at once, and a nohup as on a CI runner, which has no
+# window session (2026-12-31): the last lines of its log show, without the secret, and it fails.
+mkdir -p "$tmp/hs/bin"; cp "$repo/scripts/test-account-service.py" "$tmp/hs/scripts/"
+printf '#!/bin/sh\necho "nohup: can'"'"'t detach from console" >&2; exit 127\n' > "$tmp/hs/bin/nohup"
+printf '#!/bin/sh\ncase "$*" in *--generate-config*) echo "port: 8008" > homeserver.yaml ;; *) echo "boom"; grep -o "secret: .*" homeserver.yaml; exit 1 ;; esac\n' > "$tmp/hs/bin/uv"
+chmod +x "$tmp/hs/bin/nohup" "$tmp/hs/bin/uv"
+out="$(PATH="$tmp/hs/bin:$PATH" OAUTH_HOMESERVER_PORT=59418 "$tmp/hs/scripts/homeserver.sh" oauth start 2>&1)"; status=$?
+"$tmp/hs/scripts/homeserver.sh" oauth stop
+check "homeserver.sh oauth: a server that does not start shows its log, without the secret" '[[ "$status" == 1 && "$out" == *"the last lines of homeserver.out"*boom*"(secret)"* && "$out" != *nohup* ]] && ! grep -qE "[0-9a-f]{64}" <<<"$out"'
 check "homeserver.sh: the old names call it with their profile" 'grep -q "homeserver.sh\" test" "$repo/scripts/test-homeserver.sh" && grep -q "homeserver.sh\" store" "$repo/scripts/store-homeserver.sh"'
 
 (( fails == 0 )) && echo "all simulator-slot tests passed" || { echo "$fails failed"; exit 1; }

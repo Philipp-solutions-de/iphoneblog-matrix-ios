@@ -1,3 +1,4 @@
+import IBChatKit
 import PhotosUI
 import SwiftUI
 
@@ -10,6 +11,7 @@ struct MeView: View {
     @ObservedObject var prefs: NotificationPrefs
     @ObservedObject var router: Router
     @ObservedObject private var push = PushCenter.shared
+    @ObservedObject private var steps = ChatSteps.shared
     @State private var confirmSignOut = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarBusy = false
@@ -63,10 +65,13 @@ struct MeView: View {
                 .padding(.top, 22)
                 SettingsGroup {
                     AppearanceRow()
+                    #if BETA_APP
+                    LinkBrowserRow()
+                    #endif
                 }
                 .padding(.top, 12)
                 SettingsGroup {
-                    MePageRow(page: .account, detail: "iphoneblog.de, Konto löschen")
+                    MePageRow(page: .account, detail: "Anzeigename, Konto löschen")
                     MePageRow(page: .about, detail: "Datenschutz, Impressum, Lizenzen")
                 }
                 .padding(.top, 12)
@@ -116,8 +121,8 @@ struct MeView: View {
         if push.authorization == .denied { return "In den iOS-Einstellungen aus" }
         guard prefs.hasLoaded else { return " " }
         let rooms = session.isOneMember ? session.oneRooms : []
-        return MeSummary.notifications(newArticles: prefs.newArticles, mentions: prefs.mentions,
-                                       rooms: rooms.map { ($0.name, prefs.roomModes[$0.id] ?? .mentions) })
+        return MeSummary.notifications(newArticles: prefs.newArticles, mentions: prefs.mentions, followed: steps.settings?.reportsFollowed ?? true,
+                                       rooms: rooms.map { ($0.name, steps.room($0.id) ?? .normal) })
     }
 
     /// The old picture stays until the new one is on the server; the progress shows meanwhile.
@@ -128,18 +133,22 @@ struct MeView: View {
             do {
                 try await session.setAvatar(jpeg: jpeg, image: square) { uploadProgress = $0 }
                 router.notice = "Profilbild gespeichert."
-            } catch let error as URLError where [.notConnectedToInternet, .networkConnectionLost, .timedOut].contains(error.code) {
-                router.notice = "Keine Verbindung. Dein altes Profilbild bleibt."
             } catch {
-                router.notice = "Das Profilbild ließ sich nicht speichern. Dein altes bleibt."
+                router.notice = Self.uploadNotice(for: error)
             }
         }
     }
 
+    /// What a picture that could not be set says.
+    static func uploadNotice(for error: Error) -> String {
+        ConnectionStatus.isNetwork(error) ? "Keine Verbindung. Dein altes Profilbild bleibt."
+            : "Das Profilbild ließ sich nicht speichern. Dein altes bleibt."
+    }
+
     private var profile: some View {
         HStack(spacing: 14) {
-            // The picture is the person's own (testers: "Profilbilder lassen sich nicht setzen");
-            // the name stays the blog's.
+            // The picture is the person's own (testers could not set one); the name
+            // stays the blog's.
             PhotosPicker(selection: $pickedPhoto, matching: .images) {
                 ZStack {
                     if let avatar = session.avatar {

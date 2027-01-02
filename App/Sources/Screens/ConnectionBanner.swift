@@ -1,3 +1,4 @@
+import IBChatKit
 import Network
 import SwiftUI
 
@@ -28,6 +29,7 @@ final class ConnectionStatus: ObservableObject {
         switch TestSwitches.value("IPHONEBLOG_CONNECTION") {
         case "offline": return .offline
         case "weak": return .weak
+        case "switch": return isWeakForTest ? .weak : .good
         default: break
         }
         #endif
@@ -35,9 +37,30 @@ final class ConnectionStatus: ObservableObject {
         return weakRequests || syncStruggling ? .weak : .good
     }
 
+    #if DEBUG
+    /// IPHONEBLOG_CONNECTION=switch: the connection turns weak and good again while the app runs, as
+    /// the UI test says with these two notifications (ConnectionPlaceUITests).
+    @Published private var isWeakForTest = false
+
+    private func listenForTest() {
+        guard TestSwitches.value("IPHONEBLOG_CONNECTION") == "switch" else { return }
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in ConnectionStatus.shared.isWeakForTest = true }
+        }, "de.iphoneblog.ui-test.connection.weak" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, { _, _, _, _, _ in
+            Task { @MainActor in ConnectionStatus.shared.isWeakForTest = false }
+        }, "de.iphoneblog.ui-test.connection.good" as CFString, nil, .deliverImmediately)
+    }
+    #endif
+
     private let monitor = NWPathMonitor()
 
     private init() {
+        #if DEBUG
+        listenForTest()
+        #endif
+        ChatKitNetwork.isOffline.send(state == .offline)
         monitor.pathUpdateHandler = { [weak self] path in
             let isOffline = path.status != .satisfied
             Task { @MainActor in self?.setOffline(isOffline) }
@@ -48,6 +71,7 @@ final class ConnectionStatus: ObservableObject {
     private func setOffline(_ isOffline: Bool) {
         guard isOffline != offline else { return }
         offline = isOffline
+        ChatKitNetwork.isOffline.send(state == .offline)
         if !isOffline {
             weakRequests = false
             cameBack += 1
@@ -77,13 +101,20 @@ final class ConnectionStatus: ObservableObject {
     }
 }
 
-/// A pill above the tab bar while the connection is missing or weak: what is wrong, that the app
-/// keeps trying, and "Nochmal" to try at once.
+/// A pill while the connection is missing or weak: what is wrong, that the app keeps trying, and
+/// "Nochmal" to try at once. Above the input field of a room or a thread, between it and the
+/// messages (ChatComposerNotice, ios#610); on every other page above the tab bar.
 struct ConnectionBanner: View {
     @ObservedObject private var status = ConnectionStatus.shared
+    var aboveInput = false
     let retry: () -> Void
 
     var body: some View {
+        Group { banner }
+            .animation(.default, value: status.state)
+    }
+
+    @ViewBuilder private var banner: some View {
         if status.state != .good {
             HStack(spacing: 10) {
                 Image(systemName: status.state == .offline ? "wifi.slash" : "wifi.exclamationmark")
@@ -111,7 +142,42 @@ struct ConnectionBanner: View {
             .padding(.horizontal, 16)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("connection.banner")
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .padding(.top, aboveInput ? 8 : 0)
+            // It comes in its place and goes at once: sliding, "Nochmal" passed over the send button and
+            // took the tap meant for it, and the message stayed unsent (ios#610).
+            .transition(.asymmetric(insertion: .opacity, removal: .identity))
         }
     }
+}
+
+/// Above the tab bar, unless an input field on screen has the banner above it. A video's page covers
+/// that field, so over it the banner is here again.
+struct ConnectionBannerOverTabs: View {
+    @ObservedObject private var notice = ChatComposerNotice.shared
+    @ObservedObject var router: Router
+
+    var body: some View {
+        if !notice.isInPlace || router.coversChat {
+            ConnectionBanner { ConnectionStatus.shared.retryNow() }
+                .padding(.bottom, 90)
+                .transition(.identity) // not a moment longer than its place
+        }
+    }
+}
+
+/// A short notice at the bottom, clear of the banner above the tab bar.
+struct ClearOfConnectionBanner: ViewModifier {
+    @ObservedObject private var status = ConnectionStatus.shared
+    @ObservedObject private var notice = ChatComposerNotice.shared
+    @ObservedObject var router: Router
+
+    func body(content: Content) -> some View {
+        let isAboveInput = notice.isInPlace && !router.coversChat
+        content.padding(.bottom, status.state == .good || isAboveInput ? 90 : 160)
+    }
+}
+
+private extension Router {
+    /// An episode's page lies above the tabs (VideoPageLayer).
+    var coversChat: Bool { watching != nil || videoRequest != nil }
 }

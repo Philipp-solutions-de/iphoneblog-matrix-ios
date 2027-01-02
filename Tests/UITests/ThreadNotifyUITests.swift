@@ -1,7 +1,7 @@
 import XCTest
 
-/// "Mitteilungen für diesen Thread" (ios#418): a thread is not a notification by default; the
-/// switch in its menu writes an account push rule that makes every reply one, and takes it away.
+/// A thread on Folgen (ios#418, ChatSteps): a thread is not a notification by default; Folgen in
+/// its menu writes an account push rule that makes every reply one, Normal takes it away.
 final class ThreadNotifyUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -31,9 +31,9 @@ final class ThreadNotifyUITests: XCTestCase {
                       "the app did not turn the message rule off")
         let before = try writer.send("Vorher \(stamp)", in: room, thread: root)
         menu.tap()
-        let toggle = app.descendants(matching: .any)["thread.notify"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "no notification switch")
-        toggle.tap()
+        XCTAssertTrue(app.buttons["Folgen"].waitForExistence(timeout: 5), "no Folgen in the thread's menu")
+        XCTAssertTrue(app.buttons["Normal"].isSelected, "a thread does not start on Normal")
+        app.buttons["Folgen"].tap()
         XCTAssertTrue(waitFor { (try? member.pushRules("underride")[ruleID]) != nil }, "the switch wrote no rule")
 
         let after = try writer.send("Nachher \(stamp)", in: room, thread: root)
@@ -41,8 +41,9 @@ final class ThreadNotifyUITests: XCTestCase {
         XCTAssertFalse(try member.notifiedEvents().contains(before), "a reply before the switch became a notification")
 
         menu.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.tap()
+        XCTAssertTrue(app.buttons["Folgen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Folgen"].isSelected, "the menu does not show Folgen")
+        app.buttons["Normal"].tap()
         XCTAssertTrue(waitFor { (try? member.pushRules("underride")[ruleID]) == nil }, "the switch left the rule")
         let off = try writer.send("Wieder aus \(stamp)", in: room, thread: root)
         assertStays(for: 3, "a reply after switching off is a notification") { (try? member.notifiedEvents().contains(off)) == false }
@@ -55,4 +56,7 @@ final class ThreadNotifyUITests: XCTestCase {
         }
         return check()
     }
+}
+
+extension XCUIApplication {
 }

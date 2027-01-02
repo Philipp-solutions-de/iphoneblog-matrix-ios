@@ -27,14 +27,14 @@ struct UserProfileListRow: View {
         if let membershipText = membership?.localizedDescription {
             return membershipText
         } else if user.displayName != nil {
-            return user.id
+            return UserIDText.shownID(user.id) // iPhoneBlog: no server part
         } else {
             return nil
         }
     }
     
     var body: some View {
-        ListRow(label: .avatar(title: user.displayName ?? user.id,
+        ListRow(label: .avatar(title: UserIDText.name(user.displayName, userID: user.id), // iPhoneBlog: no server part
                                description: subtitle,
                                icon: avatar,
                                role: isUnknownProfile ? .error : nil),

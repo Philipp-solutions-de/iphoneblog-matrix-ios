@@ -34,6 +34,8 @@ struct BlogWebHost: View {
             switch web.phase {
             case .loading:
                 ProgressView()
+                    .accessibilityLabel("Wird geladen …")
+                    .accessibilityIdentifier("blog.loading")
             case .failed:
                 ContentUnavailableView {
                     Label(unreachable, systemImage: "wifi.slash")

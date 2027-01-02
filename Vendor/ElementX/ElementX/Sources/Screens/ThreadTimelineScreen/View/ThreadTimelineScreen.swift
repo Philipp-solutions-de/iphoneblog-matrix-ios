@@ -45,19 +45,19 @@ struct ThreadTimelineScreen: View {
                 FloatingDateBadge(dateText: timelineContext.floatingDate?.formattedDateSeparator()) {
                     timelineContext.send(viewAction: .scrollToFirstItemForCurrentDate)
                 }
-                .padding(.top, 13)
+                .accessibilityIdentifier("room.floatingDate") // iPhoneBlog
+                .chatFloatingDatePlace() // iPhoneBlog: below the iPad card's corner (ios#676)
             }
             .overlay(alignment: .bottom) {
-                // iPhoneBlog: "Zum Ende springen", as in a room (ChatJumpToEndButton).
-                ChatJumpToEndButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
-                    timelineContext.send(viewAction: .scrollToBottom)
-                }
+                // iPhoneBlog: "Zum Ende springen" and "Zum ersten Neuen", as in a room.
+                ChatTimelineButtons(context: timelineContext)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     composer
                         .padding(.top, 8)
                         .modifier(ChatComposerGround())
+                        .modifier(ChatComposerNoticePlace()) // iPhoneBlog: "Keine Verbindung" (ios#610)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
                         .environmentObject(timelineContext)

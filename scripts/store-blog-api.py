@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The blog API for the App Store screenshots, with no member in it (V15).
 
-Usage: store-blog-api.py <live blog api url> <dir> <port>
+Usage: store-blog-api.py <live blog api url> <dir> <port> [<blog web url>]
 
 Copies the live list of articles (threads.json: titles, pictures, teasers, all public) into
 <dir>, empties what could name a real member (`last_repliers`, reply counts), and serves it on
@@ -11,18 +11,39 @@ invented cast (scripts/store-seed.py). The one thread file served is the staged 
 (IPHONEBLOG_TEST_ARTICLE_ROOT): its article, read from the root post on the store server, so the
 discussion shows the article's title over it. scripts/store-screenshots.sh starts and stops it,
 with build/store-homeserver.env in the environment.
+
+With a blog web url (the blog's app view), it also serves blog.html: that page without the #one
+posts (`<article class="post post--one">`). To a signed-out reader they show a PREVIEW watermark
+and the subscription text, which a store screenshot must not lead with (#516); the free articles
+stay as they are, styled and loaded from the blog through a `<base>`.
 """
 
 import http.server
 import json
 import os
 import pathlib
+import re
 import urllib.parse
 import sys
 import urllib.request
 
 LIVE, DIR, PORT = sys.argv[1].rstrip("/"), pathlib.Path(sys.argv[2]), int(sys.argv[3])
+WEB = sys.argv[4] if len(sys.argv) > 4 else None
 DIR.mkdir(parents=True, exist_ok=True)
+
+if WEB:
+    with urllib.request.urlopen(WEB, timeout=30) as response:
+        page = response.read().decode("utf-8")
+    articles = re.findall(r'<article\b[^>]*>.*?</article>', page, re.S)
+    one = [a for a in articles if re.match(r'<article\b[^>]*class="[^"]*\bpost--one\b', a)]
+    if len(one) == len(articles):
+        sys.exit(f"store-blog-api.py: no free article on {WEB}")
+    for article in one:
+        page = page.replace(article, "", 1)
+    origin = "{0.scheme}://{0.netloc}/".format(urllib.parse.urlsplit(WEB))
+    page = re.sub(r'<head\b[^>]*>', lambda m: f'{m.group(0)}<base href="{origin}">', page, count=1)
+    (DIR / "blog.html").write_text(page, encoding="utf-8")
+    print(f"store blog api: blog.html without {len(one)} #one posts, {len(articles) - len(one)} left", flush=True)
 
 with urllib.request.urlopen(LIVE + "/threads.json", timeout=30) as response:
     feed = json.load(response)

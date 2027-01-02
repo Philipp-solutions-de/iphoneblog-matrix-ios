@@ -78,6 +78,13 @@ class TimelineMediaPreviewViewModel: TimelineMediaPreviewViewModelType {
                 paginateIfNeeded()
             }
             .store(in: &cancellables)
+        
+        // iphoneblog: an ask the timeline held back is asked again (Shim/ChatPageRequest).
+        timelineViewModel.context.$viewState.map(\.timelineState.pageChecks)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.paginateIfNeeded() }
+            .store(in: &cancellables)
     }
     
     /// Initialises the preview scoped to a single gallery's attachments. The data source is
@@ -223,6 +230,7 @@ class TimelineMediaPreviewViewModel: TimelineMediaPreviewViewModelType {
     }
     
     private func rebuildCurrentItemActions() {
+        state.asksReason = !ChatConversations.contains(timelineViewModel.context.viewState.roomID) // iphoneblog: hub#234
         let timelineContext = timelineViewModel.context
         state.currentItemActions = state.currentItem.mediaItem.flatMap { mediaItem in
             TimelineItemMenuActionProvider(timelineItem: mediaItem.timelineItem,

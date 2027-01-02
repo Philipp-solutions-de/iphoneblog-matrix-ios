@@ -17,13 +17,26 @@ final class MentionComposerUITests: XCTestCase {
             "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
         ])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
-        sleep(3)
 
         let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the composer takes no tap")
+        // The room slides in: a tap on its way misses the field, and the text then had nowhere to go
+        // (2026-12-28). One tap, as a person does it, then the keyboard.
+        var place = CGRect.null
+        waitUntil(timeout: 10) {
+            let before = place
+            place = composer.frame
+            return place == before
+        }
         composer.tap()
+        guard waitUntil(timeout: 10, { composer.exists && (composer.value(forKey: "hasKeyboardFocus") as? Bool) == true }) else {
+            return XCTFail("a tap gives the composer no keyboard: \(ScreenReport.make(app, "composer-without-keyboard"))")
+        }
         let localpart = String(other.userID.dropFirst().prefix { $0 != ":" })
         composer.typeText("@\(localpart.prefix(3))")
-        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", localpart)).firstMatch
+        // "@name", as the list's rows say it: a message by the same person with a link is a button
+        // too, and a tap on it opens the link over the composer (nightly run of 2026-12-24).
+        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "@\(localpart)")).firstMatch
         XCTAssertTrue(suggestion.waitForExistence(timeout: 20), "no suggestion for @\(localpart)")
         suggestion.tap()
         let stamp = "Wir könnten \(Int(Date().timeIntervalSince1970))"

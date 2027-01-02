@@ -22,15 +22,17 @@ struct RoomTimelineItemView: View {
                 timelineView
             }
         }
+            // iphoneblog: a reused cell shows another message without a fresh identity (ios#520):
+            // that change is not animated, only changes to the same message are. The table sends
+            // itemAppeared and itemDisappeared per cell (TimelineTableViewController).
+            .transaction(value: viewState.identifier) {
+                $0.animation = nil
+                $0.disablesAnimations = true
+            }
             .animation(.elementDefault, value: viewState.groupStyle)
             .animation(.elementDefault, value: viewState.type)
             .environment(\.timelineGroupStyle, viewState.groupStyle)
-            .onAppear {
-                context?.send(viewAction: .itemAppeared(itemID: viewState.identifier))
-            }
-            .onDisappear {
-                context?.send(viewAction: .itemDisappeared(itemID: viewState.identifier))
-            }
+            .environment(\.timelineRowID, viewState.identifier)
     }
     
     @ViewBuilder private var timelineView: some View {
@@ -38,7 +40,7 @@ struct RoomTimelineItemView: View {
         case .text(let item):
             TextRoomTimelineView(timelineItem: item, linkMetadata: linkMetadataForItem(item))
         case .separator(let item):
-            SeparatorRoomTimelineView(timelineItem: item)
+            ChatSeparatorRow(timelineItem: item) // iphoneblog: also a renamed thread's line (hub#143)
         case .image(let item):
             ImageRoomTimelineView(timelineItem: item)
         case .video(let item):
@@ -50,7 +52,7 @@ struct RoomTimelineItemView: View {
         case .gallery(let item):
             GalleryRoomTimelineView(timelineItem: item)
         case .emote(let item):
-            EmoteRoomTimelineView(timelineItem: item)
+            ChatEmoteRow(timelineItem: item) // iphoneblog: the yes to a request is a line (hub#234)
         case .notice(let item):
             NoticeRoomTimelineView(timelineItem: item)
         case .redacted(let item):

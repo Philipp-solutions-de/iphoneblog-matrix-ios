@@ -6,8 +6,8 @@ import UIKit
 /// Which blog articles this account has read (ios#414, rules of hub#102 as decided 2026-12-15).
 /// An article is read once its card was on screen in the Blog list and then left it upwards, or
 /// once it was opened (its page from the list, a link or the search, or its discussion from a
-/// push or a mention). Opening the Blog tab alone reads nothing. An unread article has a dot
-/// ("Neu") on its card; no tab counts them.
+/// push or a mention). Opening the Blog tab alone reads nothing. What is unread stays in this
+/// model: no card shows it and no tab counts it (hub#183, hub#102).
 ///
 /// Each article is an event on the Blog room's main timeline (the article bot's root, with the
 /// `de.iphoneblog.article` field). What is read lives on the server, the same for the app and the
@@ -22,20 +22,25 @@ import UIKit
 ///   leave `read`, so `read` holds only articles read out of order.
 /// - The first client that finds no `up_to` sets it to the newest article there is: older articles
 ///   start read (counted from the account's first sign-in, rule 12).
+/// - A **quiet** post counts as read, and `up_to` passes it (hub#166, as chat-web's
+///   `articlereads.ts`): the bot posts an older article's thread start without the room mention,
+///   mostly when someone first opens its discussion, and that is no new article. The "Neue
+///   Artikel" push asks the same (`NotificationPrefs.articleRule`). Nothing new is stored; a
+///   client without the rule only keeps a quiet post unread until `up_to` passes it.
 ///
 /// Reading an article also sends the main read receipt in the Blog room on it, if it is newer
 /// than the current receipt; so does `up_to`. That clears its notification and those of older
 /// articles (#374; receipts cover everything older, accepted by Thorsten). The receipt runs ahead
-/// of what was read, so it is never used for the dots.
+/// of what was read, so it never says what is unread.
 @MainActor
 final class ArticleReads: ObservableObject {
     static let eventType = "de.iphoneblog.read_articles"
     /// The session's model while one is signed in; the Blog web views report to it.
     private(set) static weak var current: ArticleReads?
 
-    /// Path keys (DiscussionStore.key) of the unread articles: the dots on the cards.
+    /// Path keys (DiscussionStore.key) of the unread articles. No view shows them (hub#183).
     @Published private(set) var unreadKeys: Set<String> = []
-    /// How many articles are unread. No tab shows it (hub#102: the dots only).
+    /// How many articles are unread. No tab shows it (hub#102).
     @Published private(set) var unreadCount = 0
 
     struct Article: Equatable {
@@ -44,6 +49,8 @@ final class ArticleReads: ObservableObject {
         let ts: Int64
         /// DiscussionStore.key of the article's link; nil without a link.
         let key: String?
+        /// Posted without the room mention (`isQuiet`): read from the start.
+        var quiet = false
     }
 
     private weak var session: ChatSession?
@@ -104,16 +111,30 @@ final class ArticleReads: ObservableObject {
               content["m.relates_to"] == nil,
               let ts = (event["origin_server_ts"] as? NSNumber)?.int64Value else { return nil }
         let key = (field["link"] as? String).flatMap(URL.init(string:)).map(DiscussionStore.key(for:))
-        return Article(id: id, ts: ts, key: key)
+        return Article(id: id, ts: ts, key: key, quiet: isQuiet(content))
     }
 
-    /// The newest article below which every article is read (itself included): where `up_to`
+    /// Whether an article's post told nobody: it says whom it mentions, and that is not the room.
+    /// Every announced post has carried `room: true` since the bot's first one, every quiet one an
+    /// empty `m.mentions`; a post without the field counts as announced, as before the rule.
+    /// `content` is the post's own, as /messages gives it, not an edit's (that mentions nobody).
+    nonisolated static func isQuiet(_ content: [String: Any]) -> Bool {
+        guard let mentions = content["m.mentions"] as? [String: Any] else { return false }
+        return !NotificationPrefs.sameJSON(mentions["room"], true)
+    }
+
+    /// The unread articles: after `up_to`, not read and not quiet.
+    nonisolated static func unread(_ window: [Article], read: Set<String>) -> [Article] {
+        window.filter { !$0.quiet && !read.contains($0.id) }
+    }
+
+    /// The newest article below which every article is read or quiet (itself included): where `up_to`
     /// goes. `newestFirst` holds every article after the current `up_to`; nil when its oldest is
     /// unread or there is none.
     nonisolated static func newUpTo(newestFirst: [Article], read: Set<String>) -> Article? {
         var target: Article?
         for article in newestFirst.reversed() {
-            guard read.contains(article.id) else { break }
+            guard article.quiet || read.contains(article.id) else { break }
             target = article
         }
         return target
@@ -296,8 +317,7 @@ final class ArticleReads: ObservableObject {
     private var readSet: Set<String> { Set(Self.parse(content).read + pending) }
 
     private func publish() {
-        let read = readSet
-        let unread = window.filter { !read.contains($0.id) }
+        let unread = Self.unread(window, read: readSet)
         let keys = Set(unread.compactMap(\.key))
         if keys != unreadKeys { unreadKeys = keys }
         if unread.count != unreadCount { unreadCount = unread.count }

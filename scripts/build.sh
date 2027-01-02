@@ -7,6 +7,9 @@
 #   scripts/build.sh build-for-testing  build the app and every test bundle once, for CI's shards
 #   scripts/build.sh test               build and run the unit tests
 #   scripts/build.sh ui                 run the UI tests (blog → discussion → swipe back)
+#   scripts/build.sh launch-check       install the built app on the job's simulator and launch it
+#                                       (CI, before the tests: a broken simulator service fails
+#                                       in 2 minutes, not at a step's 30-minute limit)
 #   scripts/build.sh integration        run the sign-in test against a test homeserver
 #                                       (needs IPHONEBLOG_TEST_* in the environment,
 #                                       see scripts/homeserver.sh)
@@ -43,7 +46,11 @@ device_name="${DEVICE_NAME:-$device_type}"
 . scripts/session-slot.sh
 . scripts/simulator.sh
 case "$action" in
-    test|ui|integration)
+    test|ui|integration|launch-check)
+        # Before the slot: giving it back shuts the run's simulator down.
+        for named in "${DEVICE:-}" "${DEVICE_NAME:-}"; do
+            [[ "${CI:-}" == true || -z "$named" ]] || simulator_not_private "$named" || exit 1
+        done
         simulator_take "$(basename "$here") build.sh $action" "$device_type" "$device" "${DEVICE_NAME:-}" "$device_type"
         device="$sim_device" runtime="$sim_runtime"
         [[ -z "$sim_name" ]] || device_name="$sim_name"
@@ -52,13 +59,41 @@ esac
 
 common=("${xcodebuild_common[@]}" "${simulator_signing[@]}")
 
+# **A red test shows at once** (#638). macOS's grep holds back what it writes into a pipe until
+# 4 KB or its end: in CI, where the log is a pipe, a UI shard's 114 result lines all came at
+# its last second, 70 minutes late (2026-12-27). --line-buffered passes each line on. In CI each
+# red test also becomes an annotation on the run's page, when it fails, not when the step ends.
+red_at_once() {
+    local line
+    while IFS= read -r line; do
+        printf '%s\n' "$line"
+        if [[ "${GITHUB_ACTIONS:-}" == true && "$line" =~ Test\ Case\ \'-\[([^]]+)\]\'\ failed ]]; then
+            echo "::error title=Red test::${BASH_REMATCH[1]} failed (log: build/$1.log)"
+        fi
+    done
+}
+
 run() {
-    local log="build/$1.log"; shift
+    local name="$1" log="build/$1.log"; shift
     set +e
     lower_start "$device"
-    lowprio xcodebuild "$@" 2>&1 | tee "$log" | grep -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) '
+    lowprio xcodebuild "$@" 2>&1 | tee "$log" |
+        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) |^left behind: ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
     lower_stop
+    # **A test run that ran no test is red** (#638): every -only-testing: filter must have
+    # matched a test that ran, and the count goes into the log and the job summary.
+    # ALLOW_NO_TESTS=1: a run that is empty on purpose.
+    local verb="${*: -1}" filters=() arg
+    if [[ "$verb" == test || "$verb" == test-without-building ]]; then
+        for arg in "$@"; do [[ "$arg" == -only-testing:* ]] && filters+=("${arg#-only-testing:}"); done
+        # The marker tells red-alone.sh, which may turn the job green, that tests never ran.
+        rm -f "build/$name.not-run"
+        if ! python3 "$here/scripts/tests-ran.py" "$log" ${filters[@]+"${filters[@]}"}; then
+            touch "build/$name.not-run"
+            (( status != 0 )) || status=1
+        fi
+    fi
     set -e
     return "$status"
 }
@@ -111,15 +146,17 @@ fresh_simulator() {
         xcrun simctl erase "$device"
         stamp "erased"
         xcrun simctl bootstatus "$device" -b >/dev/null
-        keyboard_tip_off
+        keyboard_tip_off "$device"
         for photo in "${test_photos[@]}"; do add_photo "$photo"; done
     else
         stamp "erased"
     fi
     xcrun simctl bootstatus "$device" -b >/dev/null
     stamp "booted"
-    if [[ "${CI:-}" != true ]]; then
-        keyboard_tip_off
+    if [[ "${CI:-}" != true && "${UPD_KEEP:-}" == 1 ]]; then
+        stamp "update test: keychain and settings kept"
+    elif [[ "${CI:-}" != true ]]; then
+        keyboard_tip_off "$device"
         xcrun simctl keychain "$device" reset
         clear_app_settings
     fi
@@ -129,18 +166,8 @@ fresh_simulator() {
     stamp "simulator ready"
 }
 
-# **No keyboard tip over the keyboard.** A freshly erased simulator shows "Speed up your typing
-# by sliding your finger" with Continue on the first keyboard; it stays until tapped and
-# swallows every test's typing (CI 2026-11-29: posting notice, message menu, contacts and
-# discussion reply tests, both attempts). Marked as seen, and sliding to type off.
-keyboard_tip_off() {
-    xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
-    xcrun simctl spawn "$device" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
-}
-
-# The pictures the UI tests pick: an animated GIF (GifUITests), and a photo dated 2001-01-01,
-# so the picker labels it with "2001" and the Markup test finds it among the GIFs other tests
-# add (RichMessagesUITests.testPhotoMarkupIsSent).
+# The pictures in the simulator's photo library: an animated GIF, and a photo dated 2001-01-01,
+# which the picker labels with "2001".
 test_photos=(scripts/fixtures/animation.gif scripts/fixtures/markup-photo.jpg)
 
 # **A golden simulator, cloned for every test step (CI).** Erasing, booting, setting up and
@@ -173,7 +200,7 @@ clone_golden() {
         golden="$(xcrun simctl create "$golden_name" "$device_type" "$runtime")"
         device="$golden"
         xcrun simctl bootstatus "$device" -b >/dev/null
-        keyboard_tip_off
+        keyboard_tip_off "$device"
         for photo in "${test_photos[@]}"; do add_photo "$photo"; done
         xcrun simctl shutdown "$device"
         stamp "golden simulator: photos imported"
@@ -204,17 +231,38 @@ for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
 # How a test action reaches its tests: by building the scheme, or, with TEST_WITHOUT_BUILDING=1
 # (CI's shards), from the products build-for-testing left in build/DerivedData. Fills the array
 # test_args, not a string: an argument with a space stays one word.
+#
+# **-xctestrun gets -derivedDataPath too.** Without a project xcodebuild makes a new folder
+# ~/Library/Developer/Xcode/DerivedData/iphoneblog-<random> for every run and never deletes it:
+# 611 folders in one day on the Mac Studio (2026-12-27).
 test_args=()
+# **Every test has a time limit**: a test that hangs fails there, with its name, and the others
+# run on; without one, one hang took a whole shard's 90 minutes (2026-12-28, 15 of 116 run).
+# TEST_TIME_LIMIT seconds, rounded up to whole minutes by Xcode: 8 minutes, 15 on GitHub's Mac,
+# where green tests took up to 346 s; 0 turns it off. A test at the limit is red, as any.
+time_limit=()
+test_time_limit="${TEST_TIME_LIMIT:-$([[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] && echo 900 || echo 480)}"
+if [[ "$test_time_limit" != 0 ]]; then
+    time_limit=(-test-timeouts-enabled YES -default-test-execution-time-allowance "$test_time_limit"
+        -maximum-test-execution-time-allowance "$test_time_limit")
+fi
 set_test_args() { # scheme: where the tests come from
     if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then
+        if [[ -f build/products-incomplete ]]; then
+            echo "build.sh: the last build-for-testing failed, so build/DerivedData holds older test products; build again first ($(cat build/products-incomplete))" >&2
+            exit 1
+        fi
         local xctestrun
         xctestrun="$(ls build/DerivedData/Build/Products/"$1"_*.xctestrun 2>/dev/null | head -1)"
         [[ -n "$xctestrun" ]] || { echo "build.sh: no $1 xctestrun; run build-for-testing first" >&2; exit 1; }
-        test_args=(-xctestrun "$xctestrun" -destination "id=$device")
+        test_args=(-xctestrun "$xctestrun" -derivedDataPath build/DerivedData -destination "id=$device")
     else
         test_args=("${common[@]}" -scheme "$1" -destination "id=$device")
     fi
 }
+# The recording of a test run, build/<name>.xcresult: the last run's only. Without the path each run
+# leaves another 50 to 90 MB in DerivedData's Logs/Test.
+fresh_result() { rm -rf "build/$1.xcresult"; }
 test_verb() { if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then echo test-without-building; else echo test; fi; }
 
 # A picture in the simulator's photo library, imported until the library shows it. addmedia
@@ -280,10 +328,16 @@ case "$action" in
         run resolve "${xcodebuild_common[@]}" -scheme iphoneblog -resolvePackageDependencies
         ;;
     build-for-testing)
+        # **A failed build leaves a mark** that TEST_WITHOUT_BUILDING refuses (set_test_args): the
+        # products of an older build stay in place and would be tested instead, with none of the
+        # tests that are new since (two runs of 2026-12-28 tested nothing that way, #638).
+        mkdir -p build
+        echo "build-for-testing did not finish ($(date '+%F %T'))" > build/products-incomplete
         for scheme in iphoneblog Integration UITests; do
             run "build-for-testing-$scheme" "${common[@]}" -scheme "$scheme" \
                 -destination 'generic/platform=iOS Simulator' build-for-testing
         done
+        rm -f build/products-incomplete
         # Every debug-only marker must be in this build, or check-release-clean.sh's search for it
         # proves nothing about a Release build (scripts/debug-only-markers.txt).
         app_bundle="$(ls -d build/DerivedData/Build/Products/*-iphonesimulator/iphoneblog.app | head -1)"
@@ -293,6 +347,10 @@ case "$action" in
             grep -r -a -q -- "$marker" "$app_bundle" \
                 || { echo "build.sh: the debug-only marker '$marker' is not in $app_bundle" >&2; exit 1; }
         done < scripts/debug-only-markers.txt
+        # The upload looks for the same names (check-release-clean.sh), and its checks still find
+        # what must not ship.
+        scripts/check-direct-messages.sh "$app_bundle"
+        scripts/test-upload-check.sh
         # No framework of ours may share a name with iOS's own (the PhotosPicker crash).
         scripts/check-framework-names.sh "$app_bundle"
         ;;
@@ -319,17 +377,75 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         ;;
     test)
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
-        # In CI the job's one simulator (fresh_simulator): the unit tests would otherwise boot
-        # the runner's old one, which the next step deletes for a clone.
-        [[ "${CI:-}" != true ]] || fresh_simulator
+        # In CI the job's one simulator: the unit tests would otherwise boot the runner's old one,
+        # which the next step deletes for a clone. Elsewhere the UI tests leave the app signed in, and
+        # its session then takes the place of the tests' stand-in for the server
+        # (MissingRepliesReadingTests alone, ios#626): keychain and settings go, on this run's own
+        # simulator only.
+        [[ "${CI:-}" == true ]] || simulator_is_own "$device" || exit 1
+        fresh_simulator
         # UNIT_ONLY=AlleRuleTests (or Class/test) runs a part.
         unit_only=()
         [[ -n "${UNIT_ONLY:-}" ]] && unit_only+=(-only-testing:"AppTests/$UNIT_ONLY")
+        # UNIT_PART splits them at scripts/unit-not-on-helper.txt: "ours" runs the classes listed
+        # there, "helper" all the others. The two together are every unit test, each once.
+        case "${UNIT_PART:-}" in
+        "") ;;
+        ours|helper)
+            [[ -z "${UNIT_ONLY:-}" ]] || { echo "build.sh: UNIT_ONLY or UNIT_PART, not both" >&2; exit 1; }
+            part_flag=-only-testing; [[ "$UNIT_PART" == ours ]] || part_flag=-skip-testing
+            while read -r class; do
+                [[ -f "Tests/AppTests/$class.swift" ]] ||
+                    { echo "build.sh: scripts/unit-not-on-helper.txt names $class, which is not in Tests/AppTests" >&2; exit 1; }
+                unit_only+=("$part_flag:AppTests/$class")
+            done < <(grep -vE '^[[:space:]]*(#|$)' scripts/unit-not-on-helper.txt)
+            (( ${#unit_only[@]} > 0 )) || { echo "build.sh: scripts/unit-not-on-helper.txt names no class" >&2; exit 1; }
+            ;;
+        *) echo "build.sh: UNIT_PART is ours or helper" >&2; exit 1 ;;
+        esac
         # The checkout the unit tests read sources from (TestSwitchesTests): in CI the bundle may
         # come from another Mac, so #filePath can point at a checkout that is not here.
         export TEST_RUNNER_IPHONEBLOG_SOURCE_ROOT="$here"
         set_test_args iphoneblog
-        run test "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
+        # RESULT_NAME (red-alone.sh): another log and recording than build/test.*, so the first ones stay.
+        result="${RESULT_NAME:-test}"
+        fresh_result "$result"
+        run "$result" "${test_args[@]}" -resultBundlePath "build/$result.xcresult" ${time_limit[@]+"${time_limit[@]}"} ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
+        ;;
+    launch-check)
+        # **A simulator service that cannot launch apps names itself.** On 2026-12-21 one CI Mac's
+        # CoreSimulator stopped launching apps: the unit tests' host app hung until the step's
+        # 30-minute limit, then "(ipc/mig) server died", with no test started. Here the built app
+        # is installed and launched once, 120 s at most. The simulator is the job's one
+        # (fresh_simulator), which the test steps after this reuse.
+        [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
+        fresh_simulator
+        app_bundle="$(ls -d build/DerivedData/Build/Products/Debug-iphonesimulator/iphoneblog.app 2>/dev/null | head -1)"
+        [[ -n "$app_bundle" ]] || { echo "build.sh: no built iphoneblog.app; run build-for-testing first" >&2; exit 1; }
+        bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_bundle/Info.plist")"
+        # simctl has no time limit of its own; the hang this catches is simctl waiting forever.
+        within() { # seconds, command...
+            local limit=$1; shift
+            "$@" & local pid=$! waited=0
+            while kill -0 "$pid" 2>/dev/null; do
+                if (( waited >= limit )); then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; fi
+                sleep 1; waited=$((waited + 1))
+            done
+            wait "$pid"
+        }
+        # The list of booted devices can hang on the same broken service (CI 2026-12-21: the step
+        # then ran into its limit after the error): 20 s at most.
+        launch_failed() {
+            echo "::error title=Simulator cannot launch apps::Simulator service on runner ${RUNNER_NAME:-this Mac} cannot launch apps ($1); restart CoreSimulator" >&2
+            within 20 xcrun simctl list devices booted >&2 || echo "build.sh: simctl list devices booted did not answer either" >&2
+            exit 1
+        }
+        stamp "installing $bundle_id"
+        within 120 xcrun simctl install "$device" "$app_bundle" || launch_failed "install failed or took over 120 s"
+        stamp "launching"
+        within 120 xcrun simctl launch "$device" "$bundle_id" || launch_failed "launch failed or took over 120 s"
+        xcrun simctl terminate "$device" "$bundle_id" 2>/dev/null || true
+        stamp "the app launches"
         ;;
     integration)
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
@@ -347,7 +463,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         export TEST_RUNNER_IPHONEBLOG_BLOG_ALIAS="${IPHONEBLOG_BLOG_ALIAS:-}"
         export TEST_RUNNER_IPHONEBLOG_CHANNEL_ALIAS="${IPHONEBLOG_CHANNEL_ALIAS:-}"
         set_test_args Integration
-        run integration "${test_args[@]}" "$(test_verb)"
+        fresh_result integration
+        run integration "${test_args[@]}" -resultBundlePath build/integration.xcresult ${time_limit[@]+"${time_limit[@]}"} "$(test_verb)"
         ;;
     ui)
         # The reader's way from the blog into a discussion and back. Starts the blog fixture;
@@ -372,7 +489,26 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         pass_to_tests TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 \
             TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS \
             TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG
-        rm -rf build/ui.xcresult
+        # The browser sign-in has its own small server with an account service (#653): 8 s, so only
+        # a run that has the test starts it, not every shard.
+        if [[ -n "${IPHONEBLOG_TEST_HOMESERVER:-}" && "${UI_ONLY:-BrowserSignInUITests}" == BrowserSignInUITests* ]] &&
+           { [[ -z "${UI_TESTS_FILE:-}" ]] || grep -q '/BrowserSignInUITests/' "$UI_TESTS_FILE"; }; then
+            # One hook only: this one takes the place of the fixture server's above.
+            session_slot_exit_hook 'kill "$fixture" 2>/dev/null; scripts/homeserver.sh oauth stop'
+            # Without it only its own test is red, and the others run.
+            if scripts/homeserver.sh oauth start; then
+                set -a; . build/oauth-homeserver.env; set +a
+                stamp "the browser sign-in's server runs"
+            else
+                IPHONEBLOG_OAUTH_FAILED=1
+                echo "::error title=Browser sign-in::its test server did not start; BrowserSignInUITests fails, the other tests run" >&2
+            fi
+            pass_to_tests OAUTH_HOMESERVER OAUTH_USER OAUTH_PASSWORD OAUTH_FAILED
+        fi
+        # RESULT_NAME (red-alone.sh): another log and result bundle than build/ui.*, so the
+        # first run's, with its failure screenshots, stays.
+        result="${RESULT_NAME:-ui}"
+        fresh_result "$result"
         stamp "xcodebuild starts"
         # UI_ONLY=RichMessagesUITests (or Class/test) runs a part; UI_TESTS_FILE names a file with
         # one UITests/Class/test per line (a CI shard, scripts/ui-shards.py).
@@ -383,11 +519,17 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
             (( ${#only[@]} > 0 )) || { echo "build.sh: $UI_TESTS_FILE is empty" >&2; exit 1; }
         fi
         # A failed test runs once more: on CI's slow runners the simulator now and then fails to
-        # launch the app at all ("does not have a process ID").
+        # launch the app at all ("does not have a process ID"). NO_RETRY=1: once only (the update
+        # test, ios#638, whose steps change what the next one finds). UI_REPEAT=10 instead runs each
+        # test that many times, the app started anew each time and without the retry: the check that
+        # a release-gate test is green every time (#638).
+        retry=(-retry-tests-on-failure -test-iterations 2)
+        [[ "${NO_RETRY:-}" == 1 ]] && retry=()
+        [[ -n "${UI_REPEAT:-}" ]] && retry=(-test-iterations "$UI_REPEAT" -test-repetition-relaunch-enabled YES)
         set_test_args UITests
-        run ui "${test_args[@]}" -resultBundlePath build/ui.xcresult \
-            -retry-tests-on-failure -test-iterations 2 ${only[@]+"${only[@]}"} "$(test_verb)"
+        run "$result" "${test_args[@]}" -resultBundlePath "build/$result.xcresult" \
+            ${time_limit[@]+"${time_limit[@]}"} ${retry[@]+"${retry[@]}"} ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)
-        echo "usage: scripts/build.sh resolve|build|test|integration|ui" >&2; exit 2 ;;
+        echo "usage: scripts/build.sh resolve|build|test|launch-check|integration|ui" >&2; exit 2 ;;
 esac

@@ -30,9 +30,10 @@ IPHONEBLOG_APP=live scripts/configure.sh  # the live app
 `scripts/configure.sh` reads `brand.env` (what both share: `APP_VERSION`, the colours), then the
 profile, and writes `App/Generated/Brand.swift`, `App/Generated/brand.env` (the merged values, which
 `scripts/build.sh` and the other scripts read) and the Xcode project. Run it again after switching.
-`Brand.app` tells the code which app it is in. fastlane reads the same variable; the workflows run
-by hand (Apple setup, signing check, TestFlight status and testers) ask which app, and the App Store
-listing is always the live app's.
+`Brand.app` tells the code which app it is in; code only one app may contain sits in `#if BETA_APP`
+or `#if LIVE_APP` (a compile condition of the app and the share extension). fastlane reads the same
+variable; the workflows run by hand (Apple setup, signing check, TestFlight status and testers) ask
+which app, and the App Store listing is always the live app's.
 
 ## The flow
 
@@ -55,13 +56,22 @@ pull request ──▶ main ──●──────●──────●�
    build.yml builds and tests the tag, and only when every test is green builds the **live** app
    and uploads it to its TestFlight ("TestFlight (live app, release v1.0.0)"). The tag must be
    `v` plus `APP_VERSION` from `brand.env`; `scripts/release-version.sh` stops the run otherwise.
+   The live upload runs on GitHub's Mac image, whose capacity varies: if the job gets no runner
+   within 15 minutes, GitHub cancels it ("not acquired"); nothing is broken, start the job again
+   ("Re-run failed jobs").
 
    **A release candidate** is the same with `-rc<n>`: `v1.0.0-rc1`, `v1.0.0-rc2`, … Its live
    build carries the version it is a candidate for (1.0.0; Apple takes no "-rc"), so the
    candidate that passes the check is the build you submit, and a failed one costs only the next
    number. The tag `v1.0.0` is then optional: set it on the commit of the submitted candidate
    to mark the release, knowing that it uploads one more live build of that commit.
-4. **Check the live build** in TestFlight on a phone, against live.
+4. **Check the live build** in TestFlight on a phone, against live. Before that, run the update
+   test from the store version on the candidate's commit (`scripts/update-test.sh`, ios#638): a
+   member on the store version must stay signed in and keep their read state and drafts.
+   Then sign in by hand once on the candidate, through the browser. `BrowserSignInUITests`
+   covers the app's part of that way in, but against a stand-in for the account service
+   (ui-tests.md, "The browser sign-in"); the real service and the blog's sign-in page are only
+   checked by hand (ios#653).
 5. **Submit that build** in App Store Connect: the version's build is the one from step 3, with
    "Manually release this version". The checklist for the first submission is
    [app-store.md](app-store.md).

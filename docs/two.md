@@ -32,7 +32,7 @@ How: build #two **side by side** with #one in the same app, compare them, then d
 |---|---|---|
 | App | our code: tabs, Blog, Für dich, Ich, routing, push | ours |
 | Seam | `ChatScreenProviding` + `ChatHost` (`App/Sources/Bridge`) | ours |
-| #one | `ElementXChatScreens` → `ChatKit` (Element X views + our Shim/Adapter + 38 patches in `Vendor/ElementX/patches`) | AGPL |
+| #one | `ElementXChatScreens` → `ChatKit` (Element X views + our Shim/Adapter + the patches in `Vendor/ElementX/patches`) | AGPL |
 | #two | `OwnChatScreens` → `App/Sources/OwnChat/**` | ours |
 | SDK | `MatrixRustSDK` (`matrix-sdk-ui`: Timeline, RoomListService, ThreadListService, media) | Apache-2.0 |
 

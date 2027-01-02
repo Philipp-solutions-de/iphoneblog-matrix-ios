@@ -1,0 +1,29 @@
+--- a/ElementX/Sources/Screens/ManageRoomMemberSheet/ManageRoomMemberSheetViewModel.swift
++++ b/ElementX/Sources/Screens/ManageRoomMemberSheet/ManageRoomMemberSheetViewModel.swift
+@@ -90,7 +90,7 @@
+     }
+     
+     private func kickMember(id: String, name: String?, reason: String?) async {
+-        let indicatorTitle = L10n.screenBottomSheetManageRoomMemberRemovingUser(name ?? id)
++        let indicatorTitle = L10n.screenBottomSheetManageRoomMemberRemovingUser(UserIDText.name(name, userID: id)) // iPhoneBlog: no server part
+         showManageMemberIndicator(title: indicatorTitle)
+         
+         switch await roomProxy.kickUser(id, reason: reason) {
+@@ -104,7 +104,7 @@
+     }
+     
+     private func banMember(id: String, name: String?, reason: String?) async {
+-        let indicatorTitle = L10n.screenBottomSheetManageRoomMemberBanningUser(name ?? id)
++        let indicatorTitle = L10n.screenBottomSheetManageRoomMemberBanningUser(UserIDText.name(name, userID: id)) // iPhoneBlog: no server part
+         showManageMemberIndicator(title: indicatorTitle)
+         
+         switch await roomProxy.banUser(id, reason: reason) {
+@@ -118,7 +118,7 @@
+     }
+     
+     private func unbanMember(id: String, name: String?) async {
+-        let indicatorTitle = L10n.screenBottomSheetManageRoomMemberUnbanningUser(name ?? id)
++        let indicatorTitle = L10n.screenBottomSheetManageRoomMemberUnbanningUser(UserIDText.name(name, userID: id)) // iPhoneBlog: no server part
+         showManageMemberIndicator(title: indicatorTitle)
+         
+         switch await roomProxy.unbanUser(id) {

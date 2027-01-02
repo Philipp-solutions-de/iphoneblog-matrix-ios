@@ -17,15 +17,22 @@ It fails when:
 
 A smoke test (docs/performance.md): it catches a screen that got twice as slow, not a frame.
 A test that did not run, a metric it did not report, a log without numbers and a file without
-baselines fail too: a gate that silently measures less is no gate. `--write-baseline` writes
-the bests as the new baselines and keeps budgets and tolerances. Writes a Markdown table to
+baselines fail too: a gate that silently measures less is no gate. So does a gated metric that was
+measured and has no baseline (#591), unless its test is listed in "no_baseline_yet": then the
+table shows its number, and only that. `--write-baseline` writes the bests as the new baselines,
+takes their tests off that list and keeps budgets and tolerances. Writes a Markdown table to
 build/perf-report.md for the CI summary.
 
-**A regression is measured three times** (docs/performance.md, "The gate"). The tests that came
-out regressed or over budget go to build/perf-regressed.txt; scripts/perf.sh runs those tests
-twice more and calls the gate with `--median` and the three logs. A metric is then judged by
-the median of its three per-run bests: one noisy run no longer fails the gate, a real
-regression still does.
+**A regression is measured three times, and so is a test without a number** (docs/performance.md,
+"The gate"). Those tests go to build/perf-again.txt and the gate ends with 3; scripts/perf.sh runs
+them twice more and calls the gate with `--median` and the three logs. A metric is then judged by
+the median of its per-run bests: one noisy run no longer fails the gate, a real regression still
+does, and so does a test that gave no number in any of the three.
+
+**On a pull request that verdict is a warning** (PERF_WARN_ONLY, set by perf.yml), on the run's page
+and at the top of the summary, and the gate ends with 0. What says nothing about the Mac's speed
+stays red everywhere (exit 1): a crash while a test that gave no number ran, an xcodebuild that did
+not end, a log without numbers, a metric without a baseline.
 Standard library only.
 """
 import json
@@ -38,7 +45,10 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(HERE, "scripts", "perf-baseline.json")
 LOG = os.path.join(HERE, "build", "perf.log")
 REPORT = os.path.join(HERE, "build", "perf-report.md")
-REGRESSED = os.path.join(HERE, "build", "perf-regressed.txt")
+AGAIN = os.path.join(HERE, "build", "perf-again.txt")
+# As red-alone.sh's: the app or the test runner went down.
+CRASH = re.compile(r"Restarting after unexpected exit|encountered an error|error: .*(crashed|is not running)")
+ENDED = re.compile(r"\*\* TEST EXECUTE (SUCCEEDED|FAILED|INTERRUPTED) \*\*")
 
 LINE = re.compile(r"Test Case '-\[PerfTests\.PerformanceTests (\w+)\]' measured \[(.+?), ([^\]]+)\] "
                   r"average: [^,]+, relative standard deviation: [^,]+, values: \[([^\]]*)\]")
@@ -63,19 +73,41 @@ def measured(log):
 
 def median_of(logs):
     """Each metric's median of the per-run bests over the logs that measured it. The first log
-    is the full run; the others are the re-runs of the tests that regressed in it."""
+    is the full run; the others are the re-runs of the tests that regressed in it or gave no number."""
     runs = [measured(log) for log in logs]
     out = {}
-    for test, metrics in runs[0].items():
-        for metric, m in metrics.items():
-            bests = [r[test][metric]["best"] for r in runs if metric in r.get(test, {})]
-            out.setdefault(test, {})[metric] = dict(m, best=statistics.median(bests), runs=bests)
+    for run in runs:
+        for test, metrics in run.items():
+            for metric, m in metrics.items():
+                bests = [r[test][metric]["best"] for r in runs if metric in r.get(test, {})]
+                out.setdefault(test, {})[metric] = dict(m, best=statistics.median(bests), runs=bests)
+    return out
+
+
+def broken(logs, expected):
+    """What went wrong beside the numbers, per log: no end of xcodebuild, or a crash with a test that
+    gave no number. The first log is to hold every expected test; a re-run only those asked again."""
+    out = []
+    asked = None
+    for log in logs:
+        with open(log, errors="replace") as f:
+            text = f.read()
+        got, name = measured(log), os.path.basename(log)
+        silent = sorted(t for t in (expected if asked is None else asked) if t not in got)
+        if not ENDED.search(text):
+            out.append(f"{name}: xcodebuild did not end")
+        elif silent and CRASH.search(text):
+            out.append(f"{name}: the app or the test runner crashed, and no number from {', '.join(silent)}")
+        if asked is None and os.path.exists(AGAIN):
+            with open(AGAIN) as f:
+                asked = f.read().split()
     return out
 
 
 def main():
     write = "--write-baseline" in sys.argv
-    logs = sys.argv[sys.argv.index("--median") + 1:] if "--median" in sys.argv else [LOG]
+    again = "--median" in sys.argv   # the second and last verdict
+    logs = sys.argv[sys.argv.index("--median") + 1:] if again else [LOG]
     for log in logs:
         if not os.path.exists(log):
             sys.exit(f"perf-gate: no {log}; run scripts/perf.sh first")
@@ -88,20 +120,25 @@ def main():
             for metric in conf["gated"]:
                 if metric in metrics:
                     conf["baselines"].setdefault(test, {})[metric] = round(metrics[metric]["best"], 4)
+                    if test in conf.get("no_baseline_yet", []):
+                        conf["no_baseline_yet"].remove(test)
         with open(BASELINE, "w") as f:
             json.dump(conf, f, indent=2, ensure_ascii=False)
             f.write("\n")
         print(f"perf-gate: baselines written for {len(got)} tests")
 
-    failures = []
+    waiting = conf.get("no_baseline_yet", [])
+    # `hard`: red everywhere and at once. `failures`: another measurement may say otherwise.
+    failures, hard = [], broken(logs, [*conf["baselines"], *waiting])
     if not got:
-        failures.append("no measured numbers in the log")
+        hard.append("no measured numbers in the log")
     if not conf["baselines"]:
-        failures.append("no baselines: run scripts/perf.sh baseline and commit scripts/perf-baseline.json")
+        hard.append("no baselines: run scripts/perf.sh baseline and commit scripts/perf-baseline.json")
     rows = ["| test | metric | best | baseline | budget | |", "|---|---|---:|---:|---:|---|"]
-    regressed = set()
+    repeat = set()   # the tests to measure again
     for test, base in sorted(conf["baselines"].items()):
         if test not in got:
+            repeat.add(test)
             failures.append(f"{test}: did not run or reported nothing")
             rows.append(f"| {test} | – | – | – | – | did not run |")
             continue
@@ -109,6 +146,7 @@ def main():
             m = got[test].get(metric)
             budget = conf["budgets"].get(test, {}).get(metric, conf["budgets"].get("*", {}).get(metric))
             if m is None:
+                repeat.add(test)
                 failures.append(f"{test}: no {metric}")
                 rows.append(f"| {test} | {metric} | – | {baseline} | {budget or ''} | missing |")
                 continue
@@ -118,11 +156,11 @@ def main():
             verdict = "ok"
             if budget is not None and value > budget:
                 verdict = "over budget"
-                regressed.add(test)
+                repeat.add(test)
                 failures.append(f"{test}: {metric} {value:.3f} {m['unit']} over the budget {budget}")
             elif value > baseline * (1 + tol["relative"]) and value - baseline > slack:
                 verdict = "regressed"
-                regressed.add(test)
+                repeat.add(test)
                 failures.append(f"{test}: {metric} {value:.3f} {m['unit']} against baseline {baseline} "
                                 f"(+{(value / baseline - 1) * 100 if baseline else 0:.0f} %, slack {slack})")
             if len(m["runs"]) > 1:
@@ -130,17 +168,44 @@ def main():
             rows.append(f"| {test} | {metric} | {value:.3f} {m['unit']} | {baseline} | "
                         f"{budget if budget is not None else ''} | {verdict} |")
 
+    for test in waiting:
+        if test not in got:
+            repeat.add(test)
+            failures.append(f"{test}: did not run or reported nothing")
+            rows.append(f"| {test} | – | – | – | – | did not run |")
+    for test, metrics in sorted(got.items()):
+        for metric in conf["gated"]:
+            if metric not in metrics or metric in conf["baselines"].get(test, {}):
+                continue
+            if test not in waiting:
+                hard.append(f"{test}: {metric} has no baseline in scripts/perf-baseline.json")
+            m = metrics[metric]
+            rows.append(f"| {test} | {metric} | {m['best']:.3f} {m['unit']} | – |  | "
+                        f"{'no baseline yet, not judged' if test in waiting else 'no baseline'} |")
+
     os.makedirs(os.path.dirname(REPORT), exist_ok=True)
-    with open(REGRESSED, "w") as f:
-        f.write("".join(t + "\n" for t in sorted(regressed)))
+    if not again:
+        with open(AGAIN, "w") as f:
+            f.write("".join(t + "\n" for t in sorted(repeat)))
+    warn = bool(again and failures and not hard and os.environ.get("PERF_WARN_ONLY"))
+    found = "\n".join(f"- {x}" for x in hard + failures) + "\n"
     with open(REPORT, "w") as f:
-        f.write("## Performance\n\n" + "\n".join(rows) + "\n")
-        if failures:
-            f.write("\n**Failed:**\n\n" + "\n".join(f"- {x}" for x in failures) + "\n")
+        f.write("## Performance\n\n")
+        if warn:
+            f.write("> [!WARNING]\n> Over the line in three measurements. On a pull request this is a warning and "
+                    "holds nothing up; on `main` the same is red. GitHub's Macs differ by up to twice in "
+                    "speed, so compare with `main`'s next run.\n\n" + found + "\n")
+        f.write("\n".join(rows) + "\n")
+        if (hard or failures) and not warn:
+            f.write("\n**Failed:**\n\n" + found)
     print("\n".join(rows))
-    if failures:
-        print("\nperf-gate: FAILED\n" + "\n".join(f"  {x}" for x in failures))
-        sys.exit(1)
+    if warn:
+        print("\nperf-gate: WARNING\n" + found)
+        print("::warning title=Performance, over the line::" + "; ".join(failures))
+        return
+    if hard or failures:
+        print("\nperf-gate: FAILED\n" + found)
+        sys.exit(1 if hard else 3)
     print("\nperf-gate: passed")
 
 

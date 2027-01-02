@@ -20,9 +20,30 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitTheme.apply(.app)
         // The app's one layout rule (LayoutMode, ios#389), so ChatKit's iPad looks follow it.
         ChatKitLayout.isWide = { LayoutMode.of(idiom: LayoutMode.idiom, sizeClass: $0).isWide }
+        // "Keine Verbindung" above the input field of a room or a thread (ios#610).
+        ChatComposerNotice.shared.view = { AnyView(ConnectionBanner(aboveInput: true) { ConnectionStatus.shared.retryNow() }) }
         ChatOpenTrace.onFirstMessages = { Task { @MainActor in StartTrace.firstMessages() } }
         // "Link kopieren": the app's readable link (ChatLink), not matrix.to.
         ChatKitLinks.message = { roomID, alias, eventID in ChatLink.url(roomID: roomID, alias: alias, eventID: eventID) }
+        ChatKitLinks.opensNothing = { LinkOpener.route($0, browser: .stored()) == .nothing }
+        ChatKitLinks.videoStarts = {
+            EpisodePlayer.pauseAll()
+            BlogMedia.pauseEveryPage()
+        }
+        EpisodePlayer.pauseChatVideos = { ChatKitLinks.pauseVideos() }
+        ChatKitLinks.videoFullScreen = { isFull, isTall in
+            if isFull {
+                OrientationGate.beginFullScreen(videoSize: isTall ? CGSize(width: 9, height: 16) : CGSize(width: 16, height: 9))
+            } else {
+                OrientationGate.endFullScreen()
+            }
+        }
+        ChatKitLinks.isHere = { ChatLink.parse($0) != nil }
+        ChatKitLinks.openOutside = { url in
+            guard ChatLink.userID(url) == nil, ChatLink.parse(url) == nil else { return false }
+            LinkOpener.open(url)
+            return true
+        }
     }
 
     func start(host: ChatHost) async throws {
@@ -31,9 +52,6 @@ final class ElementXChatScreens: ChatScreenProviding {
         let newSession = try ChatKitSession(client: host.client, roomListService: host.roomListService)
         session = newSession
         sessionUserID = host.userID
-        // Beside start, not inside it: an await here let a second start() through the guard
-        // above before sessionUserID was set, and two sessions broke sending (#88's CI).
-        Task { await newSession.startPendingReplies() }
         hosts = [:]
         // The one channel (ios#401): every question ChatKit asks outside a screen goes to this
         // account's host, and reset() drops it with all of them.
@@ -56,14 +74,20 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatImported.reset()
         // The last account's read state, on disk and in memory (ios#378, ios#412).
         ReadState.shared.forgetAll()
+        ReadSender.forgetAll()
+        ChatNewsLoader.forgetJoins()
+        ChatNewsStore.shared.forget()
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
-        ChatThreadFollows.shared.followed = []
+        ChatSteps.shared.reset()
         // Deleted accounts and erased thread replies (Konto löschen) of the last account.
         ChatKitDeletedAccounts.ids = []
+        ChatKitBlocked.shared.forget()
         ChatKitOwnProfile.set(userID: nil, displayName: nil)
         ChatErasedReplies.shared.reset()
+        ChatThreadRenames.shared.reset()
+        ChatConversations.shared.reset()
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -104,16 +128,18 @@ final class ElementXChatScreens: ChatScreenProviding {
             .onDisappear { ChatHeaderRoots.shared.hide(rootEventID) })
     }
 
-    func focus(roomID: String, eventID: String) {
-        session?.focus(roomID: roomID, eventID: eventID)
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool,
+                          onWriting: @escaping @MainActor (Bool) -> Void) -> AnyView {
+        AnyView(discussionScreen(roomID: roomID, rootEventID: rootEventID, host: host, startPostInHeader: startPostInHeader)
+            .environment(\.chatWriting, onWriting))
     }
 
-    func focus(roomID: String, threadRootEventID: String, eventID: String) {
-        session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID)
+    func focus(roomID: String, eventID: String, isNews: Bool) {
+        session?.focus(roomID: roomID, eventID: eventID, isNews: isNews)
     }
 
-    func firstNewReply(roomID: String, rootEventID: String) async -> String? {
-        await session?.firstNewReply(roomID: roomID, rootEventID: rootEventID)
+    func focus(roomID: String, threadRootEventID: String, eventID: String, isNews: Bool) {
+        session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isNews: isNews)
     }
 
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView {
@@ -138,15 +164,24 @@ final class ElementXChatScreens: ChatScreenProviding {
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
     func setDeletedAccounts(_ ids: Set<String>) { ChatKitDeletedAccounts.ids = ids }
+    func setBlockedAccounts(_ ids: Set<String>) { ChatKitBlocked.shared.set(ids) }
     func setOwnProfile(userID: String, displayName: String?) { ChatKitOwnProfile.set(userID: userID, displayName: displayName) }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
+    func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {
+        ChatThreadRenames.shared.set(lines.mapValues { $0.map { ChatThreadRename(eventID: $0.eventID, date: $0.date, text: $0.text) } })
+    }
+    func setConversations(_ rooms: [String: ConversationInfo]) {
+        ChatConversations.shared.set(rooms.mapValues {
+            .init(name: $0.name, isWritable: $0.isWritable, theirYes: DirectMessagesTexts.notice(acceptedBy: $0.name, by: $0.name),
+                  myYes: DirectMessagesTexts.notice(acceptedBy: nil, by: $0.name), yesID: $0.yesID)
+        })
+    }
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
     }
     func setThreadMarks(_ marked: Set<String>) {
         if ChatThreadMarks.shared.marked != marked { ChatThreadMarks.shared.marked = marked }
     }
-    func setFollowedThreads(_ followed: Set<String>) { ChatThreadFollows.shared.followed = followed }
 
     func refreshThreadReads() {
         session?.refreshThreadReads()
@@ -192,8 +227,14 @@ final class HostAdapter: ChatKitHost {
     }
 
     func shareContact(userID: String) { host?.shareContact(userID: userID) }
+    func messageOffer(to userID: String) async -> ChatMessageOffer? { await host?.messageOffer(to: userID) }
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: isPrivate)
+    }
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool) { host?.didOpenRoom(roomID: roomID, isMarkedUnread: isMarkedUnread) }
+    func typing(roomID: String) async -> [String]? { await host?.typing(roomID: roomID) }
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
+        host?.markRead(reading, roomID: roomID, newest: newest)
     }
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
         host?.isOnScreen(roomID: roomID, threadRootEventID: threadRootEventID) ?? false
@@ -218,13 +259,11 @@ final class HostAdapter: ChatKitHost {
         host?.markThread(roomID: roomID, rootEventID: rootEventID, marked: marked)
     }
     func refreshThreadMarks() { host?.refreshThreadMarks() }
-    func followThread(roomID: String, rootEventID: String, on: Bool) {
-        host?.followThread(roomID: roomID, rootEventID: rootEventID, on: on)
-    }
     func erasedReplies(roomID: String, rootEventID: String) async -> [ChatErasedReply] {
         await host?.erasedReplies(roomID: roomID, rootEventID: rootEventID)
             .map { ChatErasedReply(eventID: $0.eventID, date: $0.date) } ?? []
     }
+    func waitToAskAgain(_ pause: Duration) async { await host?.waitToAskAgain(pause) }
 }
 
 /// "Noch keine Antworten. Schreib die erste." under an article discussion's header while its

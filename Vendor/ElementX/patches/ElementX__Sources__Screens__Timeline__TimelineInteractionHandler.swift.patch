@@ -27,24 +27,27 @@
          case .redact:
              break // Handled above, before the timeline item is looked up.
          case .reply:
-@@ -228,6 +233,9 @@
+@@ -228,6 +233,11 @@
          case .translate:
              guard let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol else { return }
              actionsSubject.send(.showTranslation(text: messageTimelineItem.body))
 +        case .selectText:
 +            guard let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol else { return }
-+            ChatTextSelection.present(text: messageTimelineItem.body)
++            ChatTextSelection.present(text: messageTimelineItem.mediaCaption ?? messageTimelineItem.body)
++        case .copyAddress(let text), .copyPhoneNumber(let text):
++            UIPasteboard.general.string = text
          }
          
          if action.switchToDefaultComposer {
-@@ -274,9 +282,13 @@
+@@ -273,10 +283,14 @@
+         default:
              text = messageTimelineItem.body
          }
-         
++        
 +        // iphoneblog: `body` holds a mention only as its name, its link is in `formatted_body`;
 +        // the plain composer gets the link back, or the edit loses the mention (ComposerText).
 +        let editable = ComposerText.editable(body: text, html: htmlText)
-+        
+         
          // Always update the mode first and then the text so that the composer has time to save the text draft
          actionsSubject.send(.composer(action: .setMode(mode: .edit(originalEventOrTransactionID: eventOrTransactionID, type: editType))))
 -        actionsSubject.send(.composer(action: .setText(plainText: text, htmlText: htmlText)))

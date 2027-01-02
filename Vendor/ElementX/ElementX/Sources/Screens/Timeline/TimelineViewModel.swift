@@ -51,8 +51,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     
     private var currentUserProxy: RoomMemberProxyProtocol?
     
-    private var paginateBackwardsTask: Task<Void, Never>?
-    private var paginateForwardsTask: Task<Void, Never>?
+    // iphoneblog: instead of a task each (Shim/ChatPageRequest).
+    private let backwardsRequest = ChatPageRequest()
+    private let forwardsRequest = ChatPageRequest()
     @CancellableTask private var particleEffectTask: Task<Void, Never>?
     
     private let reactionEffectsStartDate = Date()
@@ -110,7 +111,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                                                        ownUserID: roomProxy.ownUserID,
                                                        hideTimelineMedia: hideTimelineMedia,
                                                        isViewSourceEnabled: userSettings.app.viewSourceEnabled,
-                                                       areThreadsEnabled: userSettings.app.threadsEnabled,
+                                                       areThreadsEnabled: userSettings.app.threadsEnabled && ChatConversations.hasThreads(roomProxy.id), // iphoneblog: hub#234
                                                        linkPreviewsEnabled: userSettings.app.linkPreviewsEnabled,
                                                        jumpToReadMarkerEnabled: userSettings.app.jumpToReadMarkerEnabled,
                                                        hasPredecessor: roomProxy.predecessorRoom != nil,
@@ -296,7 +297,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     }
     
     func focusOnEvent(eventID: String) async {
-        if state.timelineState.hasLoadedItem(with: eventID) {
+        // iPhoneBlog: not when that timeline shows none of its messages (hub#251).
+        if state.timelineState.hasLoadedItem(with: eventID), !ChatEmptyRooms.shared.needsAnotherTimeline.contains(roomProxy.id) {
             state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .animated)
             return
         }
@@ -311,6 +313,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .immediate)
         case .failure(let error):
             MXLog.error("Failed to focus on event \(eventID)")
+            // iPhoneBlog: the room gives the post up at once, and a move it made by itself fails
+            // quietly (ios#587, ChatVisits.failedToGo).
+            guard ChatVisits.shared.failedToGo(roomID: roomProxy.id, to: eventID) else { return }
             
             if case .eventNotFound = error {
                 displayErrorToast(L10n.errorMessageNotFound)
@@ -508,6 +513,10 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                 
                 switch callback {
                 case .updatedTimelineItems(let updatedItems, let isSwitchingTimelines):
+                    if isSwitchingTimelines { // iphoneblog
+                        backwardsRequest.timelineChanged()
+                        forwardsRequest.timelineChanged()
+                    }
                     buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     prepareIncomingReactionEffects(in: updatedItems)
@@ -608,7 +617,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     func viewInRoomTimeline(eventID: String) async {
         switch await roomProxy.loadOrFetchEventDetails(for: eventID) {
         case .success(let event):
-            let threadRootEventID: String? = if userSettings.app.threadsEnabled {
+            let threadRootEventID: String? = if state.areThreadsEnabled { // iphoneblog: not in a conversation of two (hub#234)
                 event.threadRootEventId()
             } else {
                 nil
@@ -629,6 +638,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             .store(in: &cancellables)
         
         userSettings.app.threadsEnabledPublisher
+            .map { [roomID = roomProxy.id] in $0 && ChatConversations.hasThreads(roomID) } // iphoneblog: hub#234
             .weakAssign(to: \.state.areThreadsEnabled, on: self)
             .store(in: &cancellables)
         
@@ -680,47 +690,43 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     }
     
     private func paginateBackwards() {
-        guard paginateBackwardsTask == nil else {
-            return
-        }
-        
-        paginateBackwardsTask = Task { [weak self] in
+        backwardsRequest.ask { [weak self] in
             guard let self else {
-                return
+                return true
             }
             
             switch await timelineController.paginateBackwards(requestSize: Constants.backPaginationEventLimit) {
             case .failure:
                 displayErrorToast(L10n.errorFailedLoadingMessages)
+                return false
             default:
-                break
+                return true
             }
-            paginateBackwardsTask = nil
+        } lookAgain: { [weak self] in
+            self?.state.timelineState.pageChecks += 1
         }
     }
     
     private func paginateForwards() {
-        guard paginateForwardsTask == nil else {
-            return
-        }
-        
-        paginateForwardsTask = Task { [weak self] in
+        forwardsRequest.ask { [weak self] in
             guard let self else {
-                return
+                return true
             }
             
+            var succeeded = true
             switch await timelineController.paginateForwards(requestSize: Constants.paginationEventLimit) {
             case .failure:
                 displayErrorToast(L10n.errorFailedLoadingMessages)
+                succeeded = false
             default:
                 break
             }
             
-            if state.timelineState.paginationState.forward == .endReached {
-                focusLive()
-            }
-            
-            paginateForwardsTask = nil
+            // iphoneblog: at the end the table goes live, once the reader stands there (ios#569). Here the
+            // state mostly came too late, and a reader further up would have been taken to the end.
+            return succeeded
+        } lookAgain: { [weak self] in
+            self?.state.timelineState.pageChecks += 1
         }
     }
     
@@ -810,7 +816,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         
         if case let .sendingFailed(.unknown(reason)) = eventTimelineItem.properties.deliveryStatus {
             // A missing target only costs the retry/remove actions, the reason is still worth showing.
-            displayAlert(.sendingFailed(reason: reason, itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
+            // iphoneblog: in our words, never the server's (ChatSendFailure).
+            displayAlert(.sendingFailed(reason: ChatSendFailure.explain(reason), itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
         } else if case let .sendingFailed(.verifiedUser(failure)) = eventTimelineItem.properties.deliveryStatus {
             guard let sendHandle = timelineController.sendHandle(for: itemID) else {
                 MXLog.error("Cannot find send handle for \(itemID).")
@@ -1024,6 +1031,11 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             return false
         }
         
+        // iphoneblog: the yes to a request is a line in the middle, so what follows names its sender (hub#234).
+        if [eventTimelineItem, otherEventTimelineItem].contains(where: { ChatConversations.isYes($0.id.eventID, in: roomProxy.id) }) {
+            return false
+        }
+        
         return eventTimelineItem.sender == otherEventTimelineItem.sender
             && eventTimelineItem.properties.reactions.isEmpty // Reactions break the grouping.
             && otherEventTimelineItem.timestamp.timeIntervalSince(eventTimelineItem.timestamp) < 5 * 60 // As does the passage of time.
@@ -1043,7 +1055,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         let oldDictionary = state.timelineState.itemsDictionary
         guard !oldDictionary.isEmpty,
               !newTimelineItems.isEmpty,
-              oldDictionary.keys.last != newTimelineItems.keys.last else {
+              // iphoneblog: the line of a renamed thread is no message (Shim/ChatThreadRenames, hub#143).
+              oldDictionary.keys.last(where: { !ChatThreadRenames.isRow($0) }) != newTimelineItems.keys.last(where: { !ChatThreadRenames.isRow($0) }) else {
             return
         }
         

@@ -390,7 +390,7 @@ private struct HeaderView: View {
     private var content: some View {
         if let mediaItem = currentItem.mediaItem {
             VStack(spacing: 0) {
-                Text(mediaItem.sender.displayName ?? mediaItem.sender.id)
+                Text(UserIDText.name(mediaItem.sender.displayName, userID: mediaItem.sender.id)) // iPhoneBlog: no server part
                     .font(.compound.bodySMSemibold)
                     .foregroundStyle(.compound.textPrimary)
                 Text(mediaItem.timestamp.formatted(date: .abbreviated, time: .omitted))
@@ -432,6 +432,7 @@ private struct CaptionView: View {
     var body: some View {
         if let mediaItem = currentItem.mediaItem, mediaItem.hasCaption {
             CaptionScrollView(mediaItem: mediaItem)
+                .environment(\.openURL, ChatKitLinks.openURLAction) // iphoneblog: the app's link rules (hub#190)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }

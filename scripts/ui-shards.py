@@ -3,11 +3,19 @@
 
     scripts/ui-shards.py ENUMERATED.json SHARDS SHARD [--preload SECONDS]
     scripts/ui-shards.py ENUMERATED.json --smoke LIST
+    scripts/ui-shards.py ENUMERATED.json --only NAMES
+    scripts/ui-shards.py --check-names SOURCES NAMES
     scripts/ui-shards.py --refresh UI_LOG...
 
 --smoke prints the tests LIST names (scripts/smoke-tests.txt: one Class/test per line, # for
 comments) and fails when one of them is not enumerated, so a renamed test cannot drop out of
 the smoke run unseen.
+
+--only prints the tests NAMES asks for: classes or Class/test, separated by spaces or commas
+(build.yml's choice "only"). --check-names checks the same text against the Swift files in
+SOURCES (Tests/UITests) before anything is built and prints the names, one space between them.
+Both fail on an empty text, on any other character and on a name that does not exist. The text
+comes from whoever starts the run: an error message repeats it only once it is known to be clean.
 
 --refresh rewrites scripts/ui-test-times.json from the ui.log of green CI runs (the artifact
 "logs-n" of each shard): each test's mean time over the runs where it passed.
@@ -90,8 +98,55 @@ def smoke(enumerated, listing):
         print(f"UITests/{t}")
 
 
+def source_tests(folder):
+    """The tests in the Swift files, before a build exists: test…() without arguments, by class."""
+    tests = []
+    for file in sorted(pathlib.Path(folder).glob("**/*.swift")):
+        cls = None
+        for line in file.read_text().splitlines():
+            if m := re.match(r"(?:@\w+ )*(?:\w+ )*?(?:class|extension) (\w+)", line):
+                cls = m[1]
+            elif cls and (m := re.match(r"\s+(?:@\w+ )*(?:\w+ )*?func (test\w*)\(\)", line)):
+                tests.append(f"{cls}/{m[1]}")
+    if not tests:
+        sys.exit(f"ui-shards: no UI tests in {folder}")
+    return tests
+
+
+def named(tests, text):
+    """The names in the text, and the tests they stand for, each once, in the order asked for."""
+    odd = sorted(set(re.sub(r"[A-Za-z0-9_/, ]", "", text)))
+    if odd:
+        sys.exit("ui-shards: only letters, digits, _ / comma and space are allowed in the names; "
+                 f"found {ascii(''.join(odd[:10]))}")
+    names = list(dict.fromkeys(re.split(r"[ ,]+", text.strip(" ,"))))
+    if names == [""]:
+        sys.exit("ui-shards: no names; give test classes or Class/test, separated by spaces or commas")
+    chosen = {n: [t for t in tests if t == n or t.split("/")[0] == n] for n in names}
+    unknown = [n for n, found in chosen.items() if not found]
+    if unknown:
+        sys.exit(f"ui-shards: no such UI test: {', '.join(unknown)}")
+    return names, list(dict.fromkeys(t for found in chosen.values() for t in found))
+
+
+def report_named(tests, everything):
+    times = json.loads(TIMES.read_text())
+    secs = sum(times.get(t, 60.0) for t in tests)
+    print(f"only: {len(tests)} of {len(everything)} UI tests, about {secs / 60:.0f} min", file=sys.stderr)
+
+
 def main():
     args = sys.argv[1:]
+    if len(args) == 3 and args[0] == "--check-names":
+        everything = source_tests(args[1])
+        names, tests = named(everything, args[2])
+        report_named(tests, everything)
+        return print(" ".join(names))
+    if len(args) == 3 and args[1] == "--only":
+        everything = enumerated_tests(args[0])
+        _, tests = named(everything, args[2])
+        report_named(tests, everything)
+        return print("\n".join(f"UITests/{t}" for t in tests))
     if args[:1] == ["--refresh"]:
         return refresh(args[1:])
     if len(args) == 3 and args[1] == "--smoke":

@@ -12,7 +12,7 @@
          if timelineItem is EncryptedRoomTimelineItem {
              return makeEncryptedItemActions()
          }
-@@ -48,30 +53,23 @@
+@@ -48,30 +53,33 @@
          }
          
          if item.canBeRepliedTo, canCurrentUserSendMessage {
@@ -37,8 +37,17 @@
          
 -        if item.isForwardable {
 -            actions.append(.forward(itemID: item.id))
--        }
 +        // iphoneblog: no forwarding and no pinned messages.
++        
++        // iphoneblog: part of the text comes right after the replies (hub#260); at the end of the
++        // menu it was off screen. A picture's text has it too.
++        if item.isCopyable || item.hasMediaCaption, let message = item as? EventBasedMessageTimelineItemProtocol {
++            let text = message.mediaCaption ?? message.body
++            let parts = ChatTextParts.find(in: text)
++            if let address = parts.address { actions.append(.copyAddress(address)) }
++            if let number = parts.phoneNumber { actions.append(.copyPhoneNumber(number)) }
++            actions.append(.selectText)
+         }
          
          if item.isEditable, canCurrentUserSendMessage {
              if item.supportsMediaCaption {
@@ -52,18 +61,19 @@
              } else if item is PollRoomTimelineItem {
                  actions.append(.editPoll)
              } else if !(item is VoiceMessageRoomTimelineItem) {
-@@ -81,27 +79,20 @@
-         
-         if item.isRemoteMessage {
-             actions.append(.copyPermalink)
-+            actions.append(.sharePermalink)
+@@ -79,30 +87,20 @@
+             }
          }
          
+-        if item.isRemoteMessage {
+-            actions.append(.copyPermalink)
+-        }
+-        
 -        if canCurrentUserPin, let eventID = item.id.eventID {
 -            actions.append(pinnedEventIDs.contains(eventID) ? .unpin : .pin)
 -        }
-+        // iphoneblog: no forwarding and no pinned messages.
-         
+-        
++        // iphoneblog: no "Translate"; copying comes before the link's entries.
          if item.isCopyable {
              actions.append(.copy)
 -            
@@ -72,20 +82,23 @@
 -                // to select some text and right click on Mac anyway so hide this one.
 -                actions.append(.translate)
 -            }
-+            // iphoneblog: no "Translate"; "Text auswählen" for part of a message instead.
-+            actions.append(.selectText)
          } else if item.hasMediaCaption {
              actions.append(.copyCaption)
          }
          
 -        if item.isEditable, item.hasMediaCaption {
 -            actions.append(.removeCaption)
--        }
-+        // iphoneblog: no "Bildunterschrift entfernen" (#233).
++        if item.isRemoteMessage {
++            actions.append(.copyPermalink)
++            actions.append(.sharePermalink)
+         }
          
++        // iphoneblog: no "Bildunterschrift entfernen" (#233).
++        
          if isViewSourceEnabled {
              actions.append(.viewSource)
-@@ -148,7 +139,7 @@
+         }
+@@ -148,7 +146,7 @@
      }
      
      private func makeEncryptedItemActions() -> TimelineItemMenuActions? {

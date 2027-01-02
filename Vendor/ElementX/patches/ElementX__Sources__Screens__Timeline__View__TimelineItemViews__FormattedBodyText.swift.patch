@@ -16,3 +16,12 @@
                          .fixedSize(horizontal: false, vertical: true)
                          .timelineBubbleLayoutSize(.natural)
                  }
+@@ -172,7 +177,7 @@
+         let summary: String
+         let attributedString: AttributedString
+         
+-        @State private var isExpanded = false
++        @RowState private var isExpanded = false // iphoneblog: per message (ios#520)
+         
+         var body: some View {
+             VStack(alignment: .leading, spacing: 4) {

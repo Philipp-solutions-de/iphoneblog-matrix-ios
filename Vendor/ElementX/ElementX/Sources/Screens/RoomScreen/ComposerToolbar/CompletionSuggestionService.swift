@@ -61,11 +61,15 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
                     return membersSuggestions(suggestionTrigger: suggestionTrigger, members: members, ownUserID: ownUserID, participants: participants)
                 case .room:
                     return roomSuggestions(suggestionTrigger: suggestionTrigger, roomSummaries: roomSummaries)
+                case .emoji:
+                    return EmojiCodes.suggestions(suggestionTrigger)
                 }
             }
             // We only debounce if the suggestion is nil
+            // iphoneblog: nor for an emoji's code, whose list is here already.
             .debounceAndRemoveDuplicates(on: DispatchQueue.main) { [weak self] _ in
-                self?.suggestionTriggerSubject.value != nil ? .milliseconds(500) : .milliseconds(0)
+                let type = self?.suggestionTriggerSubject.value?.type
+                return type != nil && type != .emoji ? .milliseconds(500) : .milliseconds(0)
             }
         
         discussionHintPublisher = suggestionTriggerSubject
@@ -222,7 +226,7 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
         }
         
         guard let match else {
-            return nil
+            return EmojiCodes.trigger(text, selectedRange: selectedRange) // iphoneblog: hub#147
         }
         
         var suggestionText = String(text[match.range])

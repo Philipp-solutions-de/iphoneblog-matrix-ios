@@ -26,7 +26,7 @@ final class BlogLinksTests: XCTestCase {
                        .blog(keepingAppView: URL(string: "https://www.iphoneblog.de/page/2/?app=1")!))
     }
 
-    func testOtherSitesOpenInSafari() {
+    func testOtherSitesLeaveTheWebView() {
         XCTAssertEqual(BlogLinks.classify(URL(string: "https://www.apple.com/de/")!, blogHost: beta), .external)
         XCTAssertEqual(BlogLinks.classify(URL(string: "mailto:a@example.org")!, blogHost: beta), .external)
         XCTAssertEqual(BlogLinks.classify(URL(string: "about:blank")!, blogHost: beta), .ignore)
@@ -127,7 +127,8 @@ final class PurchaseLinksTests: XCTestCase {
         for link in ["https://www.iphoneblog.de/one/", "https://www.iphoneblog.de/one", "https://iphoneblog.de/one/?app=1",
                      "https://www.iphoneblog.de/2016/05/12/one/?app=1", "https://www.iphoneblog.de/2016/05/12/one",
                      "https://www.iphoneblog.de/konto/", "https://www.iphoneblog.de/konto/?passwort=aendern",
-                     "https://www.iphoneblog.de/KONTO/abo/", "https://beta.iphoneblog.de/konto/?app=1",
+                     "https://www.iphoneblog.de/KONTO/abo/", "https://www.iphoneblog.de/konto/name/abo/",
+                     "https://www.iphoneblog.de/konto/namen/", "https://www.iphoneblog.de/konto/loeschen/abo/", "https://beta.iphoneblog.de/konto/?app=1",
                      "https://www.iphoneblog.de/willkommen/?session_id=cs_live_x",
                      "http://www.iphoneblog.de/one/"] {
             XCTAssertEqual(BlogLinks.classify(URL(string: link)!, blogHost: beta), .blocked, link)
@@ -137,11 +138,12 @@ final class PurchaseLinksTests: XCTestCase {
     }
 
     /// What must stay: articles (one about #one too), the app's help, the rules, the imprint,
-    /// account deletion (5.1.1(v)), and pages that only look alike.
+    /// account deletion (5.1.1(v)), the display name (hub#149), and pages that only look alike.
     func testEverythingElseStillOpens() {
         for page in ["https://www.iphoneblog.de/2026/12/18/24-tage-im-dezember-ivy/", "https://www.iphoneblog.de/app/hilfe/",
                      "https://www.iphoneblog.de/app/", "https://www.iphoneblog.de/regeln/", "https://www.iphoneblog.de/impressum/",
-                     "https://www.iphoneblog.de/konto/loeschen/", "https://www.iphoneblog.de/2026/05/12/one-more-thing/",
+                     "https://www.iphoneblog.de/konto/loeschen/", "https://www.iphoneblog.de/konto/name/", "https://www.iphoneblog.de/konto/name",
+                     "https://www.iphoneblog.de/2026/05/12/one-more-thing/",
                      "https://www.iphoneblog.de/tag/one/", "https://www.iphoneblog.de/onepodcast/", "https://www.iphoneblog.de/kontoauszug/"] {
             guard case .blog = BlogLinks.classify(URL(string: page)!, blogHost: beta) else {
                 return XCTFail("\(page) should open in the app")
@@ -150,8 +152,8 @@ final class PurchaseLinksTests: XCTestCase {
         XCTAssertFalse(BlogLinks.isPurchase(URL(string: "https://www.iphoneblog.de/konto/loeschen/?geloescht=1&app=1")!, blogHost: nil))
     }
 
-    /// Other sites still go to Safari: Stripe's own website, a look-alike host, a store link.
-    func testNonPurchaseOutsideLinksStillGoToSafari() {
+    /// Other sites still open outside the web view: Stripe's own website, a look-alike host, a store link.
+    func testNonPurchaseOutsideLinksStillOpen() {
         for link in ["https://stripe.com/de", "https://apps.apple.com/de/app/id123", "https://notpaypal.com/",
                      "https://example.org/one/", "https://example.org/konto/"] {
             XCTAssertEqual(BlogLinks.classify(URL(string: link)!, blogHost: beta), .external, link)

@@ -72,6 +72,8 @@ final class EpisodePlayer: ObservableObject {
     private var timeObserver: Any?
     private var rateObserver: NSKeyValueObservation?
     private let progress: PlaybackProgress
+    /// Whose places these are (`record`).
+    private let owner: String?
     private let captionURL: URL?
     /// The file to play, found when playing starts: an episode's by the network, a card video's
     /// from its manifest, which changes while the encode goes on.
@@ -103,6 +105,7 @@ final class EpisodePlayer: ObservableObject {
         self.episode = episode
         self.videoID = videoID
         self.progress = progress
+        owner = progress.owner
         captionURL = captions
         self.resolveFile = resolveFile
         Self.all.add(player)
@@ -183,10 +186,11 @@ final class EpisodePlayer: ObservableObject {
         return now.isFinite && now > 0 ? now : position
     }
 
-    /// Pauses every other player of the app, and the blog page's own audio and video.
+    /// Pauses every other player of the app, the blog page's own audio and video, and the chat's videos.
     private static func pauseOthers(than player: AVPlayer) {
         for other in all.allObjects where other !== player && other.rate > 0 { other.pause() }
         pauseWebMedia?()
+        pauseChatVideos?()
     }
 
     /// Pauses every player of the app (the blog page started media the app does not know).
@@ -196,6 +200,8 @@ final class EpisodePlayer: ObservableObject {
 
     /// Set by BlogMedia: pauses the audio and video of every live blog page (ios#382).
     static var pauseWebMedia: (() -> Void)?
+    /// Set by the chat: pauses the videos that play in it.
+    static var pauseChatVideos: (() -> Void)?
 
     func pause() {
         player.pause()
@@ -302,6 +308,8 @@ final class EpisodePlayer: ObservableObject {
     /// PlaybackProgress hands it to ProgressSync, which sends at most every 15 s.
     func record() {
         guard duration > 0, position > 0 else { return }
+        // Another account signed in since: this place is not theirs (ios#594).
+        guard owner == progress.owner || !PlaybackProgress.syncs(videoID) else { return }
         progress.record(videoID, position: position, duration: duration)
     }
 
@@ -347,16 +355,40 @@ final class EpisodePlayGate: ObservableObject {
     static let shared = EpisodePlayGate()
 
     var confirmed: Bool { EpisodesModel.current?.playbackConfirmed == true }
+    /// Whether an episode's page opens from a list (`EpisodesModel.opensPages`).
+    var opensPages: Bool { EpisodesModel.current?.opensPages == true }
+    /// The server has not answered in this session yet: a play button says so (`PlayMark`).
+    var answerPending: Bool { EpisodesModel.current.map { !$0.hasLoaded && !$0.playbackConfirmed } ?? false }
+}
+
+/// The triangle of an episode page's play button, or a spinner in its place while the server has
+/// not confirmed access yet: the page opens before that (`opensEpisodePage`) and starts by itself
+/// after (`playsOnceConfirmed`), so the wait shows where the reader looks.
+struct PlayMark: View {
+    let symbol: String
+    /// False for a video that needs no confirmation, or one that plays.
+    var waits = true
+    @ObservedObject private var gate = EpisodePlayGate.shared
+
+    var body: some View {
+        if waits, gate.answerPending {
+            ProgressView().tint(.white)
+        } else {
+            Image(systemName: symbol)
+        }
+    }
 }
 
 /// A control that starts a #one episode, while the episode may not start: dimmed, disabled, and
 /// VoiceOver says why.
 private struct WaitsForPlaybackConfirmation: ViewModifier {
     let applies: Bool
+    /// The control only opens the episode's page.
+    var opens = false
     @ObservedObject private var gate = EpisodePlayGate.shared
 
     func body(content: Content) -> some View {
-        let waits = applies && !gate.confirmed
+        let waits = applies && !(opens ? gate.opensPages : gate.confirmed)
         content
             .disabled(waits)
             .opacity(waits ? 0.45 : 1)
@@ -370,24 +402,85 @@ extension View {
     func waitsForPlaybackConfirmation(_ applies: Bool = true) -> some View {
         modifier(WaitsForPlaybackConfirmation(applies: applies))
     }
+
+    /// A card or a row that opens an episode's page, not the player: usable from the kept page at
+    /// once, dimmed only after a load that failed. Before (#271) the whole kept page stood dimmed
+    /// and dead on every launch until the website answered (hub#151).
+    func opensEpisodePage() -> some View {
+        modifier(WaitsForPlaybackConfirmation(applies: true, opens: true))
+    }
 }
 
 /// The app is portrait; a video in full screen may turn (spec: "full screen rotates to
 /// landscape"). AppDelegate asks this.
+///
+/// Full screen turns a landscape video to landscape by itself, as the YouTube app does, with the
+/// orientation lock on too (Thorsten, 2026-12-23, hub#184); a portrait video stays upright, and
+/// the iPad turns with the device only. iOS turns only once the app's and the view controllers'
+/// orientations allow it: they are asked again first (`setNeedsUpdateOfSupportedInterfaceOrientations`),
+/// before that the request went unheard and full screen stayed upright.
 enum OrientationGate {
     @MainActor static var allowLandscape = false
 
-    /// Back to portrait when full screen ends (BrandVideoPlayer's full-screen copy closing).
+    /// Whether full screen turns by itself: an iPhone, and a video not taller than wide (one
+    /// whose size is not known yet counts as wide: nearly every #one video is).
+    nonisolated static func turns(videoSize: CGSize, onPad: Bool) -> Bool {
+        !onPad && !(videoSize.height > videoSize.width)
+    }
+
+    /// The side to turn to: the one the phone is held in, else with the top of the picture to
+    /// the left (`landscapeRight`). A device turned to the right shows the interface's left side up.
+    nonisolated static func landscape(heldAs device: UIDeviceOrientation) -> UIInterfaceOrientationMask {
+        device == .landscapeRight ? .landscapeLeft : .landscapeRight
+    }
+
+    /// Full screen opens: landscape allowed for a video that turns, and turned to at once.
+    @MainActor static func beginFullScreen(videoSize: CGSize) {
+        guard turns(videoSize: videoSize, onPad: LayoutMode.onPad) else { return }
+        allowLandscape = true
+        turn(to: landscape(heldAs: UIDevice.current.orientation))
+    }
+
+    /// Full screen closes: upright first, and `close` once the turn is done, so the page does
+    /// not show half turned under the closing video. At once when nothing has to turn.
+    @MainActor static func leaveFullScreen(_ close: @escaping @MainActor () -> Void) {
+        let wide = !LayoutMode.onPad && scenes.contains { $0.effectiveGeometry.interfaceOrientation.isLandscape }
+        allowLandscape = false
+        guard wide else { return close() }
+        turn(to: .portrait)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { close() }
+    }
+
+    /// Back to portrait when full screen has ended (BrandVideoPlayer's full-screen copy closing,
+    /// however it closed).
     @MainActor static func endFullScreen() {
         allowLandscape = false
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
-            scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        }
+        guard !LayoutMode.onPad else { return }
+        turn(to: .portrait)
     }
+
     @MainActor static var mask: UIInterfaceOrientationMask {
         if LayoutMode.onPad { return .all }
         return allowLandscape ? .allButUpsideDown : .portrait
+    }
+
+    @MainActor private static var scenes: [UIWindowScene] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    }
+
+    @MainActor private static func turn(to orientations: UIInterfaceOrientationMask) {
+        for scene in scenes {
+            for window in scene.windows {
+                var controller = window.rootViewController
+                while let current = controller {
+                    current.setNeedsUpdateOfSupportedInterfaceOrientations()
+                    controller = current.presentedViewController
+                }
+            }
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
+                print("[orientation] no turn to \(orientations.rawValue): \(error.localizedDescription)")
+            }
+        }
     }
 }
 
@@ -454,8 +547,14 @@ final class EpisodePlayers: ObservableObject {
         stopAndForget(episode)
     }
 
-    /// The server refused the episode list: every episode stops, and the mini player, the lock
-    /// screen and Picture in Picture let go of it.
+    /// The server refused the episode list: every #one episode stops, and the mini player, the lock
+    /// screen and Picture in Picture let go of it. A blog article's own video is none of them and
+    /// plays on.
+    func stopEpisodes() {
+        for episode in players.values.compactMap(\.episode) where !episode.isArticleVideo { stopAndForget(episode) }
+    }
+
+    /// Another account, or signed out: whatever plays stops.
     func stopAll() {
         for episode in players.values.compactMap(\.episode) { stopAndForget(episode) }
         nowPlaying = nil

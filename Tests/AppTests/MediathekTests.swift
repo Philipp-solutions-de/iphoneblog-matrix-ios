@@ -105,6 +105,68 @@ final class MediathekTests: XCTestCase {
         XCTAssertEqual(lines.1, "1:02:12")
         XCTAssertNil(MediathekShelves.playLines("Abspielen"))
     }
+
+    /// The carousel plays the video most in view, never a Kalenderwoche, and none half off screen.
+    func testCarouselPlaysTheVideoWhollyInView() throws {
+        let list = [try episode("kw49", podcast: true, week: 49), try episode("v527"), try episode("v526")]
+        let preview = CarouselPreview()
+        XCTAssertNil(preview.playing(in: list, now: nil))
+        preview.shown = [list[0].id: 1, list[1].id: CarouselPreview.whole(0.6)]
+        XCTAssertNil(preview.playing(in: list, now: nil), "a podcast and half a video")
+        preview.shown = [list[1].id: CarouselPreview.whole(0.99), list[2].id: CarouselPreview.whole(1)]
+        XCTAssertEqual(preview.playing(in: list, now: nil), list[2].id)
+        XCTAssertNil(preview.playing(in: [list[0]], now: list[2].id), "a video no longer in the list")
+    }
+
+    /// While the row moves only the video it lands on starts, once wholly in view; one still in
+    /// view goes on, one that leaves stops, and under the finger none starts (hub#155).
+    func testCarouselStartsOnlyTheVideoItLandsOn() throws {
+        let list = [try episode("v527"), try episode("v526"), try episode("v525")]
+        let preview = CarouselPreview()
+        preview.shown = [list[0].id: 1]
+        preview.row = .held
+        XCTAssertEqual(preview.playing(in: list, now: list[0].id), list[0].id, "still wholly in view")
+        XCTAssertNil(preview.playing(in: list, now: nil), "none starts under the finger")
+        preview.row = .gliding
+        preview.landing = list[2].id
+        preview.shown = [list[0].id: CarouselPreview.whole(0.9), list[1].id: 1]
+        XCTAssertNil(preview.playing(in: list, now: list[0].id), "one that only passes")
+        preview.shown = [list[1].id: 0, list[2].id: CarouselPreview.whole(0.99)]
+        XCTAssertEqual(preview.playing(in: list, now: nil), list[2].id, "before the row rests")
+        preview.shown = [list[1].id: 1]
+        preview.row = .resting
+        XCTAssertEqual(preview.playing(in: list, now: nil), list[1].id, "at rest what is in view counts")
+    }
+
+    /// Where the row lands names the card that starts there, or the nearest one.
+    func testLandingCard() {
+        let starts: [(id: Episode.ID, x: CGFloat)] = [("kw49", 0), ("v527", 424), ("v526", 1167)]
+        XCTAssertEqual(CarouselPreview.card(at: 0, starts: starts), "kw49")
+        XCTAssertEqual(CarouselPreview.card(at: 424, starts: starts), "v527")
+        XCTAssertEqual(CarouselPreview.card(at: 1100, starts: starts), "v526")
+        XCTAssertNil(CarouselPreview.card(at: 0, starts: []))
+    }
+
+    /// The share changes nothing until a card is nearly wholly in view, so the frames of a swipe
+    /// cause no work (hub#155).
+    func testOnlyACardWhollyInViewCounts() {
+        XCTAssertEqual(CarouselPreview.whole(0.3), 0)
+        XCTAssertEqual(CarouselPreview.whole(0.98), 0)
+        XCTAssertEqual(CarouselPreview.whole(0.99), 0.99)
+    }
+
+    /// The hero's full picture keeps its size, and a larger one is cut down to what a card can show.
+    func testHeroPictureSize() throws {
+        func png(_ width: CGFloat, _ height: CGFloat) throws -> Data {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format)
+                .image { $0.fill(CGRect(x: 0, y: 0, width: width, height: height)) }.pngData())
+        }
+        XCTAssertEqual(HeroPosters.decode(try png(1250, 703))?.size, CGSize(width: 1250, height: 703))
+        XCTAssertEqual(HeroPosters.decode(try png(4096, 2304))?.size, CGSize(width: 2048, height: 1152))
+        XCTAssertNil(HeroPosters.decode(Data("nope".utf8)))
+    }
 }
 
 /// A route with a fixed list and trending page; nil trending fails as a WordPress without it.

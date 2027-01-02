@@ -60,7 +60,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     }
 
     /// The small line above the title: "KW 42/2026", "Folge 527", or nothing. No "Podcast" on
-    /// screen (2026-12-08: "nur KW …"); the headphones badge and the filter "Audio" say it.
+    /// screen (decided 2026-12-08); the headphones badge and the filter "Audio" say it.
     var kindLabel: String? { isAudio ? weekLabel : numberLabel }
 
     /// What VoiceOver reads for the kind: "Podcast · KW 42/2026", "Folge 527". The screen drops
@@ -313,8 +313,10 @@ extension EpisodesSource {
 struct LiveEpisodesSource: EpisodesSource {
     let token: @Sendable () async -> String?
     /// A fresh token after a 401, once (#328).
-    var refresh: TokenRetry.Refresh = { _ in nil }
+    var refresh: TokenRetry.Refresh = { _ in .refused }
     var limit = 60
+    /// Replaced in tests.
+    var http = LiveEpisodesSource.session
 
     static var endpoint: URL? { blogEndpoint(path: "/wp-json/iphoneblog/v1/one/episodes") }
 
@@ -380,13 +382,14 @@ struct LiveEpisodesSource: EpisodesSource {
         components.queryItems = [URLQueryItem(name: "limit", value: String(limit))] + query
         guard let url = components.url, let token = await token() else { throw EpisodesError.signedOut }
         let cookies = HTTPCookie.requestHeaderFields(with: await Self.webCookies(for: url))
-        // An expired token gets one fresh one; a second 401 is the refusal (#328).
-        let (data, status) = try await TokenRetry.send(token: token, refresh: refresh, status: { $0.1 }) { token in
+        // An expired token gets one fresh one; a second 401 is the refusal (#328). No answer to the refresh
+        // is a lost connection and throws (ios#579).
+        let (data, status) = try await TokenRetry.send(token: token, refresh: refresh, status: { $0.1 }) { [http] token in
             var request = URLRequest(url: url)
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             for (field, value) in cookies { request.setValue(value, forHTTPHeaderField: field) }
-            let (data, response) = try await Self.session.data(for: request)
+            let (data, response) = try await http.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         }
         if status == 200 { return (try JSONDecoder().decode(EpisodesPage.self, from: data), data) }
@@ -434,10 +437,16 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate, @unchecke
 /// The bundled fixture (one-tab-design/episodes-fixture.json), for UI tests and while the
 /// route is not on the live site (IPHONEBLOG_EPISODES_FIXTURE=1, debug builds). With
 /// IPHONEBLOG_EPISODES_LOCAL_VIDEO=1 every file and caption points at the bundled sample, so
-/// a test can play. With IPHONEBLOG_EPISODES_TALL_POSTER=1 the first episode's poster is a
+/// a test can play; with IPHONEBLOG_EPISODES_LOCAL_VIDEO=portrait at an upright copy of it
+/// (hub#184: a portrait video stays upright in full screen), and with =long at a copy of 3:20
+/// (ios#505: a slow CI Mac does not reach its end within a test). With IPHONEBLOG_EPISODES_TALL_POSTER=1 the first episode's poster is a
 /// portrait picture, not 16:9 (Thorsten, 2026-11-30: such a poster made the page too wide).
 struct FixtureEpisodesSource: EpisodesSource {
     var localVideo = false
+    /// The upright copy of the sample (IPHONEBLOG_EPISODES_LOCAL_VIDEO=portrait).
+    var portraitVideo = false
+    /// The long copy of the sample (IPHONEBLOG_EPISODES_LOCAL_VIDEO=long).
+    var longVideo = false
     var tallPoster = false
     /// A "Kalenderwochen" podcast in front (kind "audio", a wide poster drawn here, the sample
     /// video's file as its sound), for the app half before the route has one (2026-12-04).
@@ -462,7 +471,7 @@ struct FixtureEpisodesSource: EpisodesSource {
     func page(before: String?) async throws -> EpisodesPage {
         guard let url = Bundle.main.url(forResource: "episodes-fixture", withExtension: "json") else { throw EpisodesError.unavailable }
         var text = try String(contentsOf: url, encoding: .utf8)
-        if localVideo, let video = Bundle.main.url(forResource: "sample-video", withExtension: "mp4"),
+        if localVideo, let video = Bundle.main.url(forResource: portraitVideo ? "sample-video-portrait" : longVideo ? "sample-video-long" : "sample-video", withExtension: "mp4"),
            let captions = Bundle.main.url(forResource: "sample-captions.de", withExtension: "vtt") {
             let page = try JSONDecoder().decode(EpisodesPage.self, from: Data(text.utf8))
             for episode in page.episodes {
@@ -509,7 +518,9 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var episodes: [Episode] = []
     @Published private(set) var total = 0
     @Published private(set) var error: EpisodesError?
-    @Published private(set) var hasLoaded = false
+    @Published private(set) var hasLoaded = false {
+        willSet { if newValue != hasLoaded { EpisodePlayGate.shared.objectWillChange.send() } }
+    }
     /// WordPress's own words for a refusal ("No route was found matching the URL and request
     /// method."): for the log only, never on screen (#316: the notice is ours, in German).
     private(set) var serverMessage: String?
@@ -521,12 +532,23 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var playbackConfirmed = false {
         willSet { if newValue != playbackConfirmed { EpisodePlayGate.shared.objectWillChange.send() } }
     }
+    /// Nothing kept on this device and no answer yet: the only wait the hub shows, in the place
+    /// where the videos will stand. A kept page shows at once and refreshes quietly (hub#151).
+    var waitsForFirstPage: Bool { episodes.isEmpty && !hasLoaded }
+    /// Whether a card or a row opens its episode's page: at once from the kept page, since only
+    /// playing needs the server's confirmation and the page's play button waits for it. Once a
+    /// load was refused or failed, not before a later one confirms.
+    var opensPages: Bool { playbackConfirmed || !hasLoaded }
     /// When the last `load()` started, for `loadOnForeground`.
     private var lastLoad: Date?
     /// Loads under way.
     private var loads = 0
     private var next: String?
     private var loadingMore = false
+    /// Saved episodes from behind the loaded pages, by post ID (`locate`).
+    @Published private var further: [Int: Episode] = [:]
+    /// Saved ones the route no longer lists: not asked for again.
+    private var gone: Set<Int> = []
     let source: EpisodesSource
     /// The list the #one tab loaded, for the Blog tab: an episode the article page starts plays
     /// in the app's player.
@@ -553,11 +575,13 @@ final class EpisodesModel: ObservableObject {
 
     /// The source the app uses: the fixture in debug runs that ask for it, else the route.
     static func source(token: @escaping @Sendable () async -> String?,
-                       refresh: @escaping TokenRetry.Refresh = { _ in nil }) -> EpisodesSource {
+                       refresh: @escaping TokenRetry.Refresh = { _ in .refused }) -> EpisodesSource {
         #if DEBUG
         let env = TestSwitches.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
-            let fixture = FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
+            let fixture = FixtureEpisodesSource(localVideo: ["1", "portrait", "long"].contains(env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] ?? ""),
+                                                portraitVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "portrait",
+                                                longVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "long",
                                                 tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1",
                                                 podcast: env["IPHONEBLOG_EPISODES_PODCAST"] == "1",
                                                 trending: env["IPHONEBLOG_EPISODES_TRENDING"])
@@ -652,9 +676,11 @@ final class EpisodesModel: ObservableObject {
         // The list by plays too (#264): Videos sorted by plays shows nothing either.
         popular = []
         popularNext = nil
+        further = [:]
+        gone = []
         trending = nil
         source.clearCache()
-        EpisodePlayers.shared.stopAll()
+        EpisodePlayers.shared.stopEpisodes()
         Self.onRefusal?()
     }
 
@@ -760,6 +786,38 @@ final class EpisodesModel: ObservableObject {
         let known = Set(episodes.map(\.id))
         episodes += page.episodes.filter { !known.contains($0.id) }
         self.next = page.next
+    }
+
+    // MARK: Saved episodes (hub#153)
+
+    func episode(postID: Int) -> Episode? { episodes.first { $0.postID == postID } ?? further[postID] }
+
+    /// Finds the saved episodes behind the loaded pages. A request looks for the newest missing one
+    /// and brings the page after it, so several close together take one, and all of them no more
+    /// than the whole list has pages. One the route does not list is left out. False when a request
+    /// failed.
+    func locate(_ saved: [(postID: Int, published: String?)]) async -> Bool {
+        var want = saved.compactMap { entry in
+            entry.published.flatMap { !gone.contains(entry.postID) && episode(postID: entry.postID) == nil ? (id: entry.postID, at: $0) : nil }
+        }.sorted { $0.at > $1.at }
+        while let newest = want.first {
+            guard let before = Self.aSecondAfter(newest.at), let page = try? await source.page(before: before) else { return false }
+            guard !Task.isCancelled else { return false }
+            for found in page.episodes { further[found.postID] = found }
+            // The times sort as text. What the page passed without holding it is gone.
+            let reached = page.next == nil ? "" : page.episodes.last?.published ?? ""
+            for entry in want where entry.at > reached || entry.id == newest.id {
+                if episode(postID: entry.id) == nil { gone.insert(entry.id) }
+            }
+            want.removeAll { episode(postID: $0.id) != nil || gone.contains($0.id) }
+        }
+        return true
+    }
+
+    /// `before` leaves out the time it names: a second later the page starts with the post itself.
+    static func aSecondAfter(_ published: String) -> String? {
+        guard let date = try? Date(published, strategy: .iso8601) else { return nil }
+        return date.addingTimeInterval(1).formatted(.iso8601)
     }
 }
 

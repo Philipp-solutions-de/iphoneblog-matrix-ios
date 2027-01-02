@@ -23,6 +23,10 @@ import Foundation
 /// - otherwise at least the list's own unread ones there, so a new notification counts before
 ///   the next answer.
 ///
+/// A room the account has left is not in the answer, which names every joined room. The list can
+/// still hold its unread notifications (`GET /notifications` keeps them), but the push leaves such
+/// a room out, and nobody can open it to read them: nothing of it counts (hub#102, infra#383).
+///
 /// Not counted, unlike Synapse's badge: pending invitations (`auto_accept_invites` takes ours at
 /// once).
 enum ForYouBadge {
@@ -33,13 +37,21 @@ enum ForYouBadge {
     static func count(server: ReadPushCounts.Counts?, notifications: [MentionsModel.Mention],
                       hidden: [MentionsModel.Mention] = []) -> Int {
         guard let server else { return ForYouModel.count(notifications) }
+        return perTimeline(server: server, notifications: notifications, hidden: hidden).values.reduce(0, +)
+    }
+
+    /// The same number per timeline, each at least 0: what the list's rows show, so they add up to
+    /// the tab (hub#205). Every room the server answered for has its own timeline here, at 0 too, so
+    /// a room without one is a room the account has left.
+    static func perTimeline(server: ReadPushCounts.Counts, notifications: [MentionsModel.Mention],
+                            hidden: [MentionsModel.Mention] = []) -> [ReadPushCounts.Timeline: Int] {
         var hiddenUnread: [ReadPushCounts.Timeline: Int] = [:]
         for note in hidden where note.unread {
             hiddenUnread[ReadPushCounts.Timeline(roomID: note.roomID, root: note.threadRoot), default: 0] += 1
         }
         var newest: [ReadPushCounts.Timeline: MentionsModel.Mention] = [:]
         var listUnread: [ReadPushCounts.Timeline: Int] = [:]
-        for note in notifications {
+        for note in notifications where server.rooms[note.roomID] != nil {
             let timeline = ReadPushCounts.Timeline(roomID: note.roomID, root: note.threadRoot)
             if let known = newest[timeline], known.date >= note.date {} else { newest[timeline] = note }
             if note.unread { listUnread[timeline, default: 0] += 1 }
@@ -54,6 +66,6 @@ enum ForYouBadge {
                 counts[timeline] = max((counts[timeline] ?? 0) - (hiddenUnread[timeline] ?? 0), listUnread[timeline] ?? 0)
             }
         }
-        return counts.values.reduce(0) { $0 + max($1, 0) }
+        return counts.mapValues { max($0, 0) }
     }
 }

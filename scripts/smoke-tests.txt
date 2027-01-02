@@ -20,6 +20,7 @@ ReactionsUITests/testQuickReactionIsSentWithOneTap
 # Threads, read state, Für dich
 ThreadsUITests/testTapOnMessageOpensItsThread
 ReadStateUITests/testRoomMentionTurnsReadAndStaysRead
+RedDotsUITests/testC02AndC11AReplyMarksRoomAndThreadsUntilItIsRead
 FourTabsUITests/testFuerDichInboxBadgeAndAlleGelesen
 ForYouBackUITests/testBackFromAThreadReturnsToFuerDich
 

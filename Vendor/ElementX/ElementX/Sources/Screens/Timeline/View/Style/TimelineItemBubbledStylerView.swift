@@ -144,7 +144,7 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
                 TimelineSenderAvatarView(timelineItem: timelineItem)
                 
                 HStack(alignment: .center, spacing: 4) {
-                    Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
+                    Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id)) // iPhoneBlog: no server part
                         .font(.compound.bodyMDSemibold)
                         .foregroundStyle(.compound.decorativeColor(for: timelineItem.sender.id).text)
                     
@@ -155,7 +155,7 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
                     }
                     
                     if timelineItem.sender.displayName != nil, timelineItem.sender.isDisplayNameAmbiguous {
-                        Text(timelineItem.sender.id)
+                        Text(UserIDText.shownID(timelineItem.sender.id)) // iPhoneBlog: no server part
                             .font(.compound.bodyXS)
                             .foregroundStyle(.compound.textSecondary)
                     }

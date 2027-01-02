@@ -35,21 +35,33 @@ final class TimelineProxy: TimelineProxyProtocol {
     private let forwardPaginationStateSubject = CurrentValueSubject<PaginationState, Never>(.endReached)
     
     private let kind: TimelineKind
+    /// iphoneblog: for the posting notice (Shim/ChatPostingNotice); nil where nothing is sent.
+    private let roomID: String?
     
     /// iphoneblog: how often a thread's "start reached" was taken back because its root was
     /// missing (`isFalseThreadStart`); a few times at most, so a thread whose root never comes
     /// does not page forever.
     private var falseThreadStarts = 0
+    /// iphoneblog: whether the thread's root was among the posts loaded (`checkThreadStart`).
+    private var hadThreadRoot = false
     
     private var innerTimelineItemProvider: TimelineItemProviderProtocol!
     var timelineItemProvider: TimelineItemProviderProtocol {
-        innerTimelineItemProvider
+        missingReplies ?? innerTimelineItemProvider
     }
+    
+    /// iphoneblog: a thread's replies the SDK's own copy lacks, among its items (Shim/ChatMissingReplies, hub#203).
+    var missingReplies: ChatMissingReplies?
+    
+    /// iphoneblog: loads the posts again that the SDK forgot when the block list changed (`refill`).
+    private var refilling: Task<Void, Never>?
+    private var ownItemProvider: TimelineItemProvider? { innerTimelineItemProvider as? TimelineItemProvider }
     
     deinit {
         backPaginationStatusContinuation.finish()
         backPaginationStateObservationToken?.cancel()
         fullyReadEventIDObservationToken?.cancel()
+        refilling?.cancel()
     }
     
     /// Bridge from the SDK's synchronous callback into Swift Concurrency. Yielding is safe from any
@@ -57,9 +69,10 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// on the main actor in FIFO order.
     private let backPaginationStatusContinuation: AsyncStream<PaginationStatus>.Continuation
     
-    init(timeline: Timeline, kind: TimelineKind) {
+    init(timeline: Timeline, kind: TimelineKind, roomID: String? = nil) {
         self.timeline = timeline
         self.kind = kind
+        self.roomID = roomID
         
         let (backPaginationStatusStream, backPaginationStatusContinuation) = AsyncStream<PaginationStatus>.makeStream()
         self.backPaginationStatusContinuation = backPaginationStatusContinuation
@@ -97,12 +110,63 @@ final class TimelineProxy: TimelineProxyProtocol {
         
         innerTimelineItemProvider = provider
         
+        provider.onEmptied = { [weak self] in self?.refill() } // iphoneblog
+        provider.onChanged = { [weak self] in self?.checkThreadStart() } // iphoneblog
+        
         Task {
             await timeline.fetchMembers()
         }
     }
     
+    /// iphoneblog: the SDK forgot this timeline's posts (Shim/ChatRefill). As many as the list had are asked for
+    /// again: one that ends early, or whose start and end still count as reached, would never ask itself.
+    private func refill() {
+        falseThreadStarts = 0
+        if kind != .live { backPaginationStateSubject.send(.idle) }
+        if kind == .detached { forwardPaginationStateSubject.send(.idle) }
+        guard refilling == nil else { return }
+        MXLog.info("The timeline was emptied; asking for its posts again")
+        refilling = Task { [weak self] in
+            var failures = 0, emptyPages = 0
+            while let self, let provider = ownItemProvider, provider.refill.isHolding, provider.watchers > 0, !Task.isCancelled {
+                let refill = provider.refill, count = refill.loaded.count, isBack = refill.lacksOlder
+                switch await page(isBack ? .backwards : .forwards, size: UInt16(min(max(refill.count, 20), 100))) {
+                case .failure:
+                    failures += 1
+                    try? await Task.sleep(for: .seconds(min(2 * failures, 30)))
+                case .success(let isAtEnd):
+                    failures = 0
+                    // The answer is here; its rows are in a moment.
+                    for _ in 0..<25 where refill.isHolding && refill.loaded.count == count { try? await Task.sleep(for: .milliseconds(20)) }
+                    guard refill.loaded.count == count else { emptyPages = 0; continue }
+                    emptyPages += 1
+                    if isAtEnd, refill.hasPosts || emptyPages > 2 {
+                        provider.refillReached(start: isBack)
+                        emptyPages = 0
+                    } else if emptyPages > 10 {
+                        provider.refillReached(start: nil)
+                    }
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            if let provider = ownItemProvider, provider.refill.isHolding { provider.refillReached(start: nil) }
+            refilling = nil
+        }
+    }
+    
+    /// - Returns: whether there is no more in this direction.
+    private func page(_ direction: PaginationDirection, size: UInt16) async -> Result<Bool, TimelineProxyError> {
+        if kind == .live {
+            do { return try await .success(timeline.paginateBackwards(numEvents: size)) } catch { return .failure(.sdkError(error)) }
+        }
+        let subject = direction == .backwards ? backPaginationStateSubject : forwardPaginationStateSubject
+        // The list asks too, when the reader is near its end.
+        while subject.value == .paginating, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+        return await focussedPaginate(direction, requestSize: size).map { subject.value == .endReached }
+    }
+    
     func fetchDetails(for eventID: String) {
+        if let other = missingReplies?.timeline(holding: .eventID(eventID)) { return other.fetchDetails(for: eventID) } // iphoneblog
         Task {
             do {
                 MXLog.info("Fetching event details for \(eventID)")
@@ -215,14 +279,30 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// 2026-11-28 to 12-01). Taken back as idle, the next page finds nothing older on disk, sees
     /// no root and asks the server from the thread's end, which brings the rest.
     private func isFalseThreadStart() -> Bool {
-        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5 else { return false }
-        let hasRoot = innerTimelineItemProvider?.itemProxies.contains { item in
-            if case .event(let event) = item { return event.id.eventID == rootEventID }
-            return false
-        } ?? false
-        if hasRoot { return false }
+        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5, !isLoaded(rootEventID) else { return false }
         falseThreadStarts += 1
         return true
+    }
+    
+    /// iphoneblog: "start reached" holds only while the thread's root is loaded. After a sync that left a gap
+    /// (the app was away for a few minutes) the SDK drops all of an open thread but what came after the gap, and
+    /// tells nobody that its start is gone: the list never asked again, and the thread stayed empty, or as short
+    /// as its newest replies (hub#142). A post on its way stays through it, so a `clear` need not come.
+    private func checkThreadStart() {
+        guard case .thread(let rootEventID) = kind else { return }
+        let hasRoot = isLoaded(rootEventID)
+        defer { hadThreadRoot = hasRoot }
+        guard hadThreadRoot, !hasRoot else { return }
+        falseThreadStarts = 0
+        guard backPaginationStateSubject.value == .endReached else { return }
+        MXLog.info("The thread's start is no longer loaded; it can be asked for again")
+        backPaginationStateSubject.send(.idle)
+    }
+    
+    private func isLoaded(_ eventID: String) -> Bool {
+        ownItemProvider?.refill.loaded.contains { item in
+            if case .event(let event) = item { event.id.eventID == eventID } else { false }
+        } ?? false
     }
     
     func retryDecryption(sessionIDs: [String]?) {
@@ -235,6 +315,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     }
     
     func edit(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, newContent: EditedContent) async -> Result<Void, TimelineProxyError> {
+        if let other = missingReplies?.timeline(holding: eventOrTransactionID) { return await other.edit(eventOrTransactionID, newContent: newContent) } // iphoneblog
         do {
             try await timeline.edit(eventOrTransactionId: eventOrTransactionID.rustValue, newContent: newContent)
             
@@ -248,26 +329,22 @@ final class TimelineProxy: TimelineProxyProtocol {
     }
     
     func redact(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, reason: String?) async -> Result<Void, TimelineProxyError> {
+        if let other = missingReplies?.timeline(holding: eventOrTransactionID) { return await other.redact(eventOrTransactionID, reason: reason) } // iphoneblog
         MXLog.info("Redacting timeline item: \(eventOrTransactionID)")
         
         do {
-            try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
+            // iphoneblog: remembered, because the SDK can forget it in a thread (ios#577).
+            var deleted: String?
+            if case .eventID(let eventID) = eventOrTransactionID { deleted = eventID }
+            try await ChatDeletedReplies.delete(deleted) {
+                try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
+            }
             
-            // iphoneblog: a thread reply still in ChatKit's book of sent replies leaves it, or the
-            // reopened thread shows it again (ChatPendingReplies). The app hears of the deleted
-            // event too: a Blog thread's public file still holds it for up to a minute (ios#476).
-            await MainActor.run {
-                let deleted: String?
-                switch eventOrTransactionID {
-                case .eventID(let eventID):
-                    deleted = eventID
-                    ChatPendingReplies.shared.forget(eventID: eventID)
-                case .transactionID(let transactionID):
-                    deleted = ChatPendingReplies.shared.reply(transactionID: transactionID)?.eventID
-                    ChatPendingReplies.shared.forget(transactionID: transactionID)
-                }
-                if let deleted {
-                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": deleted])
+            // iphoneblog: the app hears of the deleted event: a Blog thread's public file still
+            // holds it for up to a minute (ios#476). A message still being sent has no event yet.
+            if case .eventID(let eventID) = eventOrTransactionID {
+                await MainActor.run {
+                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": eventID])
                 }
             }
             
@@ -344,7 +421,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending audio")
         
         do {
@@ -372,7 +449,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                   caption: String?,
                   requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending file")
         
         do {
@@ -401,7 +478,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending image")
         
         do {
@@ -454,7 +531,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending video")
         
         do {
@@ -481,7 +558,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                      caption: String?,
                      inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending gallery with \(itemInfos.count) items")
         
         do {
@@ -506,7 +583,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                           inReplyToEventID: String?,
                           requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending voice message")
         
         do {
@@ -537,7 +614,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                      inReplyToEventID: String? = nil,
                      intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         if let inReplyToEventID {
             MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
         } else {
@@ -550,18 +627,10 @@ final class TimelineProxy: TimelineProxyProtocol {
         
         do {
             if let inReplyToEventID {
-                let handle = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
-                // iphoneblog: a quote-reply in a thread is in ChatKit's book of replies too.
-                if case .thread(let rootEventID) = kind {
-                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
-                }
+                _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
                 MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
             } else {
-                let handle = try await timeline.send(msg: messageContent)
-                // iphoneblog: the handle for Erneut senden on a thread reply ChatKit shows itself.
-                if case .thread(let rootEventID) = kind {
-                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
-                }
+                _ = try await timeline.send(msg: messageContent)
                 MXLog.info("Finished sending message")
             }
         } catch {
@@ -618,6 +687,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     }
     
     func toggleReaction(_ reaction: String, to eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID) async -> Result<Void, TimelineProxyError> {
+        if let other = missingReplies?.timeline(holding: eventOrTransactionID) { return await other.toggleReaction(reaction, to: eventOrTransactionID) } // iphoneblog
         MXLog.info("Toggling reaction \(reaction) for event: \(eventOrTransactionID)")
         
         do {

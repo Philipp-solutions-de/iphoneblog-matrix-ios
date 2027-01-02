@@ -18,7 +18,7 @@ struct CollapsibleRoomTimelineView: View {
     private let timelineItem: CollapsibleTimelineItem
     private let groupedViewStates: [RoomTimelineItemViewState]
     
-    @State private var isExpanded = false
+    @RowState private var isExpanded = false // iphoneblog: per group, a reused cell shows another (ios#520)
     @AccessibilityFocusState private var accessibilityFocusState: AccessibilityFocus?
     
     init(timelineItem: CollapsibleTimelineItem) {

@@ -7,6 +7,7 @@
 //
 
 import Combine
+import IBChatKit
 import MatrixRustSDK
 import SwiftUI
 
@@ -28,6 +29,14 @@ struct InvolvedThread: Identifiable, Equatable {
     let isUnread: Bool
 }
 
+/// A conversation of two (hub#234), for its room's screen.
+struct ConversationInfo: Equatable {
+    let name: String
+    let isWritable: Bool
+    /// The event of the yes; nil until known.
+    let yesID: String?
+}
+
 /// What the app gives the conversation views: the signed-in account and a way back into the
 /// app's navigation. Implemented by the app (`ChatSession`).
 @MainActor
@@ -41,10 +50,12 @@ protocol ChatHost: AnyObject {
 
     /// Opens a thread of this room as its own screen (iPhone) or column (iPad).
     func openThread(roomID: String, rootEventID: String)
-    /// Opens a person's profile sheet, with "Kontaktdaten an <Name> senden…".
+    /// Opens a person's profile sheet, with "Kontaktdaten teilen…".
     func openUser(userID: String)
-    /// Opens "Kontaktdaten an <Name> senden" with this person straight away (a long press on the name).
+    /// Opens "Kontaktdaten teilen" with this person straight away (a long press on the name).
     func shareContact(userID: String)
+    /// What the sheet of a member offers for writing to them; nil when they cannot be written to.
+    func messageOffer(to userID: String) async -> ChatMessageOffer?
     /// Opens a room by ID, for example a room link inside a message.
     func openRoom(roomID: String)
     /// Opens a web address the way the app wants (in-app Safari).
@@ -75,9 +86,18 @@ protocol ChatHost: AnyObject {
     /// The replies the bot erased from a thread (DeletedAccounts, state key = the root), oldest
     /// first: the thread view shows "Account wurde gelöscht" at each one's time.
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone]
+    /// The pause before something that got no answer is asked again (AskAgain).
+    func waitToAskAgain(_ pause: Duration) async
     /// A timeline showed the reader up to `eventID` (in a thread when `threadRootEventID` is set)
-    /// and sent its read receipt, private when `isPrivate`.
+    /// and the app sends the receipt (ReadSender), private when `isPrivate`.
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
+    /// A room was opened: its "ungelesen" mark goes. `isMarkedUnread`: the room's own flag.
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool)
+    /// Who types in this room now, by user ID (TypingNow); nil without an answer.
+    func typing(roomID: String) async -> [String]?
+    /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
+    /// `newest`: the thread's latest reply as the list shows it.
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)
     /// Whether this room's timeline (or this thread) is the screen on top right now.
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool
     /// Fetches a thread's name (ThreadNames, at most once a minute per thread); it comes back
@@ -92,9 +112,6 @@ protocol ChatHost: AnyObject {
     func markThread(roomID: String, rootEventID: String, marked: Bool)
     /// Reads the marks again (the Threads list opened; the web may have set one).
     func refreshThreadMarks()
-    /// Turns a thread's notifications on or off (NotificationPrefs); it comes back through
-    /// `setFollowedThreads`.
-    func followThread(roomID: String, rootEventID: String, on: Bool)
 }
 
 /// What the conversation views give the app. Implemented once in Vendor/ (today Element X's
@@ -111,13 +128,11 @@ protocol ChatScreenProviding: AnyObject {
     /// The Threads tab: every thread you take part in across channels, newest activity first,
     /// unread marked. A tap calls `host.openThread(roomID:rootEventID:)`.
     func threadsScreen(host: ChatHost) -> AnyView
-    /// Scrolls a room's timeline to a message and highlights it (a search result).
-    func focus(roomID: String, eventID: String)
-    /// Opens the next screen of that thread on this reply (a link to a reply).
-    func focus(roomID: String, threadRootEventID: String, eventID: String)
-    /// The first reply in a thread the reader has not read yet, or nil (issue 240). Ask before
-    /// the thread opens: opening marks it seen.
-    func firstNewReply(roomID: String, rootEventID: String) async -> String?
+    /// Scrolls a room's timeline to a message and highlights it. `isNews`: from a notification or
+    /// Für dich, so it is read up to there (ios#551, C27); a search hit or a link reads nothing (C26).
+    func focus(roomID: String, eventID: String, isNews: Bool)
+    /// Opens the next screen of that thread on this reply.
+    func focus(roomID: String, threadRootEventID: String, eventID: String, isNews: Bool)
     /// The "Threads" row at the top of #one-Chat, with the count of your threads that have news.
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView
     /// The threads you take part in, newest activity first ("Für dich").
@@ -132,18 +147,24 @@ protocol ChatScreenProviding: AnyObject {
     /// The accounts their owners deleted (DeletedAccounts): "Gelöschtes Konto" and the letter
     /// avatar, whatever name the SDK gives.
     func setDeletedAccounts(_ ids: Set<String>)
+    /// The people this account blocked, on every change (BlockedPeople, ios#609).
+    func setBlockedAccounts(_ ids: Set<String>)
     /// The account's own display name, for own rows that have no profile in the room yet, such
     /// as the first comment of a discussion while it is sent (ios#456).
     func setOwnProfile(userID: String, displayName: String?)
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
     /// Threads list. A thread without a name has no key.
     func setThreadNames(_ names: [String: String])
+    /// The lines of the renamed threads by `roomID|rootEventID`, oldest first: each stands in its
+    /// thread where the name changed (hub#143).
+    func setThreadRenames(_ lines: [String: [ThreadNames.Line]])
+    /// The rooms that are conversations of two: no threads there, the person as the title, the yes
+    /// as a line, and no composer where nobody can write.
+    func setConversations(_ rooms: [String: ConversationInfo])
     /// #one's rooms: only their threads can be pinned in the Threads list (pinned threads).
     func setPinnableRooms(_ roomIDs: Set<String>)
     /// Threads marked "ungelesen" (ThreadMarks), by `roomID|rootEventID`: they show unread.
     func setThreadMarks(_ marked: Set<String>)
-    /// Threads with notifications on (NotificationPrefs), by `roomID|rootEventID`.
-    func setFollowedThreads(_ followed: Set<String>)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
     /// The same with the header floating over the room's top (the room bar's Glass style): the
@@ -158,16 +179,20 @@ protocol ChatScreenProviding: AnyObject {
     /// (the article), so the thread leaves it out; only the article's discussion. Every other
     /// thread keeps its start post (#147 hid it in all of them, phlp 2026-12-04).
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView
+    /// The same, telling `onWriting` whether someone writes: the message field has the keyboard or
+    /// holds something (the video page's comments, hub#187).
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool,
+                          onWriting: @escaping @MainActor (Bool) -> Void) -> AnyView
     /// The account signed out: drop what `start` set up (timelines, caches).
     func reset()
 }
 
 extension ChatScreenProviding {
-    func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
     func refreshThreadReads() {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
+    func setConversations(_ rooms: [String: ConversationInfo]) {}
+    func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {}
     func setThreadMarks(_ marked: Set<String>) {}
-    func setFollowedThreads(_ followed: Set<String>) {}
 
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {
@@ -185,6 +210,11 @@ extension ChatScreenProviding {
 
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {
         threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
+    }
+
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool,
+                          onWriting: @escaping @MainActor (Bool) -> Void) -> AnyView {
+        discussionScreen(roomID: roomID, rootEventID: rootEventID, host: host, startPostInHeader: startPostInHeader)
     }
 }
 

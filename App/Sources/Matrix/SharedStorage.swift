@@ -32,4 +32,39 @@ enum SharedStorage {
         get { UserDefaults(suiteName: Brand.appGroupID)?.string(forKey: "lastPushProblem") }
         set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "lastPushProblem") }
     }
+
+    /// The switch under Ich: whether this phone rings for what I follow (C101), each device its
+    /// own; `ChatSteps.Settings.reportsFollowed` shows it. On until someone turns it off. The
+    /// extension reads it (RingsOnce).
+    static var reportsFollowed: Bool {
+        get { UserDefaults(suiteName: Brand.appGroupID)?.object(forKey: "reportsFollowed") as? Bool ?? true }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "reportsFollowed") }
+    }
+
+    /// The rooms that are conversations of two (hub#234), as the app last knew them. The extension
+    /// reads them for the switch above, the app for its receipts (ReceiptRule).
+    static var conversations: Set<String> {
+        get { Set(UserDefaults(suiteName: Brand.appGroupID)?.stringArray(forKey: "conversations") ?? []) }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue.sorted(), forKey: "conversations") }
+    }
+
+    /// What the server counts and the app does not: the unread messages of people blocked since, as the
+    /// app last knew it. The extension takes it off a push's number (PushBadge, ios#624).
+    static var blockedUnread: Int {
+        get { UserDefaults(suiteName: Brand.appGroupID)?.integer(forKey: "blockedUnread") ?? 0 }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "blockedUnread") }
+    }
+
+    /// The rooms many read, #one's and the Blog's, as the app last knew them: only there a receipt is
+    /// a public one (ReceiptRule).
+    static var sharedRooms: Set<String> {
+        get { Set(UserDefaults(suiteName: Brand.appGroupID)?.stringArray(forKey: "sharedRooms") ?? []) }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue.sorted(), forKey: "sharedRooms") }
+    }
+
+    /// Whether what the reader follows there rings on this phone: the switch, which leaves
+    /// conversations alone (hub#234).
+    static func reportsFollowed(in roomID: String) -> Bool {
+        reportsFollowed || conversations.contains(roomID)
+    }
 }

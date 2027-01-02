@@ -37,6 +37,9 @@ final class ChatKitHostTests: XCTestCase {
         XCTAssertEqual(ChatKitReads.isOnScreen?("!one", "$t"), true)
         XCTAssertEqual(ChatKitReads.isOnScreen?("!one", nil), false)
         ChatKitReads.seen?("!one", "$t", "$e", true)
+        ChatKitAccount.host?.didOpenRoom(roomID: "!one", isMarkedUnread: true)
+        let typing = await ChatKitAccount.host?.typing(roomID: "!one")
+        XCTAssertEqual(typing, ["@anna:x"])
         ChatKitContacts.share?("@anna:x")
 
         ChatKitThreadNames.shared.load?("!one", "$t")
@@ -45,18 +48,17 @@ final class ChatKitHostTests: XCTestCase {
         try await ChatKitThreadNames.shared.rename?("!one", "$t", "Name")
         ChatThreadMarks.shared.set?("!one", "$t", true)
         ChatThreadMarks.shared.refresh?()
-        ChatThreadFollows.shared.set?("!one", "$t", false)
 
         XCTAssertEqual(app.calls, [
             "tagGIF abc jubeln",
             "showMessage \(ChatTextOnly.hint)",
             "didSee !one $t $e private",
+            "didOpenRoom !one true",
             "shareContact @anna:x",
             "loadThreadName !one $t",
             "renameThread !one $t Name",
             "markThread !one $t true",
             "refreshThreadMarks",
-            "followThread !one $t false",
         ])
     }
 
@@ -84,7 +86,6 @@ final class ChatKitHostTests: XCTestCase {
         XCTAssertNil(ChatKitThreadNames.shared.rename)
         XCTAssertNil(ChatThreadMarks.shared.set)
         XCTAssertNil(ChatThreadMarks.shared.refresh)
-        XCTAssertNil(ChatThreadFollows.shared.set)
         XCTAssertEqual(app.calls, [])
     }
 
@@ -114,21 +115,15 @@ final class ChatKitHostTests: XCTestCase {
         let found = await adapter.erasedReplies(roomID: "!one", rootEventID: "$t")
         XCTAssertEqual(found, [ChatErasedReply(eventID: "$gone", date: Date(timeIntervalSince1970: 1000))])
         XCTAssertEqual(app.calls, ["erasedReplies !one $t"])
+        // What a card or the Threads list asks again waits as the app's own requests do (ios#608).
+        await adapter.waitToAskAgain(.seconds(2))
+        XCTAssertEqual(app.calls.last, "waitToAskAgain \(Duration.seconds(2))")
 
         var gone: ChatHostSpy? = ChatHostSpy()
         let orphan = HostAdapter(gone!)
         gone = nil
         let none = await orphan.erasedReplies(roomID: "!one", rootEventID: "$t")
         XCTAssertEqual(none, [])
-    }
-
-    /// The app tells ChatKit which threads have notifications on through ChatScreenProviding,
-    /// not by setting ChatKit's singleton itself.
-    func testFollowedThreadsReachChatKitThroughTheProvider() {
-        let before = ChatThreadFollows.shared.followed
-        defer { ChatThreadFollows.shared.followed = before }
-        ChatScreens.element.setFollowedThreads(["!one|$t"])
-        XCTAssertTrue(ChatThreadFollows.shared.isFollowed(roomID: "!one", rootEventID: "$t"))
     }
 }
 
@@ -143,6 +138,7 @@ final class ChatHostSpy: ChatHost {
     func openThread(roomID: String, rootEventID: String) { calls.append("openThread") }
     func openUser(userID: String) { calls.append("openUser") }
     func shareContact(userID: String) { calls.append("shareContact \(userID)") }
+    func messageOffer(to userID: String) async -> ChatMessageOffer? { nil }
     func openRoom(roomID: String) { calls.append("openRoom") }
     func openURL(_ url: URL) { calls.append("openURL") }
     func showMessage(_ text: String) { calls.append("showMessage \(text)") }
@@ -160,6 +156,11 @@ final class ChatHostSpy: ChatHost {
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         calls.append("didSee \(roomID) \(threadRootEventID ?? "-") \(eventID) \(isPrivate ? "private" : "public")")
     }
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool) { calls.append("didOpenRoom \(roomID) \(isMarkedUnread)") }
+    func typing(roomID: String) async -> [String]? { roomID == "!one" ? ["@anna:x"] : nil }
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
+        calls.append("markRead \(reading) \(roomID) \(newest?.eventID ?? "-")")
+    }
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool { threadRootEventID != nil }
     func loadThreadName(roomID: String, rootEventID: String) { calls.append("loadThreadName \(roomID) \(rootEventID)") }
     func mayRenameThread(roomID: String, rootEventID: String) async -> Bool { true }
@@ -168,9 +169,9 @@ final class ChatHostSpy: ChatHost {
     }
     func markThread(roomID: String, rootEventID: String, marked: Bool) { calls.append("markThread \(roomID) \(rootEventID) \(marked)") }
     func refreshThreadMarks() { calls.append("refreshThreadMarks") }
-    func followThread(roomID: String, rootEventID: String, on: Bool) { calls.append("followThread \(roomID) \(rootEventID) \(on)") }
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone] {
         calls.append("erasedReplies \(roomID) \(rootEventID)")
         return [.init(eventID: "$gone", date: Date(timeIntervalSince1970: 1000))]
     }
+    func waitToAskAgain(_ pause: Duration) async { calls.append("waitToAskAgain \(pause)") }
 }

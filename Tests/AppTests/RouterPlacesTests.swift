@@ -254,6 +254,79 @@ final class RouterPlacesTests: XCTestCase {
         XCTAssertEqual(r.places.forYouPath, [.thread(right)])
     }
 
+    // MARK: The Foyer's last room (ios#592)
+
+    private func rooms(_ ids: String...) -> [ChatSession.OneRoom] {
+        ids.map { ChatSession.OneRoom(id: $0, name: $0, topic: nil, locked: $0.hasPrefix("!locked")) }
+    }
+
+    /// A tap in the sidebar opens the room from the top, is the last room from then on, and counts
+    /// as on screen in the Foyer only: what is read and which pushes stay quiet do not change.
+    func testARoomTappedInTheFoyerIsTheLastRoom() {
+        let r = router(tab: .foyer, wide: true)
+        r.currentRoomID = "!a"
+        r.places.foyerPath = [.thread(thread)]
+        r.chooseInFoyer(.room("!b"))
+        XCTAssertEqual(r.places.foyerSelection, .room("!b"))
+        XCTAssertEqual(r.places.foyerPath, [])
+        XCTAssertEqual(Router().currentRoomID, "!b", "the tapped room is not kept for the next launch")
+        XCTAssertTrue(r.isOnScreen(roomID: "!b", threadRootEventID: nil))
+        XCTAssertFalse(r.isOnScreen(roomID: "!a", threadRootEventID: nil))
+        r.tab = .mediathek
+        XCTAssertFalse(r.isOnScreen(roomID: "!b", threadRootEventID: nil), "read while another tab is in front")
+        // The sidebar cleared (the List may set nil): the last room stays kept.
+        r.chooseInFoyer(nil)
+        XCTAssertEqual(r.currentRoomID, "!b")
+    }
+
+    func testTheFoyerOpensTheLastRoomElseTheFirstOpenOne() {
+        let r = router(tab: .foyer, wide: true)
+        r.openFirstFoyerRoom(in: [])
+        XCTAssertNil(r.places.foyerSelection)
+        r.openFirstFoyerRoom(in: rooms("!locked", "!a", "!b"))
+        XCTAssertEqual(r.places.foyerSelection, .room("!a"))
+        XCTAssertNil(r.places.foyerStandIn, "without a last room nothing is waited for")
+        r.places = Router.Places()
+        r.currentRoomID = "!b"
+        r.openFirstFoyerRoom(in: rooms("!locked", "!a", "!b"))
+        XCTAssertEqual(r.places.foyerSelection, .room("!b"))
+    }
+
+    /// The last room comes with a later list: the Foyer moves to it once.
+    func testTheFoyerMovesToALastRoomThatComesLater() {
+        let r = router(tab: .foyer, wide: true)
+        r.currentRoomID = "!late"
+        r.openFirstFoyerRoom(in: rooms("!a", "!b"))
+        XCTAssertEqual(r.places.foyerSelection, .room("!a"))
+        XCTAssertEqual(r.currentRoomID, "!late", "the stand-in replaced the last room")
+        r.openFirstFoyerRoom(in: rooms("!a", "!b", "!c"))
+        XCTAssertEqual(r.places.foyerSelection, .room("!a"))
+        r.openFirstFoyerRoom(in: rooms("!a", "!b", "!late"))
+        XCTAssertEqual(r.places.foyerSelection, .room("!late"))
+        XCTAssertNil(r.places.foyerStandIn)
+    }
+
+    /// Never away from what the reader chose: a tap on a room, the stand-in's own row included, or
+    /// a thread opened over or beside it.
+    func testTheFoyerStaysWhereTheReaderWent() {
+        let steps: [(Router) -> Void] = [
+            { $0.chooseInFoyer(.room("!b")) },
+            { $0.chooseInFoyer(.room("!a")) },
+            { $0.places.foyerPath = [.thread(self.thread)] },
+            { $0.places.foyerThread = self.thread },
+            { $0.open(.room("!b")) },
+        ]
+        for (index, step) in steps.enumerated() {
+            let r = router(tab: .foyer, wide: true)
+            r.currentRoomID = "!late"
+            r.openFirstFoyerRoom(in: rooms("!a", "!b"))
+            step(r)
+            let chosen = r.places.foyerSelection
+            r.openFirstFoyerRoom(in: rooms("!a", "!b", "!late"))
+            XCTAssertEqual(r.places.foyerSelection, chosen, "step \(index)")
+        }
+    }
+
     /// Signing out clears every stack and selection, the iPhone's too.
     func testResetClearsEveryPlace() {
         let r = router(tab: .forYou)

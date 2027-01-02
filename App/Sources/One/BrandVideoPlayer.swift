@@ -20,6 +20,8 @@ struct BrandVideoPlayer: View {
     var minimize: (() -> Void)?
     /// The next button beside play: the first of "Als Nächstes" (the video page only).
     var next: (() -> Void)?
+    /// While a sheet of the video page is open: the full-screen copy it presents (hub#170).
+    var overSheet: Binding<Bool>?
     @State private var showControls = true
     /// Read from the player itself, not the model's `playing`: in the iPad's full-screen copy the
     /// model's value never reached the view, so the controls stayed and showed "Play" while the
@@ -34,6 +36,8 @@ struct BrandVideoPlayer: View {
     /// Held down: 2× while the finger stays, then the speed from before.
     @State private var boostedFrom: Float?
     @State private var presentFull = false
+    /// Full screen, from here or from the page's open sheet.
+    private var isFull: Bool { presentFull || overSheet?.wrappedValue == true }
     @State private var autoplay = AutoplaySetting.isOn
     /// The full-screen copy's own; inline, the episode's, which outlives the page (#243).
     @StateObject private var ownPiP = PictureInPicture()
@@ -45,7 +49,7 @@ struct BrandVideoPlayer: View {
             Color.black
             // Leaving the app while it plays: on in the system's small window (Thorsten,
             // 2026-12-06). Inline only while no full-screen copy covers it, so one starts.
-            PlayerLayerView(player: model.player, pip: pip, autoPiP: fullScreen || !presentFull)
+            PlayerLayerView(player: model.player, pip: pip, autoPiP: fullScreen || !isFull)
             taps
             if let caption = model.caption, !caption.isEmpty {
                 Text(caption)
@@ -77,12 +81,7 @@ struct BrandVideoPlayer: View {
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             orientationChanged()
         }
-        .fullScreenCover(isPresented: $presentFull, onDismiss: { OrientationGate.endFullScreen() }) {
-            BrandVideoPlayer(model: model, fullScreen: true, close: { presentFull = false }, autoplayControl: autoplayControl,
-                             next: next)
-                .ignoresSafeArea()
-                .statusBarHidden()
-        }
+        .modifier(FullScreenVideo(isPresented: $presentFull, model: model, autoplayControl: autoplayControl, next: next))
     }
 
     // MARK: Taps
@@ -172,6 +171,11 @@ struct BrandVideoPlayer: View {
     private func scheduleHide() {
         hideTask?.cancel()
         guard showControls, isPlaying else { return }
+        #if DEBUG
+        // XCTest is slower than these 3 seconds: a UI test keeps the controls, from the start ("1") or
+        // from the moment the file it names is there (TestSignal).
+        if let keep = TestSwitches.value("IPHONEBLOG_KEEP_VIDEO_CONTROLS"), keep == "1" || FileManager.default.fileExists(atPath: keep) { return }
+        #endif
         hideTask = Task {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
@@ -225,6 +229,7 @@ struct BrandVideoPlayer: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.top, fullScreen ? 16 : 2)
+                .clearOfWindowControls()
 
                 Spacer(minLength: 0)
                 HStack(spacing: fullScreen ? 56 : 36) {
@@ -308,26 +313,54 @@ struct BrandVideoPlayer: View {
 
     // MARK: Full screen
 
+    /// The double arrow or a swipe up: full screen, a landscape video turned to landscape on an
+    /// iPhone however it is held, the orientation lock on too (hub#184).
     private func openFullScreen() {
-        OrientationGate.allowLandscape = true
-        presentFull = true
-        let orientation = UIDevice.current.orientation
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            let mask: UIInterfaceOrientationMask = orientation == .landscapeRight ? .landscapeLeft : .landscapeRight
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
-        }
+        presentFullScreen()
     }
+
+    /// From the page, or from its sheet while one is open: iOS holds a page's second presentation
+    /// back until the first one closes, so the video grew only once the sheet was gone (hub#170).
+    private func presentFullScreen() {
+        if let overSheet { overSheet.wrappedValue = true } else { presentFull = true }
+        OrientationGate.beginFullScreen(videoSize: videoSize)
+    }
+
+    /// The picture's size, zero until the video has loaded.
+    private var videoSize: CGSize { model.player.currentItem?.presentationSize ?? .zero }
 
     /// Turned to landscape on the page: full screen; back to portrait: closed (not for the
     /// full-screen copy itself, and not for a podcast, which has no picture).
     private func orientationChanged() {
         guard !fullScreen, model.episode?.isAudio != true, model.started else { return }
         let orientation = UIDevice.current.orientation
-        if orientation.isLandscape, !presentFull {
-            OrientationGate.allowLandscape = true
-            presentFull = true
-        } else if orientation == .portrait, presentFull {
-            presentFull = false
+        // An upright video stays on the page when the phone turns: its full screen is upright (hub#184).
+        if orientation.isLandscape, !isFull, OrientationGate.turns(videoSize: videoSize, onPad: false) {
+            presentFullScreen()
+        } else if orientation == .portrait, isFull {
+            OrientationGate.leaveFullScreen {
+                presentFull = false
+                overSheet?.wrappedValue = false
+            }
+        }
+    }
+}
+
+/// The player's full-screen copy, presented by the view this is on: the inline player, or a sheet
+/// of the video page that is open over it (hub#170).
+struct FullScreenVideo: ViewModifier {
+    @Binding var isPresented: Bool
+    let model: EpisodePlayer
+    let autoplayControl: Bool
+    let next: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: $isPresented, onDismiss: { OrientationGate.endFullScreen() }) {
+            BrandVideoPlayer(model: model, fullScreen: true, close: { OrientationGate.leaveFullScreen { isPresented = false } },
+                             autoplayControl: autoplayControl,
+                             next: next)
+                .ignoresSafeArea()
+                .statusBarHidden()
         }
     }
 }

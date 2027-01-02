@@ -34,10 +34,16 @@ public struct ChatKitStyle {
         public var bot: Color
         /// The send button (and the edit's checkmark): neutral, not the accent (Kyrios, 2026-12-05).
         public var send: Color
+        /// The marks for something new in the chat (NewsMark): red, on every surface.
+        public var news: Color
+        /// The dot at a person who is active right now (ChatActive): green, on every surface.
+        public var active: Color
 
         public init(accent: Color, accentBright: Color, accentSoft: Color, highlight: Color, highlightSoft: Color,
                     ink: Color, ink2: Color, ink3: Color, background: Color, surface: Color, line: Color, avatars: [Color],
-                    bot: Color? = nil, send: Color? = nil) {
+                    bot: Color? = nil, send: Color? = nil, news: Color = .red, active: Color = .green) {
+            self.active = active
+            self.news = news
             self.bot = bot ?? accent
             self.send = send ?? accent
             self.accent = accent
@@ -71,10 +77,13 @@ public struct ChatKitStyle {
         public var dayDivider: Font
         /// A thread's name on top of its card under the start post; grows with Dynamic Type.
         public var threadTitle: Font
+        /// The line about replies the server refuses, and its button; grows with Dynamic Type.
+        public var hint: Font
 
         public init(senderName: Font, time: Font, threadSummary: Font, threadPreview: Font,
                     roomTitle: Font, roomSubtitle: Font, dayDivider: Font,
-                    threadTitle: Font = .system(.subheadline, weight: .bold)) {
+                    threadTitle: Font = .system(.subheadline, weight: .bold), hint: Font = .system(.footnote)) {
+            self.hint = hint
             self.threadTitle = threadTitle
             self.senderName = senderName
             self.time = time
@@ -182,6 +191,9 @@ public extension EnvironmentValues {
     /// The height of a bar the app floats over the top of the timeline (the #one room bar in its
     /// Glass style): the messages run on behind it, and the oldest one scrolls clear of it.
     @Entry var chatTimelineTopInset: CGFloat = 0
+    /// How far down the timeline the line in the corner of a thread's iPad card reaches (ThreadCardCorner):
+    /// the floating date and the buttons stand below it, the messages do not.
+    @Entry var chatTimelineCorner: CGFloat = 0
     /// The composer's height where the timeline runs on under it (iPad's glass composer,
     /// ChatComposerGround); nil keeps the timeline above the composer.
     @Entry var chatTimelineBottomInset: CGFloat? = nil
@@ -202,4 +214,7 @@ public extension EnvironmentValues {
     /// Called once a room or thread screen has loaded and shows its timeline instead of the
     /// spinner: the #one room bar keeps the last room up until then.
     @Entry var chatScreenReady: (@MainActor () -> Void)? = nil
+    /// Told whether someone writes in the thread: its message field has the keyboard, or holds a
+    /// text or photos (the video page waits with the next video, hub#187).
+    @Entry var chatWriting: (@MainActor (Bool) -> Void)? = nil
 }

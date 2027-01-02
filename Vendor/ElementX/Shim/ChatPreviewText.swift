@@ -48,18 +48,15 @@ public struct ChatPreviewText: Equatable {
         }
         var text: String
         if let html {
-            text = replace(#"<mx-reply>.*?</mx-reply>"#, in: html, options: [.caseInsensitive, .dotMatchesLineSeparators]) { _ in "" }
+            text = withoutReply(html: html)
             text = replace(#"<a[^>]*href="https://matrix\.to/#/(@[^"/?]+)[^"]*"[^>]*>(.*?)</a>"#, in: text, options: [.caseInsensitive]) {
-                mention(decode($0[1].removingPercentEncoding ?? $0[1]), label: decode(stripTags($0[2])))
+                // Back into HTML: the name goes through stripTags and decode below with the rest.
+                escape(mention(decode($0[1].removingPercentEncoding ?? $0[1]), label: decode(stripTags($0[2]))))
             }
             text = replace(#"<br\s*/?>|</(p|li|blockquote|h[1-6]|pre)>"#, in: text, options: [.caseInsensitive]) { _ in "\n" }
             text = decode(stripTags(text))
         } else {
-            text = body
-            if text.hasPrefix("> <") {
-                let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-                text = lines.drop { $0.hasPrefix(">") }.drop { $0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
-            }
+            text = withoutReply(body: body)
             text = replace(#"\[([^\]]*)\]\(https://matrix\.to/#/(@[^)/?]+)[^)]*\)"#, in: text) {
                 mention($0[2].removingPercentEncoding ?? $0[2], label: $0[1])
             }
@@ -109,6 +106,17 @@ public struct ChatPreviewText: Equatable {
         return result
     }
 
+    /// A reply repeats what it answers in front of its own text, for clients without replies.
+    nonisolated static func withoutReply(html: String) -> String {
+        html.replacingOccurrences(of: #"(?is)<mx-reply>.*?</mx-reply>"#, with: "", options: .regularExpression)
+    }
+
+    nonisolated static func withoutReply(body: String) -> String {
+        guard body.hasPrefix("> <") else { return body }
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: false)
+        return lines.drop { $0.hasPrefix(">") }.drop { $0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
+    }
+
     static func isUserID(_ text: String) -> Bool {
         text.range(of: #"^@?[A-Za-z0-9._=/+\-]+:[A-Za-z0-9.\-]+(:\d+)?$"#, options: .regularExpression) != nil
     }
@@ -117,12 +125,11 @@ public struct ChatPreviewText: Equatable {
         html.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
     }
 
-    private static func decode(_ text: String) -> String {
-        var result = text
-        for (entity, character) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&nbsp;", " ")] {
-            result = result.replacingOccurrences(of: entity, with: character)
-        }
-        return result.replacingOccurrences(of: "&amp;", with: "&")
+    private static func decode(_ text: String) -> String { HTMLEntities.decode(text, nbsp: " ") }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
     }
 
     /// Replaces each match with what `with` makes of its groups (0: the whole match).

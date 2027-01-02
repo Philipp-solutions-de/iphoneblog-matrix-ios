@@ -1,9 +1,11 @@
+import IBChatKit
 import SwiftUI
 
 /// The tab bar (preview 1): Blog, #one-Chat, @Mentions (signed in only), Ich.
-/// The app opens on Blog, readable without an account; sign-in is offered where writing starts.
+/// Signed out, the app opens on Blog, readable without an account; sign-in is offered where
+/// writing starts. Signed in, it opens #one (the iPad's wide layout: the Mediathek), then the tab
+/// the reader chose last (Router.openSignedInLaunch, ios#541).
 struct MainView: View {
-    @ObservedObject private var connection = ConnectionStatus.shared
     /// Unread counts on the tabs in teal, not the system red: red is only for #one
     /// (Theme.swift, the colour rule); with "one" selected they turn red (TabBadgeTint).
     init(router: Router, session: ChatSession?) {
@@ -43,9 +45,9 @@ struct MainView: View {
             // the screen the reader is on (#243).
             EpisodePlayers.shared.restore = { [router] episode, _ in router.openEpisode(episode) }
             // The server refused the episodes (no #one, or signed out): an episode's page that
-            // is open closes, so none stays on screen (#264).
+            // is open closes, so none stays on screen (#264). A blog article's own video is no episode.
             EpisodesModel.onRefusal = { [router] in
-                router.watching = nil
+                if router.watching?.isArticleVideo != true { router.watching = nil }
                 router.videoRequest = nil
             }
             router.openSearchHit = { [router] hit in
@@ -67,18 +69,24 @@ struct MainView: View {
         .onChange(of: router.tab) { old, new in
             router.minimizePage()
             if new == .search {
-                if old != .search { router.tabBeforeSearch = old }
+                if old != .search {
+                    router.tabBeforeSearch = old
+                    // From another tab the search starts anew: an empty field, no post over it (hub#207).
+                    model.siteSearch.startOver()
+                    router.places.searchPath = []
+                }
                 model.siteSearch.opened(from: searchRoom(before: old))
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge)"))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.oneDot) \(router.threadsMark)",
+                                 chatMarked: router.threadsMark != .none || router.oneDot))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
                 // Blog, one, (two,) Für dich: the third slot, the fourth with tab two. Wide:
                 // Mediathek, Blog, Foyer, Threads, Für dich (ios#413: on both sizes).
-                TabLongPress(index: router.wide ? Self.forYouSlot + 2 : Self.forYouSlot, title: "Für dich") {
+                TabLongPress(index: Self.forYouSlot + (router.wide ? 2 : 0), title: "Für dich") {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true
@@ -114,18 +122,26 @@ struct MainView: View {
             if signedOut, router.tab == .forYou { router.tab = .blog }
         }
         // A chat link tapped anywhere in the app (a message, the blog) opens in the app, not in
-        // Safari; anything else as before.
-        .environment(\.openURL, OpenURLAction { url in model.open(url) ? .handled : .systemAction })
+        // Safari; anything else where the setting says (LinkOpener, hub#190).
+        .environment(\.openURL, OpenURLAction { url in
+            if !model.open(url) { LinkOpener.open(url) }
+            return .handled
+        })
         .sheet(item: $router.presentedURL) { url in
-            // The blog's own pages in a web view the app steers (no way to buy, 3.1.3(f)); the rest in Safari's.
+            // The blog's own pages in a web view the app steers (no way to buy, 3.1.3(f)); the rest in
+            // Safari's, which only the beta app has: in the live app they leave it (Router.presentedURL).
             if BlogPageSheet.shows(url) {
                 BlogPageSheet(url: url)
-            } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            }
+            #if BETA_APP
+            if !BlogPageSheet.shows(url), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 SafariView(url: url).ignoresSafeArea()
             }
+            #endif
         }
         // A person: from a tap on a name, an avatar or a mention; a long press shares at once.
-        .sheet(item: $router.profile) { person in
+        // While "Aufholen" covers this view, the sheet is there (CatchUpView).
+        .sheet(item: Binding(get: { router.catchUpOpen ? nil : router.profile }, set: { if !router.catchUpOpen { router.profile = $0 } })) { person in
             if let session { ProfileSheet(person: person, session: session, router: router) }
         }
         .sheet(item: $router.gifPick) { request in
@@ -133,6 +149,10 @@ struct MainView: View {
                 GIFPickerView(session: session, send: request.send)
                     .presentationDragIndicator(.visible)
             }
+        }
+        // Aufholen (hub#202): full screen, over every tab, on the iPhone and the iPad.
+        .fullScreenCover(isPresented: $router.catchUpOpen) {
+            if let session { CatchUpView(session: session, router: router) }
         }
         .sheet(item: $router.moderation) { request in
             if let session { ModerationSheet(request: request, session: session) }
@@ -146,24 +166,29 @@ struct MainView: View {
                 model.siteSearch.setAccount(token: nil, refresh: { })
             }
         }
+        // "Mitglieder" in the search: for #one members, where the server offers it (hub#206).
+        .task(id: "\(session?.userID ?? "") \(router.hasMemberSearch)") {
+            guard let session, router.hasMemberSearch else { return model.siteSearch.setMemberSearch(nil) }
+            model.siteSearch.setMemberSearch { [weak session] term in
+                guard let session else { throw CancellationError() }
+                return try await session.searchMembers(term)
+            }
+        }
         .sheet(isPresented: $router.showSignIn) {
             SignInView()
                 .environmentObject(model)
                 .presentationDragIndicator(.visible)
         }
-        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05).
-        .overlay(alignment: .bottom) {
-            ConnectionBanner { ConnectionStatus.shared.retryNow() }
-                .padding(.bottom, 90)
-                .animation(.default, value: connection.state)
-        }
+        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05), in a
+        // room or a thread above the input field instead (ios#610).
+        .overlay(alignment: .bottom) { ConnectionBannerOverTabs(router: router) }
         .overlay(alignment: .bottom) {
             if let notice = router.notice {
                 Text(notice)
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, connection.state == .good ? 90 : 160)
+                    .modifier(ClearOfConnectionBanner(router: router))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task {
                         try? await Task.sleep(for: .seconds(2.5))
@@ -172,16 +197,12 @@ struct MainView: View {
             }
         }
         .animation(.default, value: router.notice)
-        #if DEBUG
-        // UI tests read Für dich's badge and the number written on the icon here: iOS 26's tab bar does not expose them
-        // (IPHONEBLOG_EXPOSE_BADGES=1; debug builds only).
-        .overlay(alignment: .topLeading) {
-            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
-                Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
-                    .font(.system(size: 1)).opacity(0.02)
-                    .accessibilityIdentifier("debug.badges")
-            }
+        // "Raum ist stumm", with "Rückgängig" (ChatSteps.choose), on every tab.
+        .overlay(alignment: .bottom) {
+            ChatStepNoticeBar().modifier(ClearOfConnectionBanner(router: router))
         }
+        #if DEBUG
+        .modifier(ShownToUITests(router: router))
         #endif
     }
 
@@ -190,8 +211,8 @@ struct MainView: View {
     /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
     /// (Router.Tab).
     ///
-    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads, Für dich,
-    /// the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
+    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads,
+    /// Für dich, the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
     /// in the system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
     private var tabs: some View {
         // Through select(_:): the system sets the selection again when the selected tab is
@@ -210,16 +231,26 @@ struct MainView: View {
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
-                Tab(Self.roomForBadge("Foyer", wide: true), systemImage: "sofa", value: Router.Tab.foyer) {
+                // In portrait the bar has room for one badge before "Für dich", which else had no
+                // place in it (ios#551): the Foyer's or Threads', with both each has half of it. So
+                // the bar stays as wide when one comes.
+                let both = router.oneDot && router.threadsMark != .none
+                Tab(Self.roomForBadge("Foyer", wide: router.oneDot || router.threadsMark == .none, half: both), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
-                Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: Router.Tab.threads) {
+                .badge(Self.badge(router.oneDot ? .dot : .none))
+                .accessibilityLabel(NewsMark.spoken("Foyer", router.oneDot ? .dot : .none))
+                Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none, half: both), systemImage: "bubble.left.and.text.bubble.right",
+                    value: Router.Tab.threads) {
                     LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
                 }
+                .badge(Self.badge(router.threadsMark))
+                .accessibilityLabel(NewsMark.spoken("Threads", router.threadsMark))
             } else {
                 Tab("one", systemImage: "number", value: Router.Tab.chat) {
                     LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
                 }
+                .badge(Self.badge(router.oneDot ? .dot : .none))
             }
             if let session, router.isMember {
                 Tab(Self.roomForBadge("Für dich", wide: router.wide), systemImage: "bell", value: Router.Tab.forYou) {
@@ -276,11 +307,21 @@ struct MainView: View {
     /// as Apple's own iPad apps do, instead of the word "Suche" that overflowed the top bar.
     private static var searchAsRole: Bool { true }
 
+    /// The Threads tab's mark: the mentions' number, or an empty badge as the dot, both red
+    /// (TabBadgeTint).
+    static func badge(_ mark: ChatNews.Mark) -> Text? {
+        switch mark {
+        case .none: nil
+        case .dot: Text(verbatim: " ")
+        case .mentions(let count, _): Text(verbatim: NewsMark.count(count))
+        }
+    }
+
     /// The iPad's top tab bar pins a badge to its label's corner, where it touches the next tab;
     /// it has no setting for the room. An en space after the title gives the pill that room
-    /// (Thorsten, 2026-12-10). VoiceOver reads past it.
-    static func roomForBadge(_ title: String, wide: Bool) -> String {
-        wide ? title + "\u{2002}" : title
+    /// (Thorsten, 2026-12-10), a four-per-em space half of it. VoiceOver reads past it.
+    static func roomForBadge(_ title: String, wide: Bool, half: Bool = false) -> String {
+        !wide ? title : title + (half ? "\u{2005}" : "\u{2002}")
     }
 
     /// The room the search was opened from: #one's room on screen when the search tab came from
@@ -309,7 +350,7 @@ struct MainView: View {
         guard let target = searchTarget else { return }
         searchTarget = nil
         if case .outside(let url) = target {
-            if !model.open(url) { UIApplication.shared.open(url) }
+            if !model.open(url) { LinkOpener.open(url) }
         } else {
             router.open(hit: target)
         }
@@ -317,6 +358,65 @@ struct MainView: View {
 
     /// #one-Chat counts unread messages in the channel, for members.
 }
+
+#if DEBUG
+/// What UI tests read or ask for, since the screen does not offer it (debug builds only). A
+/// modifier of its own: in `body` the chain got too long for the compiler on a slow Mac.
+private struct ShownToUITests: ViewModifier {
+    @ObservedObject var router: Router
+
+    /// "Direkt" and the dot on "one" (the iPad's Foyer), only while there is one of them.
+    private var direct: String {
+        let mark = switch router.directMark {
+        case .none: ""
+        case .dot: " direct=dot"
+        case .mentions(let count, _): " direct=\(count)"
+        }
+        return mark + (router.oneDot ? " one=dot" : "")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // Für dich's badge and the number written on the icon: iOS 26's tab bar does not
+            // expose them (IPHONEBLOG_EXPOSE_BADGES=1).
+            .overlay(alignment: .topLeading) {
+                if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
+                    Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)\(direct)")
+                        .font(.system(size: 1)).opacity(0.02)
+                        .accessibilityIdentifier("debug.badges")
+                }
+            }
+            // Which messages have lit up, and how often: the light is gone before a test can look
+            // (IPHONEBLOG_EXPOSE_LIGHTS=1).
+            .overlay(alignment: .topLeading) {
+                if TestSwitches.isOn("IPHONEBLOG_EXPOSE_LIGHTS") {
+                    Text(Self.lights(ChatJumpLight.shared.lit))
+                        .font(.system(size: 1)).lineLimit(1).frame(maxWidth: 100).opacity(0.02)
+                        .accessibilityIdentifier("debug.lights")
+                }
+            }
+            // What the Picture in Picture window's "back to the app" does, a button of the system's
+            // that the simulators do not offer everywhere: the UI test posts this notification
+            // (IPHONEBLOG_EXPOSE_RESTORE=1).
+            .onAppear(perform: listenForRestore)
+    }
+
+    private static func lights(_ lit: [String: Int]) -> String {
+        let pairs: [String] = lit.map { (id: String, times: Int) -> String in "\(id)=\(times)" }
+        return "lit " + pairs.sorted().joined(separator: " ")
+    }
+
+    private func listenForRestore() {
+        guard TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") else { return }
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in
+                guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
+                EpisodePlayers.shared.restore?(episode, .chat)
+            }
+        }, "de.iphoneblog.ui-test.restore" as CFString, nil, .deliverImmediately)
+    }
+}
+#endif
 
 /// A tab's screens, built the first time the tab shows. At launch only the selected tab is
 /// built; the Blog's web view, Für dich and Ich cost about 0.4 s before #one could open a room

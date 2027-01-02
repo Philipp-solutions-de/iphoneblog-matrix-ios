@@ -3,9 +3,10 @@ import Foundation
 /// The character references WordPress and the chat server write: numeric (`&#8230;`, `&#x2013;`)
 /// and the named ones of HTML, `&nbsp;` as a non-breaking space. An unknown `&name;` and a bare
 /// `&` stay as written. One pass, so `&amp;#8230;` becomes `&#8230;` (ios#384). The one decoder
-/// of the app and the notification extension (ios#394): ShowNotes and ReplyHTML, the search
-/// snippets, the captions and the lock screen's text.
-enum HTMLEntities {
+/// of the app, the notification extension and ChatKit (ios#394, ios#595), which each compile this
+/// file: ShowNotes and ReplyHTML, the search snippets, the captions, the lock screen's text, the
+/// Threads list and the names in an edit.
+nonisolated enum HTMLEntities {
     /// `nbsp`: what `&nbsp;` becomes. Plain text (a caption, a snippet, the lock screen) has
     /// always shown a plain space there; rich text keeps the non-breaking one.
     static func decode(_ text: String, nbsp: String = "\u{00A0}") -> String {

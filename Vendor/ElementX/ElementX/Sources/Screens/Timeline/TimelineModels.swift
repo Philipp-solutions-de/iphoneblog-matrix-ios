@@ -296,7 +296,19 @@ struct RoomMemberState {
 /// Is also nice to have this as a wrapper for any state that is directly connected to the timeline.
 struct TimelineState {
     var isLive = true
-    var paginationState = TimelinePaginationState.initial
+    var paginationState = TimelinePaginationState.initial {
+        didSet {
+            // iphoneblog: a request that begins and ends between two updates of the screen leaves
+            // the table with the rows and the state it had, and it never asked again.
+            if (oldValue.backward == .paginating && paginationState.backward == .idle)
+                || (oldValue.forward == .paginating && paginationState.forward == .idle) {
+                pageChecks += 1
+            }
+        }
+    }
+    
+    /// iphoneblog: goes up when the table must check again whether its rows fill the screen.
+    var pageChecks = 0
     
     /// The room is in the process of loading items from a new timeline (switching to/from a detached timeline).
     var isSwitchingTimelines = false

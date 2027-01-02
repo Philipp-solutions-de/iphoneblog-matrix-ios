@@ -1,7 +1,7 @@
 import XCTest
 
-/// After the app was in the background, new messages show without killing it (testers: "die App
-/// aktualisiert sich nicht, ich muss sie abschiessen"). Sync stops in the background and starts
+/// After the app was in the background, new messages show without killing it (testers
+/// had to). Sync stops in the background and starts
 /// again in front (ChatSession.enterForeground).
 final class SyncResumeUITests: XCTestCase {
     override func setUp() {
@@ -34,6 +34,30 @@ final class SyncResumeUITests: XCTestCase {
         shot.name = "sync-resumed"
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    /// Out and in again at once: the stop of the sync may still be on its way when the app is in
+    /// front again, and must not have the last word (hub#209).
+    func testAQuickReturnKeepsTheSyncRunning() throws {
+        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], env["IPHONEBLOG_TEST_USER"] != nil,
+              let other = env["IPHONEBLOG_TEST_USER2"], let otherPassword = env["IPHONEBLOG_TEST_PASSWORD2"],
+              let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
+            throw XCTSkip("no test homeserver configured")
+        }
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat",
+            "IPHONEBLOG_START_ROOM": room,
+        ])
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
+        for _ in 0..<3 {
+            XCUIDevice.shared.press(.home)
+            app.activate()
+        }
+        sleep(7) // longer than BackgroundStop keeps its time
+        let marker = "schnell\(Int.random(in: 1000...9999))"
+        try post("Kurz weg: \(marker)", as: other, password: otherPassword, server: server, room: room)
+        let message = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 15), "the sync did not run after a quick return")
     }
 
     private func post(_ text: String, as user: String, password: String, server: String, room: String) throws {

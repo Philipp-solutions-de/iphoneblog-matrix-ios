@@ -44,7 +44,8 @@ struct MemberAvatar: View {
 /// m.room.member state current, so a new picture shows as soon as it is synced), else from the
 /// profile (looked up again after five minutes). Thumbnails are kept by address, so a changed
 /// picture is a new address and loads anew, and by size: a 20 pt thumbnail drawn at 40 pt looked
-/// soft (#386), so a larger size loads its own and a smaller one reuses a larger.
+/// soft (#386), so a larger size loads its own and a smaller one reuses a larger. Up to 96 pixels
+/// the server's small square crop serves (AvatarThumb, hub#151), about 3 instead of 10 to 30 kB.
 @MainActor
 final class AvatarStore {
     static let shared = AvatarStore()
@@ -58,6 +59,12 @@ final class AvatarStore {
         guard let client, let url = await avatarURL(for: userID, in: roomID, client: client) else { return nil }
         let pixels = UInt64(size * 3)
         if let cached = cached(url, pixels: pixels) { return cached }
+        if AvatarThumb.serves(width: UInt(pixels), height: UInt(pixels)),
+           let data = await AvatarThumb.load(url, homeserver: client.homeserver(), token: try? client.session().accessToken),
+           let image = UIImage(data: data) {
+            remember(image, for: url)
+            return image
+        }
         guard let source = try? MediaSource.fromUrl(url: url),
               let data = try? await client.getMediaThumbnail(mediaSource: source, width: pixels, height: pixels, animated: false),
               let image = UIImage(data: data) else { return nil }
@@ -97,6 +104,7 @@ final class AvatarStore {
 
     /// Signing out: nothing of the last account stays.
     func reset() {
+        AvatarThumb.clear()
         client = nil
         profileURLs = [:]
         images = [:]

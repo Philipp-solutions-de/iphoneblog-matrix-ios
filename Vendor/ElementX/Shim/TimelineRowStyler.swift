@@ -16,10 +16,12 @@ struct TimelineItemRowStylerView<Content: View>: View {
     @Environment(\.focussedEventID) private var focussedEventID
     @ObservedObject private var uploads = ChatUploadProgress.shared
     @Environment(\.openURL) private var parentOpenURL
-    /// When a link or mention in this message was last tapped: that tap is not a thread tap.
-    @State private var linkTappedAt: Date?
+    /// A tap on a quote, a link or a mention in this message is not a thread tap.
+    @State private var taps = ChatRowTaps()
     /// Where the reaction button is, for its popover (Shim/QuickReactions.swift).
     @State private var reactButtonFrame = CGRect.zero
+    /// The message recognises the swipe, the row moves (Shim/MessageSwipe.swift).
+    @State private var swipe = MessageSwipeLink()
 
     let timelineItem: EventBasedTimelineItemProtocol
     let adjustedDeliveryStatus: TimelineItemDeliveryStatus?
@@ -36,18 +38,18 @@ struct TimelineItemRowStylerView<Content: View>: View {
         return nil
     }
 
-    /// The thread's messages after the root, as the timeline holds them now (sent and sending).
-    private var threadReplies: [TimelineItemIdentifier.UniqueID] {
+    /// The thread's messages after the root, as the timeline holds them now (sent, sending and refused).
+    private var threadReplies: [RoomTimelineItemViewState] {
         guard let threadRootID else { return [] }
-        return context.viewState.timelineState.itemViewStates.compactMap { item in
-            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return nil }
-            if case .state = item.type { return nil }
-            return item.id
+        return context.viewState.timelineState.itemViewStates.filter { item in
+            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return false }
+            if case .state = item.type { return false }
+            return true
         }
     }
 
     private var isFirstThreadReply: Bool {
-        threadRootID != nil && threadReplies.first == timelineItem.id.uniqueID
+        threadRootID != nil && threadReplies.first?.id == timelineItem.id.uniqueID
     }
 
     private var isFocussed: Bool {
@@ -64,6 +66,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
     private var isMessageSelectionActive: Bool { context.viewState.messageSelection.isActive }
 
+    /// Not inside a thread, and not in a conversation of two (ChatConversations).
+    private var opensThreads: Bool { context.viewState.areThreadsEnabled && !context.viewState.timelineKind.isThread }
+
     /// Pictures and videos get rounded corners and a size limit; text uses the full width.
     private var isMedia: Bool {
         timelineItem is ImageRoomTimelineItem || timelineItem is VideoRoomTimelineItem || timelineItem is StickerRoomTimelineItem
@@ -76,6 +81,27 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     @ObservedObject private var headerRoots = ChatHeaderRoots.shared
+    @ObservedObject private var threadRoots = ChatThreadRoots.shared
+
+    /// The thread the server lists under this message (hub#198).
+    private var reportedThread: TimelineItemThreadSummary? {
+        #if DEBUG
+        if ChatThreadRoots.comesLate { return nil }
+        #endif
+        return timelineItem.properties.threadSummary
+    }
+
+    private var listedThread: ChatThreadRoots.Thread? {
+        guard let eventID = timelineItem.id.eventID else { return nil }
+        return threadRoots.thread(roomID: context.viewState.roomID, rootEventID: eventID)
+    }
+
+    /// Tells the list of threads how far back the channel shows messages. Only in the channel as
+    /// it runs on: a place jumped to comes from the server, with its threads.
+    private func askForThreads() {
+        guard context.viewState.timelineKind == .live, context.viewState.areThreadsEnabled, timelineItem.id.eventID != nil else { return }
+        threadRoots.needs(roomID: context.viewState.roomID, since: timelineItem.timestamp)
+    }
 
     /// The start post of a thread whose header the app draws (ChatHeaderRoots): not repeated,
     /// only its reply count under it.
@@ -84,6 +110,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = ChatRowTrace.built += 1
+        #endif
         if isShownInHeader {
             if timelineItem.id.eventID.map(headerRoots.empty.contains) == true {
                 // No replies yet: the screen's empty note under the header says so (#320).
@@ -94,26 +123,43 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         } else {
             row
+                .onAppear(perform: askForThreads)
+                // A reused cell shows another message without appearing again (ios#520).
+                .onChange(of: timelineItem.id.eventID) { askForThreads() }
         }
     }
 
     private var row: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let threadRootID {
+                ChatMissingRepliesLine(place: .init(roomID: context.viewState.roomID, root: threadRootID), eventID: timelineItem.id.eventID)
+            }
             HStack(alignment: .top, spacing: style.metrics.avatarGap) {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 4) {
                     if showsSender { header }
-                    messageWithActions
-                    supplements
+                    swipedMessage
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, style.metrics.page)
             .padding(.top, showsSender ? style.metrics.groupSpacing : style.metrics.messageSpacing)
             .padding(.bottom, 2)
-            // A message shown on request (a search hit) fades in and out once; the first unread
-            // message a room opens on (ChatReadStart) not at all. Element X's lasting green band read as a status (Thorsten).
-            .modifier(ChatFocusFlash(isOn: isFocussed && !(focussedEventID.map(ChatReadStart.shared.isQuiet) ?? false)))
+            // Right: open the thread or quote (swipeActions); left: the message's menu with its
+            // reaction bar (Alex's request). The whole row moves, so the buttons start at the edge of
+            // the message column, as in Apple Mail (hub#210), and never lie over a reaction (hub#240).
+            // MessageSwipe keeps the screen's left edge free for swipe-back.
+            .messageSwipe(swipe, isEnabled: { isSwipeable }, rightActions: { swipeActions }) {
+                CompoundIcon(\.reactionAdd)
+                    .foregroundColor(style.colors.ink2)
+                    .accessibilityHidden(true)
+                    .padding(.trailing, style.metrics.page)
+            } swipedLeft: {
+                context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
+            }
+            // A message the reader jumped to, and each new one, lights up once (ChatJump, ChatVisit).
+            // Element X's lasting green band read as a status.
+            .modifier(ChatJumpFlash(eventID: timelineItem.id.eventID, list: ObjectIdentifier(context)))
 
             if isThreadRoot { threadRootFooter }
         }
@@ -130,6 +176,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // column under a follow-up message does not, so the text wobbled (Philip, 2026-11-18).
             ChatAvatar(sender: timelineItem.sender, size: style.metrics.avatar, mediaProvider: context.mediaProvider)
                 .frame(width: style.metrics.avatar, height: style.metrics.avatar)
+                .activeDot(timelineItem.sender.id, size: style.metrics.avatar, on: style.colors.background)
                 // The picture's top on the name's: the header row is as tall as the react
                 // button (24), so the name sits 3 to 4 pt lower than the row's top (Thorsten,
                 // 2026-12-06: "nicht mit dem Benutzernamen aligned").
@@ -142,7 +189,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
-    /// A long press on a name or avatar: "Kontaktdaten an <Name> senden" with that person (ChatKitContacts);
+    /// A long press on a name or avatar: "Kontaktdaten teilen" with that person (ChatKitContacts);
     /// the rest of the row keeps the message's own long press.
     private var shareContactGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.5).onEnded { _ in
@@ -165,6 +212,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .foregroundStyle(isBot ? style.colors.bot : style.colors.ink)
                 .lineLimit(1)
                 .accessibilityHidden(true) // read by the accessibility modifier below
+                .activeWord(timelineItem.sender.id, name: UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                 #if DEBUG
                 // For UI tests (ThreadHeaderUITests): where the name starts, to line the text up with it.
                 .overlay {
@@ -191,7 +239,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                     .accessibilityIdentifier("slack-channel")
             }
             Spacer(minLength: 8)
-            // A visible way to react (testers: reactions were "mega versteckt" behind the long
+            // A visible way to react (testers did not find reactions behind the long
             // press, which stays); next to existing reactions Element X has its own + button.
             // It offers the web's quick reactions first, 👍 👀 🙌, and the full picker behind
             // "Reaktion hinzufügen" (Shim/QuickReactions.swift).
@@ -218,7 +266,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // Reply in thread, as the web's hover bar: next to the reaction button, on the
             // sender's first message (architecture.md, "Threads work as in Slack"). It opens the
             // thread with the keyboard up; a tap on the message opens it to read.
-            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, !context.viewState.timelineKind.isThread {
+            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, opensThreads {
                 Button {
                     if let eventID = timelineItem.id.eventID { ChatReplyRequests.shared.rootEventID = eventID }
                     context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -235,13 +283,27 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
+    private var isSwipeable: Bool { !isMessageSelectionActive && timelineItem.canBeRepliedTo }
+
+    /// The message with what hangs under it, its reactions and its thread's card: a swipe starts on each.
+    private var swipedMessage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            messageWithActions
+            supplements
+        }
+        .messageSwipePan(swipe, isEnabled: { isSwipeable })
+    }
+
     private var messageWithActions: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let replyDetails = timelineItem.properties.replyDetails {
                 TimelineReplyView(placement: .timeline, timelineItemReplyDetails: replyDetails)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("row-quote")
-                    .onTapGesture { context.send(viewAction: .focusOnEventID(replyDetails.eventID)) }
+                    .onTapGesture {
+                        taps.linkTapped() // a jump to the quoted message, not this one's thread too
+                        context.send(viewAction: .focusOnEventID(replyDetails.eventID))
+                    }
             }
             if isMedia {
                 content()
@@ -268,8 +330,11 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         }
         .contentShape(Rectangle())
-        .timelineItemAccessibility(timelineItem) {
+        .modifier(ChatRowAccessibility(timelineItem: timelineItem) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
+        })
+        .accessibilityActions {
+            ForEach(swipeActions) { Button($0.title, action: $0.run) }
         }
         .onTapGesture { } // keeps the long press working, as in Element X's bubble view
         // A tap on a message opens its thread, as in Slack, also to start one; inside a thread it
@@ -277,40 +342,47 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // alongside it; a link or mention it opened (through openURL, recorded here) wins.
         // Pictures and videos keep their own tap (the preview).
         .environment(\.openURL, OpenURLAction { url in
-            linkTappedAt = .now
+            taps.linkTapped()
             parentOpenURL(url)
+            taps.linkOpened()
             return .handled
         })
+        .environment(\.chatRowTapTaken) { taps.linkTapped() }
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
-        // Right: answer in the thread; left: the message's menu with its reaction bar (Alex's
-        // request). Inside a thread the right swipe does nothing at all, no icon either (Philip,
-        // 2026-11-18). MessageSwipe keeps the screen's left edge free for swipe-back.
-        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      allowsRight: { !context.viewState.timelineKind.isThread }) {
-            CompoundIcon(\.threads)
-                .foregroundColor(style.colors.accent)
-                .accessibilityHidden(true)
-        } trailing: {
-            CompoundIcon(\.reactionAdd)
-                .foregroundColor(style.colors.ink2)
-                .accessibilityHidden(true)
-        } swipedRight: {
-            guard !context.viewState.timelineKind.isThread else { return }
-            context.send(viewAction: .displayThread(itemID: timelineItem.id))
-        } swipedLeft: {
-            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
+    }
+
+    /// The right swipe's buttons and VoiceOver's actions (hub#145, Thorsten 2026-12-22); the first
+    /// is the full swipe's: the thread, or inside a thread the quote. "Zitieren" is the menu's
+    /// "Mit Zitat antworten", offered where the menu offers it (TimelineItemMenuActionProvider).
+    private var swipeActions: [MessageSwipeAction] {
+        guard timelineItem.canBeRepliedTo, !isMessageSelectionActive else { return [] }
+        var actions: [MessageSwipeAction] = []
+        if opensThreads {
+            actions.append(MessageSwipeAction(id: "message.swipe.thread", title: ChatKitStrings.openThread, icon: \.threads,
+                                              color: style.colors.accent, width: 92) {
+                context.send(viewAction: .displayThread(itemID: timelineItem.id))
+            })
         }
+        if context.viewState.canCurrentUserSendMessage, !timelineItem.hasFailedToSend {
+            actions.append(MessageSwipeAction(id: "message.swipe.quote", title: ChatKitStrings.quote, icon: \.reply,
+                                              color: style.colors.send, width: 68) {
+                context.send(viewAction: .handleTimelineItemMenuAction(itemID: timelineItem.id, action: .reply(isThread: false)))
+            })
+        }
+        return actions
     }
 
     private func openThreadUnlessLink() {
-        guard !context.viewState.timelineKind.isThread, !isMessageSelectionActive,
+        guard opensThreads, !isMessageSelectionActive,
               timelineItem.canBeRepliedTo else { return }
         // The text view reports a link on touch-up too; give it a moment to do so.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if let linkTappedAt, Date.now.timeIntervalSince(linkTappedAt) < 0.6 { return }
+        let tapped = ContinuousClock.now
+        Task {
+            try? await Task.sleep(for: ChatRowTaps.wait)
+            guard taps.opensThread(tappedAt: tapped) else { return }
             context.send(viewAction: .displayThread(itemID: timelineItem.id))
         }
     }
@@ -329,31 +401,50 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // thread's newest reply (.notLoaded, .loading, .error): the card then takes the count and
         // the repliers from the server. Before, only .loaded showed one, and a thread whose
         // replies came hours later had no card at all in the channel (#bugs, 2026-12-06).
-        if context.viewState.areThreadsEnabled,
-           !context.viewState.timelineKind.isThread,
-           let summary = timelineItem.properties.threadSummary {
-            ChatThreadSummary(roomID: context.viewState.roomID,
-                              rootEventID: timelineItem.id.eventID ?? "",
-                              latestSender: summary.latestSender,
-                              numberOfReplies: summary.numberOfReplies,
-                              mediaProvider: context.mediaProvider) {
-                context.send(viewAction: .displayThread(itemID: timelineItem.id))
+        // A message from the device's store often comes without its thread: the server's list says
+        // it then (ChatThreadRoots, hub#198). A deleted message keeps its card while others' replies are left.
+        if context.viewState.areThreadsEnabled, !context.viewState.timelineKind.isThread {
+            let summary = reportedThread
+            let listed = listedThread
+            if summary != nil || listed != nil {
+                ChatThreadSummary(roomID: context.viewState.roomID,
+                                  rootEventID: timelineItem.id.eventID ?? "",
+                                  starter: timelineItem.sender,
+                                  latestSender: summary?.latestSender,
+                                  numberOfReplies: summary?.numberOfReplies ?? 0,
+                                  isReported: summary != nil,
+                                  listed: listed,
+                                  listedRepliers: listed.map { $0.repliers.map(sender) } ?? [],
+                                  mediaProvider: context.mediaProvider) {
+                    context.send(viewAction: .displayThread(itemID: timelineItem.id))
+                }
             }
         }
 
-        // Sending, failed and read receipts on your last message, as Element X shows them.
-        if timelineItem.isOutgoing {
+        // Refused by the server: the mark and the way to send it again (ChatSendFailure).
+        // Else sending and read receipts on your last message, as Element X shows them.
+        if timelineItem.isOutgoing, ChatSendFailure.isRefused(adjustedDeliveryStatus) {
+            ChatSendFailedMark { context.send(viewAction: .itemSendInfoTapped(itemID: timelineItem.id)) }
+                .disabled(isMessageSelectionActive)
+        } else if timelineItem.isOutgoing {
             TimelineItemStatusView(timelineItem: timelineItem, adjustedDeliveryStatus: adjustedDeliveryStatus)
                 .environmentObject(context)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
+    /// A member by ID, as the room knows them.
+    private func sender(_ userID: String) -> TimelineItemSender {
+        if ChatKitDeletedAccounts.isDeleted(userID) { return TimelineItemSender(id: userID, displayName: ChatKitDeletedAccounts.anonName) }
+        let member = context.viewState.members[userID]
+        return TimelineItemSender(id: userID, displayName: member?.displayName, avatarURL: member?.avatarURL)
+    }
+
     private var threadRootFooter: some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(style.colors.line).frame(height: 1).padding(.top, 12)
             ThreadRootCount(roomID: context.viewState.roomID, rootEventID: threadRootID ?? "",
-                            loaded: threadReplies.count)
+                            loaded: ChatSendFailure.count(threadReplies.map(\.type)))
                 .font(style.fonts.dayDivider)
                 .foregroundStyle(style.colors.ink3)
                 .padding(.horizontal, style.metrics.page)
@@ -424,6 +515,8 @@ struct ThreadRootCount: View {
     var body: some View {
         Text(ChatKitStrings.replies(max(loaded, activity.thread(roomID: roomID, rootEventID: rootEventID)?.serverReplies ?? 0)))
             .onAppear { activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: -1) }
+            // A reused cell shows another thread without appearing again (ios#520).
+            .onChange(of: rootEventID) { activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: -1) }
     }
 }
 
@@ -437,25 +530,44 @@ struct ThreadRootCount: View {
 struct ChatThreadSummary: View {
     let roomID: String
     let rootEventID: String
+    /// Who wrote the start post (ChatThreadFaces).
+    let starter: TimelineItemSender
     /// The newest reply's sender, when the SDK has it loaded.
     let latestSender: TimelineItemSender?
     /// The timeline's count; 0 while the SDK has not loaded the thread.
     let numberOfReplies: Int
+    /// The SDK reports the thread. Else only the server's list does (`listed`), which names the newest
+    /// replier alone: the card asks for the others once it has stood on screen for a moment, and the
+    /// device keeps the answer until the count changes. A channel can show many of them.
+    let isReported: Bool
+    /// The thread in the server's list (ChatThreadRoots), and its repliers.
+    let listed: ChatThreadRoots.Thread?
+    let listedRepliers: [TimelineItemSender]
     let mediaProvider: MediaProviderProtocol?
     let action: () -> Void
 
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var names = ChatKitThreadNames.shared
+    @ObservedObject private var news = ChatNewsStore.shared
+    @ObservedObject private var steps = ChatSteps.shared
+    @ObservedObject private var blocked = ChatKitBlocked.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
     @Environment(\.chatKitWide) private var wide
 
+    private var step: ChatSteps.ThreadStep? { steps.thread(roomID: roomID, root: rootEventID) }
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
     /// The server's count once fetched; the timeline's summary and the thread list can be off.
-    private var count: Int { ChatThreadCount.replies(server: thread?.serverReplies, timeline: numberOfReplies, repliers: thread?.repliers.count ?? 0) }
-    private var isUnread: Bool { activity.isUnread(roomID: roomID, rootEventID: rootEventID) }
+    private var count: Int { ChatThreadCount.replies(server: thread?.serverReplies, timeline: numberOfReplies, listed: listed?.count, repliers: thread?.repliers.count ?? 0) }
+    private var mark: ChatNews.Mark {
+        news.mark(roomID: roomID, root: rootEventID)
+            ?? (activity.isUnread(roomID: roomID, rootEventID: rootEventID) ? .dot : .none)
+    }
+    private var lastReply: Date? { thread?.lastReply ?? listed?.last }
     private var repliers: [TimelineItemSender] {
         let known = thread?.repliers ?? []
-        return Array((known.isEmpty ? (latestSender.map { [$0] } ?? []) : known).prefix(3))
+        // The SDK's thread list knows only the last one; the server's list may know more.
+        let all = known.count > 1 || listedRepliers.isEmpty ? (known.isEmpty ? (latestSender.map { [$0] } ?? []) : known) : listedRepliers
+        return ChatThreadFaces.shown(all, starter: starter, blocked: blocked.ids)
     }
     /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
@@ -464,6 +576,7 @@ struct ChatThreadSummary: View {
     private var hasThread: Bool {
         ChatThreadCount.hasThread(server: thread?.serverReplies, timeline: numberOfReplies,
                                   repliers: thread?.repliers.count ?? 0, latestReplyKnown: latestSender != nil)
+            && (isReported || thread?.serverReplies != 0)
     }
 
     var body: some View {
@@ -484,8 +597,8 @@ struct ChatThreadSummary: View {
         // The thread card (ChatThreadCard, design A2 2026-12-06): name and footer; without a
         // name one line, since the start post above is the content.
         Button(action: action) {
-            ChatThreadCard(density: .inline, time: thread?.lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
-                           count: count, countText: countText, isUnread: isUnread) {
+            ChatThreadCard(density: .inline, time: lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
+                           count: count, countText: countText, mark: mark, step: step?.step) {
                 ForEach(repliers, id: \.id) { sender in
                     ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                         .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
@@ -493,19 +606,53 @@ struct ChatThreadSummary: View {
             }
         }
         .buttonStyle(.plain)
+        // The thread's step. A muted room's threads are not in "Threads", so here and in the open
+        // thread is where one is let back in (concept "Punkt, Zahl, Stumm", 2026-12-24).
+        .contextMenu {
+            if steps.actions != nil {
+                ChatStepPicker(thread: step) { steps.choose($0, roomID: roomID, root: rootEventID) }
+            }
+        }
         .padding(.top, 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .accessibilityActions {
+            if steps.actions != nil, let current = step?.step {
+                ForEach(ChatStep.swipeOrder(from: current), id: \.self) { choice in
+                    Button(choice.title) { steps.choose(choice, roomID: roomID, root: rootEventID) }
+                }
+            }
+        }
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("thread-row")
-        .onAppear {
-            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
-            names.load?(roomID, rootEventID)
+        .onAppear(perform: load)
+        // A new reply, or a reused cell that shows another thread without appearing again (ios#520).
+        .onChange(of: numberOfReplies) { load() }
+        .onChange(of: rootEventID) { load() }
+        // The first reply since the app started: the SDK knows the thread from here on.
+        .onChange(of: isReported) { load() }
+        // Blocked or unblocked, here or on another device: the server's answer is another one.
+        .onChange(of: blocked.ids) { load() }
+        // By the thread too: a reused cell can show another one with the same count.
+        .task(id: listedToAsk.map { [rootEventID, "\($0)"] }) {
+            guard let count = listedToAsk else { return }
+            // Not for the cards a fling runs past.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: count)
         }
-        .onChange(of: numberOfReplies) {
-            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
-            names.load?(roomID, rootEventID)
-        }
+    }
+
+    /// The count to ask the repliers for, of a thread only the server's list knows.
+    private var listedToAsk: Int? {
+        guard !isReported, let listed, listed.lacksRepliers else { return nil }
+        return listed.count
+    }
+
+    private func load() {
+        guard isReported else { return }
+        activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
+        names.load?(roomID, rootEventID)
     }
 
     /// "4 Antworten"; while the SDK has not loaded the thread and the server has not answered
@@ -514,12 +661,14 @@ struct ChatThreadSummary: View {
         count == 0 && latestSender == nil && thread?.serverReplies == nil ? ChatKitStrings.repliesUnknown : ChatKitStrings.replies(count)
     }
 
-    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, ungelesen, Letzte Antwort vor 5 Min."
+    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, mit Alex und Bea, neu, Letzte Antwort vor 5 Min."
     private var accessibilityText: String {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]
-        if isUnread { parts.append(ChatKitStrings.unread) }
-        if let last = thread?.lastReply { parts.append(ChatKitStrings.lastReply(last)) }
+        if let names = ChatThreadFaces.spoken(repliers) { parts.append(names) }
+        if let spoken = mark.spoken { parts.append(spoken) }
+        if let spoken = ChatStepSign.spoken(step?.step, throughRoom: step?.throughRoom == true) { parts.append(spoken) }
+        if let last = lastReply { parts.append(ChatKitStrings.lastReply(last)) }
         return parts.joined(separator: ", ")
     }
 }
@@ -543,26 +692,6 @@ enum ChatTimeLabel {
         let label = formatter.string(from: date)
         cache[key] = label
         return label
-    }
-}
-
-/// A brief tint on a message the reader was sent to (a search hit, a link to a reply, the first
-/// new reply of a thread opened from "Für dich", issue 240): the soft teal, fading out over
-/// about a second and a half. Reduce Motion keeps it; a fade is no motion.
-struct ChatFocusFlash: ViewModifier {
-    let isOn: Bool
-    @State private var visible = false
-
-    func body(content: Content) -> some View {
-        content
-            .background(ChatKitStyle.current.colors.accentSoft.opacity(visible ? 1 : 0))
-            .onAppear { if isOn { flash() } }
-            .onChange(of: isOn) { _, on in if on { flash() } }
-    }
-
-    private func flash() {
-        visible = true
-        withAnimation(.easeOut(duration: 1.2).delay(0.3)) { visible = false }
     }
 }
 

@@ -49,17 +49,18 @@ final class MentionsModel: ObservableObject {
         var conversationRoot: String? { threadRoot ?? (isArticle ? id : nil) }
     }
 
-    /// What Für dich shows: the server's list without the people this account blocked.
+    /// What Für dich shows: the server's list without the people this account blocked, and without
+    /// what no longer counts since a place is off Folgen (ForYouSteps).
     @Published private(set) var items: [Mention] = []
     @Published private(set) var hasLoaded = false
     /// **Blocked people's notifications are hidden, older ones too** (ios#492, App Review 1.2).
     /// Matrix's ignore list stops new messages from them, but `GET /notifications` still lists
     /// what arrived before the block, and the server's counts still hold its unread ones. The
-    /// list leaves them out at once (`blockedChanged`, from SessionModeration), and their unread
+    /// list leaves them out at once (`blockedChanged`, from BlockedPeople), and their unread
     /// ones come off the server's count (`hiddenUnread`, ForYouBadge).
     private(set) var hiddenUnread: [Mention] = []
     private var all: [Mention] = []
-    private var blocked: Set<String> = []
+    @Published private(set) var blocked: Set<String> = []
     /// Für dich's number: its unread notifications, in messages (= its tab badge = the app icon).
     var unreadCount: Int { items.filter(\.unread).count }
 
@@ -67,6 +68,8 @@ final class MentionsModel: ObservableObject {
     private var names: [String: String] = [:]
     private var watch: AnyCancellable?
     private var readWatch: AnyCancellable?
+    private var conversationWatch: AnyCancellable?
+    private var blockedWatch: AnyCancellable?
     private var loading: Task<Void, Never>?
     private let log = Logger(subsystem: Brand.bundleID, category: "mentions")
 
@@ -76,31 +79,37 @@ final class MentionsModel: ObservableObject {
         // Only when a room's unread counts move: a new message or a read receipt, not every
         // room-list update (perf review, 2026-11-16).
         watch = session.rooms.$rooms
-            .map { rooms in rooms.map { "\($0.id):\($0.unreadMessages):\($0.sdkMentions)" } }
+            .map { rooms in rooms.map { "\($0.id):\($0.sdkUnread):\($0.sdkMentions)" } }
             .removeDuplicates()
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.reload() }
+        // A room is known as a conversation of two: its entries were left out until now (hub#234).
+        conversationWatch = session.directMessages.$conversationIDs.dropFirst().removeDuplicates()
+            .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.reload() }
         // A receipt from anywhere, this device's at once: read or not follows without a reload
         // (ios#412; before, every receipt reloaded the list 1 s and 3 s later).
         readWatch = ReadState.shared.$revision.dropFirst().removeDuplicates()
             .sink { [weak self] _ in self?.applyReadState() }
+        // The app's one list of blocked people, from here or another device (ios#609).
+        blockedWatch = session.blocked.$ids.dropFirst().removeDuplicates()
+            .sink { [weak self] ids in self?.blockedChanged(ids) }
+        blocked = session.blocked.ids
         reload()
     }
 
-    /// "Alle gelesen": every notification Für dich shows (Thorsten, 2026-11-17: in build 133 it
-    /// did nothing for thread replies). Receipts for exactly what the list shows, under "read up to here": per thread a threaded
-    /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
-    /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
-    func markAllRead() async {
-        await markRead(items.filter(\.unread))
-    }
-
-    /// The same for some of them: one entry's "Als gelesen markieren" in Für dich.
-    func markRead(_ mentions: [Mention]) async {
-        guard let session else { return }
+    /// Reads these notifications: all that Für dich shows ("Alle gelesen", ForYouModel.unread;
+    /// Thorsten, 2026-11-17: in build 133 it did nothing for thread replies) or one entry's. Under
+    /// "read up to here": per thread a threaded receipt on its newest unread mention, per room's own
+    /// timeline a "main" one on its newest unread mention, as the web chat sends them. Failures are
+    /// said, and the list reloads.
+    /// - Returns: whether every receipt went out.
+    @discardableResult
+    func markRead(_ mentions: [Mention]) async -> Bool {
+        guard let session else { return true }
         let unread = mentions.filter(\.unread)
-        guard !unread.isEmpty else { return }
-        let receipts = Self.receipts(for: unread)
+        guard !unread.isEmpty else { return true }
+        let receipts = Self.receipts(for: unread, isConversation: SharedStorage.conversations.contains, isPrivate: { ReceiptRule.isPrivate($0) })
         // Read here at once (ReadState); a receipt the server did not take is put back.
         let state = ReadState.shared
         let sent = receipts.map { state.sending(roomID: $0.roomID, root: $0.root, upTo: $0.upTo) }
@@ -119,6 +128,7 @@ final class MentionsModel: ObservableObject {
             session.router.notice = "Nicht alles ließ sich als gelesen markieren. Versuch es gleich noch einmal."
             log.error("mark all read: \(failed.count, privacy: .public) of \(receipts.count, privacy: .public) receipts failed")
         }
+        return failed.isEmpty
     }
 
     struct Receipt: Equatable {
@@ -132,9 +142,11 @@ final class MentionsModel: ObservableObject {
     }
 
     /// The receipts that mark these mentions read: newest per thread, newest per room timeline.
-    nonisolated static func receipts(for mentions: [Mention]) -> [Receipt] {
+    /// In a conversation of two a private one for all of it, by the rule of every other way (ReceiptRule).
+    nonisolated static func receipts(for mentions: [Mention], isConversation: (String) -> Bool = { _ in false },
+                                     isPrivate: (String) -> Bool = { _ in false }) -> [Receipt] {
         func path(_ room: String, _ event: String) -> String? {
-            "/_matrix/client/v3/rooms/\(MatrixREST.segment(room))/receipt/m.read/\(MatrixREST.segment(event))"
+            "/_matrix/client/v3/rooms/\(MatrixREST.segment(room))/receipt/\(isPrivate(room) || isConversation(room) ? "m.read.private" : "m.read")/\(MatrixREST.segment(event))"
         }
         func body(_ thread: String?) -> Data {
             (try? JSONSerialization.data(withJSONObject: thread.map { ["thread_id": $0] } ?? [:])) ?? Data("{}".utf8)
@@ -148,7 +160,7 @@ final class MentionsModel: ObservableObject {
         var result: [Receipt] = []
         for (_, mention) in newest.sorted(by: { $0.key < $1.key }) {
             guard let path = path(mention.roomID, mention.id) else { continue }
-            result.append(Receipt(path: path, body: body(mention.threadRoot ?? "main"), roomID: mention.roomID,
+            result.append(Receipt(path: path, body: body(isConversation(mention.roomID) ? nil : mention.threadRoot ?? "main"), roomID: mention.roomID,
                                   root: mention.threadRoot, upTo: mention.date))
         }
         return result
@@ -187,17 +199,22 @@ final class MentionsModel: ObservableObject {
         publish()
     }
 
-    /// A block set or lifted on this device: the list follows at once, then the server's list.
-    func blockedChanged(_ userID: String, blocked isBlocked: Bool) {
-        if isBlocked { blocked.insert(userID) } else { blocked.remove(userID) }
+    /// A block set or lifted, here or on another device: the list follows at once, then the
+    /// server's list.
+    private func blockedChanged(_ ids: Set<String>) {
+        guard ids != blocked else { return }
+        blocked = ids
         publish()
         reload()
     }
 
+    /// A step changed: what the list leaves out follows, without asking the server.
+    func stepsChanged() { publish() }
+
     /// `items` and `hiddenUnread` from the whole list; `hiddenUnread` first, since the badge
     /// reads it when `items` changes.
     private func publish() {
-        let split = Self.split(all, blocked: blocked)
+        let split = Self.split(session?.forYouSteps.listed(all) ?? all, blocked: blocked)
         hiddenUnread = split.hiddenUnread
         if split.shown != items { items = split.shown }
     }
@@ -220,6 +237,20 @@ final class MentionsModel: ObservableObject {
 
     private func load() async {
         guard let session else { return }
+        // Where a notification belongs depends on the Blog room and #one (`mention(from:)`).
+        await session.waitForRooms()
+        guard !Task.isCancelled, !session.stopped else { return }
+        // No answer yet is not "Alles gelesen": the first load is asked again until the server
+        // answers (ios#578). A later one that fails keeps the list there is.
+        await session.askUntilAnswered(longest: .seconds(15)) { [weak self] in
+            guard let self else { return true }
+            return await loadOnce(session) || hasLoaded
+        }
+    }
+
+    /// False when the server did not answer, or could not.
+    private func loadOnce(_ session: ChatSession) async -> Bool {
+        async let blockedIsKnown: Void = session.knowBlocked()
         do {
             var result: [Mention] = []
             var from: String?
@@ -235,20 +266,22 @@ final class MentionsModel: ObservableObject {
                 }
                 fresh = await withReadState(fresh)
                 result += fresh
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return true }
                 from = page.nextToken
                 if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
-            // The ignore list from the SDK's account data, read with every load so a block set on
-            // another device shows here too; unreadable, the last one stays.
-            if let ignored = try? await session.client.ignoredUsers() { blocked = Set(ignored) }
-            guard !Task.isCancelled else { return }
+            await blockedIsKnown
+            guard !Task.isCancelled else { return true }
             all = result
             publish()
             hasLoaded = true
+            return true
         } catch {
-            if !Task.isCancelled { log.error("mentions failed: \(error.localizedDescription, privacy: .public)") }
-            hasLoaded = true
+            guard !Task.isCancelled else { return true }
+            log.error("mentions failed: \(error.localizedDescription, privacy: .public)")
+            // A refusal will not become an answer.
+            if let status = MatrixREST.status(of: error), (400..<500).contains(status), status != 429 { hasLoaded = true }
+            return false
         }
     }
 
@@ -272,10 +305,13 @@ final class MentionsModel: ObservableObject {
                                   sender: event.sender, me: session.userID),
               let raw = event.content?.body ?? event.content?.article?.title else { return nil }
         // Any client's message as plain text, mentions as "@Name" (PushText, the one preview helper).
-        let body = PushText.plain(body: raw, formattedBody: event.content?.formattedBody)
-        // No direct messages in this app (Thorsten, 2026-11-16): a mention in one stays out.
-        if session.rooms.rooms.first(where: { $0.id == entry.roomId })?.isDirect == true { return nil }
-        let thread = event.content?.relatesTo?.relType == "m.thread" ? event.content?.relatesTo?.eventId : nil
+        let body = PushText.accepted(raw) ?? PushText.plain(body: raw, formattedBody: event.content?.formattedBody)
+        // Of the rooms of two only the ones a request opened (hub#234); any other direct room, made
+        // in Element, stays out (Thorsten, 2026-11-16).
+        let isConversation = session.directMessages.isConversation(entry.roomId)
+        if !isConversation, session.rooms.rooms.first(where: { $0.id == entry.roomId })?.isDirect == true { return nil }
+        // A conversation has no threads: a reply in one, sent from Element, is a message like any other.
+        let thread = !isConversation && event.content?.relatesTo?.relType == "m.thread" ? event.content?.relatesTo?.eventId : nil
         let place: Mention.Place
         var isArticle = false
         if entry.roomId == session.blogRoomID {
@@ -438,10 +474,9 @@ final class NotificationPrefs: ObservableObject {
     @Published private(set) var mentions = true
     /// Each #one room's push mode; "Nur Erwähnungen" unless someone chose otherwise.
     @Published private(set) var roomModes: [String: ChannelMode] = [:]
-    /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418).
-    @Published private(set) var followedThreads: Set<String> = [] {
-        didSet { for screens in ChatScreens.all { screens.setFollowedThreads(followedThreads) } }
-    }
+    /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418). Nil
+    /// until the rules are read: the menus then grey the entry out (hub#197).
+    @Published private(set) var followedThreads: Set<String>?
     @Published private(set) var hasLoaded = false
 
     /// An override rule: in the Blog room, an event that carries an article (only the bot posts
@@ -459,24 +494,55 @@ final class NotificationPrefs: ObservableObject {
     /// the choice counts over what is read.
     private var confirmed: [String: (mode: ChannelMode, at: Date)] = [:]
     /// The same for the thread switches, by `roomID|rootEventID`.
-    private var confirmedThreads: [String: (on: Bool, at: Date)] = [:]
+    private var confirmedThreads: [String: ThreadChoice] = [:]
+    /// Reads of the rules, numbered as they start: an answer that comes after a later read's is old.
+    private var readsStarted = 0
+    private var readTaken = 0
+    /// Kept for its delegate: it says when the account's rules change, on another device too.
+    private var settings: NotificationSettings?
+    private var blogWatch: AnyCancellable?
 
     func attach(to session: ChatSession) {
         self.session = session
-        // The views turn a thread's notifications on and off through the session
-        // (ChatHost.followThread, ios#401).
-        Task { await load() }
+        let first = Task {
+            let settings = await session.client.getNotificationSettings()
+            settings.setDelegate(delegate: PushRulesObserver { [weak self] in
+                Task { @MainActor in await self?.readThreads() }
+            })
+            self.settings = settings
+            await loadUntilAnswered()
+        }
+        // At a first sign-in the Blog room comes later (ios#578): its rules are set then. After the
+        // first load, whose older answers must not count over these.
+        let known = session.blogRoomID
+        blogWatch = session.$blogRoomID.removeDuplicates()
+            .filter { $0 != nil && $0 != known }
+            .sink { [weak self] _ in
+                Task {
+                    await first.value
+                    await self?.loadUntilAnswered()
+                }
+            }
     }
 
-    func load() async {
+    /// Again until the server has given the rules: until then the switches are grey, not wrong
+    /// (ios#578).
+    /// The defaults of a new account are written the same way (ios#607): one failed write left
+    /// every message ringing until the next start.
+    private func loadUntilAnswered() async {
         guard let session else { return }
+        await session.askUntilAnswered(longest: .seconds(15)) { [weak self] in await self?.load() ?? true }
+    }
+
+    /// False when the rules were not read, or a default of the account could not be written and
+    /// the server did not refuse it.
+    @discardableResult
+    func load() async -> Bool {
+        guard let session else { return false }
+        var hasRules = false
+        var defaultsSet = true
         let settings = await session.client.getNotificationSettings()
         if let blog = session.blogRoomID {
-            // Every reply in the Blog room would ring otherwise.
-            if let current = try? await settings.getRoomNotificationSettings(roomId: blog, isEncrypted: false, isOneToOne: false),
-               current.isDefault {
-                try? await settings.setRoomNotificationMode(roomId: blog, mode: .mentionsAndKeywordsOnly)
-            }
             // New articles ring by default, once; after that the switch decides.
             // Builds up to 72 kept one flag for the device; it counts for the account signed in now,
             // so a switch someone turned off stays off.
@@ -485,29 +551,63 @@ final class NotificationPrefs: ObservableObject {
                 UserDefaults.standard.removeObject(forKey: "articleRuleSeeded")
             }
             if !UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID)) {
-                if (try? await putArticleRule(blogRoomID: blog, session: session)) != nil {
+                do {
+                    try await putArticleRule(blogRoomID: blog, session: session)
                     UserDefaults.standard.set(true, forKey: Self.articleRuleSeeded(session.userID))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
                 }
             }
         }
         // Push only for @mentions of me (replies to me carry one) and new articles; every other
-        // message is silent and counts towards the badge (testers: "Pusht die ganze Zeit").
+        // message is silent and counts towards the badge (for testers it rang all the time).
         // One account rule, as the server session advised: the default underride for messages
         // goes off, so rooms added later need nothing; a room set to "Alle" gets its own rule.
         // Once per account, marked in its account data (de.iphoneblog.push_defaults), so a choice
         // made later, here or in the web app, is never overwritten.
+        // Only a "not found" is a new account (PushDefaults.Read).
         do {
-            let marker = "/_matrix/client/v3/user/\(MatrixREST.segment(session.userID))/account_data/de.iphoneblog.push_defaults"
-            if (try? await session.api("GET", marker)) == nil,
-               (try? await session.api("PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
-                                       body: Data(#"{"enabled":false}"#.utf8))) != nil {
-                _ = try? await session.api("PUT", marker, body: Data(#"{"messages_quiet":true}"#.utf8))
+            let marker = PushDefaults.path(userID: session.userID)
+            switch await PushDefaults.read({ try await session.api("GET", marker) }) {
+            case .missing:
+                do {
+                    _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
+                                              body: Data(#"{"enabled":false}"#.utf8))
+                    _ = try await session.api("PUT", marker, body: PushDefaults.body([:], adding: "messages_quiet"))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
+                }
+            case .unknown: defaultsSet = false
+            case .present: break
             }
         }
-        newArticles = (try? await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)")) != nil
+        // Without the Blog room a new account has no rule yet, and gets one with the room: on, as
+        // it will be (the switch is grey until then).
+        let comesLater = session.blogRoomID == nil && !UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID))
+        do {
+            _ = try await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)")
+            newArticles = true
+        } catch where MatrixREST.status(of: error) == 404 {
+            newArticles = comesLater
+        } catch {
+            // No answer: the switch stays as it was.
+        }
         mentions = (try? await settings.isUserMentionEnabled()) ?? true
+        let number = nextRead()
         if let data = try? await session.api("GET", "/_matrix/client/v3/pushrules/"),
            let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] {
+            hasRules = true
+            takeThreads(rules: rules, read: number)
+            // Every reply in the Blog room would ring otherwise. Before `roomModes`, whose change makes
+            // StepsModel read again and give the followed discussions their overrides (ios#567).
+            if let blog = session.blogRoomID,
+               let silence = StepRules.silenceBlog(blog, rules: StepRules.rules(fromGlobal: rules)) {
+                do {
+                    _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/\(silence.path)", body: Data(StepRules.silent.utf8))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
+                }
+            }
             // The rooms the rows show (the #one list), and the channels the space gave: the
             // list and the space come from different calls, and a row whose room was not read
             // showed "Nur Erwähnungen" whatever its rule.
@@ -535,11 +635,14 @@ final class NotificationPrefs: ObservableObject {
             }
             confirmed = confirmed.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
             roomModes = Self.merge(read: read.modes, confirmed: confirmed.mapValues(\.mode))
-            confirmedThreads = confirmedThreads.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
-            followedThreads = Self.merge(followed: Self.followedThreads(rules: rules),
-                                         confirmed: confirmedThreads.mapValues(\.on))
         }
-        hasLoaded = true
+        if hasRules { hasLoaded = true }
+        return hasRules && defaultsSet
+    }
+
+    /// The server answered a write with a refusal it would give again (ios#607).
+    nonisolated static func refused(_ error: Error) -> Bool {
+        MatrixREST.status(of: error).map(ChatSession.answered(status:)) ?? ChatSession.isRefusal(error)
     }
 
     /// How long a choice the server took counts over the rules read back.
@@ -649,7 +752,7 @@ final class NotificationPrefs: ObservableObject {
 
     // MARK: Per thread (ios#418)
     //
-    // "Mitteilungen für diesen Thread": every reply in the thread is a notification. The web
+    // A thread's notifications switched on: every reply in the thread is a notification. The web
     // writes the same rule (chat-web#128). An underride, not an override: a user's override runs
     // before the server's own, so it took the highlight off a mention in the thread (checked on
     // Synapse 1.165, 2026-12-15); after them, a mention keeps it, and reactions, edits and notices
@@ -705,15 +808,56 @@ final class NotificationPrefs: ObservableObject {
         return shown
     }
 
-    func isFollowing(roomID: String, rootEventID: String) -> Bool {
-        followedThreads.contains(Self.threadKey(roomID, rootEventID))
+    /// A thread's switch as chosen here. It counts over what is read (a read right after a change
+    /// can miss it) for a minute, and no longer than until a read shows it: from then on a change
+    /// on another device counts at once (hub#197).
+    struct ThreadChoice: Equatable {
+        var on: Bool
+        var at: Date
+        /// The server took it.
+        var taken = false
+    }
+
+    nonisolated static func pending(_ choices: [String: ThreadChoice], read: Set<String>, now: Date = .now) -> [String: ThreadChoice] {
+        choices.filter { key, choice in
+            now.timeIntervalSince(choice.at) < confirmedFor && !(choice.taken && read.contains(key) == choice.on)
+        }
+    }
+
+    private func nextRead() -> Int {
+        readsStarted += 1
+        return readsStarted
+    }
+
+    private func takeThreads(rules: [String: Any], read number: Int) {
+        guard number > readTaken else { return }
+        readTaken = number
+        let read = Self.followedThreads(rules: rules)
+        confirmedThreads = Self.pending(confirmedThreads, read: read)
+        followedThreads = Self.merge(followed: read, confirmed: confirmedThreads.mapValues(\.on))
+    }
+
+    /// Reads the thread switches alone, nothing written: a thread opens, the app comes to the
+    /// front, or the rules changed, here or on another device (hub#197).
+    func readThreads() async {
+        guard let session else { return }
+        let number = nextRead()
+        guard let data = try? await session.api("GET", "/_matrix/client/v3/pushrules/"),
+              let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] else { return }
+        takeThreads(rules: rules, read: number)
+    }
+
+    /// Nil while the rules are not read yet.
+    func isFollowing(roomID: String, rootEventID: String) -> Bool? {
+        followedThreads?.contains(Self.threadKey(roomID, rootEventID))
     }
 
     func setFollowing(_ on: Bool, roomID: String, rootEventID: String) {
-        guard let session else { return }
+        guard let session, var followed = followedThreads else { return }
         let key = Self.threadKey(roomID, rootEventID)
-        if on { followedThreads.insert(key) } else { followedThreads.remove(key) }
-        confirmedThreads[key] = (on, .now)
+        if on { followed.insert(key) } else { followed.remove(key) }
+        followedThreads = followed
+        confirmedThreads[key] = ThreadChoice(on: on, at: .now)
         let path = Self.rulePath("underride", Self.threadRuleID(roomID: roomID, rootEventID: rootEventID))
         Task {
             do {
@@ -723,7 +867,7 @@ final class NotificationPrefs: ObservableObject {
                 } else {
                     _ = try await session.api("DELETE", path)
                 }
-                confirmedThreads[key] = (on, .now)
+                confirmedThreads[key] = ThreadChoice(on: on, at: .now, taken: true)
             } catch {
                 log.error("thread rule failed: \(error.localizedDescription, privacy: .public)")
                 confirmedThreads[key] = nil
@@ -805,4 +949,11 @@ final class NotificationPrefs: ObservableObject {
         default: return false
         }
     }
+}
+
+/// The Matrix SDK's word that the account's push rules changed, on this device or another.
+private final class PushRulesObserver: NotificationSettingsDelegate {
+    private let onChange: @Sendable () -> Void
+    init(_ onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+    func settingsDidChange() { onChange() }
 }

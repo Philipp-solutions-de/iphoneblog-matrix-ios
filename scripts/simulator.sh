@@ -12,6 +12,8 @@
 #       The simulator of that name on the newest iOS runtime, made there of <type> when it has
 #       none. With `anywhere` (perf.sh's own simulator outside a slot) one of that name on any
 #       runtime will do, and an older runtime is tried when the newest cannot make one.
+#   keyboard_tip_off <udid>
+#       No keyboard tip over the keyboard, on a booted simulator (below).
 #   simulator_pick <name> <type> [anywhere]
 #       The same choice alone: prints "<runtime> <udid>"; exits non-zero with the reason when
 #       there is no iOS runtime or no simulator type of that name.
@@ -49,6 +51,47 @@ for runtime in newest_first if anywhere else newest_first[:1]:
     errors.append("%s: %s" % (runtime, out.stderr.strip()[:120]))
 sys.exit("simulator.sh: no %s simulator could be made:\n%s" % (want, "\n".join(errors[:8])))
 '
+}
+
+# The names of the simulators simctl means by this udid, name or "booted", one per line.
+simulator_names() { # udid or name
+    xcrun simctl list -j devices | SIM_WANT="$1" python3 -c '
+import json, os, sys
+want = os.environ["SIM_WANT"]
+for devices in json.load(sys.stdin)["devices"].values():
+    for d in devices:
+        if want.upper() == d["udid"].upper() or want == d["name"] or (want == "booted" and d.get("state") == "Booted"):
+            print(d["name"])'
+}
+
+# The owner's own two simulators: build.sh neither resets nor shuts one down.
+simulator_not_private() { # udid or name
+    local names
+    names="$(simulator_names "$1")" || return 1
+    grep -qxE "Thorsten iPhone 17 Pro|slotB iPhone 17 Pro Max" <<<"$1"$'\n'"$names" || return 0
+    echo "$(basename "$0"): '$1' is one of the owner's own simulators, nothing runs there; name another or leave out DEVICE and DEVICE_NAME" >&2
+    return 1
+}
+
+# Whether the unit tests may reset the simulator: only one made for a slot, and in a slot only that
+# slot's. Any other may be somebody's own, also when DEVICE or DEVICE_NAME names it.
+simulator_is_own() { # udid
+    local name
+    name="$(simulator_names "$1")"
+    # shellcheck disable=SC2053 # a pattern: any slot when this run holds none
+    [[ "$name" == *" (slot "${SESSION_SLOT_NUMBER:-[0-9]}")" ]] && return 0
+    echo "$(basename "$0"): '${name:-$1}' is not this run's own simulator, so its keychain is not reset and nothing runs;" \
+        "leave out DEVICE and DEVICE_NAME, or on a Mac without slots set DEVICE_NAME=\"iPhone 17 Pro (slot 1)\"" >&2
+    return 1
+}
+
+# **No keyboard tip over the keyboard.** A freshly erased simulator shows "Speed up your typing
+# by sliding your finger" with Continue on the first keyboard; it stays until tapped and
+# swallows every test's typing (CI 2026-11-29: posting notice, message menu, contacts and
+# discussion reply tests, both attempts). Marked as seen, and sliding to type off.
+keyboard_tip_off() { # udid; only once `simctl bootstatus` has ended
+    xcrun simctl spawn "$1" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+    xcrun simctl spawn "$1" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
 }
 
 sim_device="" sim_name="" sim_runtime=""

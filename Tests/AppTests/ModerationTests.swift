@@ -36,6 +36,19 @@ final class ModerationTests: XCTestCase {
                        URL(string: "https://www.iphoneblog.de/konto/loeschen/?app=1"))
     }
 
+    /// "Anzeigename ändern" opens the page with the name alone, never `/konto/` (hub#149), and the
+    /// web view lets it, its saved state and the sign-in before it through.
+    func testTheNameChangeOpensItsOwnPage() {
+        let page = NameChangeSheet.pageURL(blogBase: URL(string: "https://www.iphoneblog.de/")!)
+        XCTAssertEqual(page, URL(string: "https://www.iphoneblog.de/konto/name/?app=1"))
+        for link in [page.absoluteString, page.absoluteString + "&hinweis=chat_name",
+                     "https://www.iphoneblog.de/anmelden/?app=1&redirect_to=https%3A%2F%2Fwww.iphoneblog.de%2Fkonto%2Fname%2F%3Fapp%3D1",
+                     "https://www.iphoneblog.de/passwort/?app=1"] {
+            XCTAssertEqual(BlogURLPolicy.decide(URL(string: link)!, mainFrame: true, blogHost: "www.iphoneblog.de"), .allow, link)
+        }
+        XCTAssertEqual(BlogURLPolicy.decide(URL(string: "https://www.iphoneblog.de/konto/?app=1")!, mainFrame: true, blogHost: "www.iphoneblog.de"), .cancel)
+    }
+
     /// The primer shows once, and never when iOS was asked already: the guard fires for each.
     func testPushPrimerOnlyBeforeIOSAsked() {
         XCTAssertTrue(PushPrimer.shouldShow(status: .notDetermined, alreadyShown: false))

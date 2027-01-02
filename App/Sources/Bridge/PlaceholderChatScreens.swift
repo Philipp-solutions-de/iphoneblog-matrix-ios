@@ -19,9 +19,8 @@ final class PlaceholderChatScreens: ChatScreenProviding {
 }
 
 extension ChatScreenProviding {
-    func focus(roomID: String, eventID: String) {}
-
-    func focus(roomID: String, threadRootEventID: String, eventID: String) {}
+    func focus(roomID: String, eventID: String, isNews: Bool) {}
+    func focus(roomID: String, threadRootEventID: String, eventID: String, isNews: Bool) {}
 
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView {
         AnyView(Button("Threads", action: open).padding())
@@ -31,6 +30,7 @@ extension ChatScreenProviding {
     func markThreadsSeen(_ threads: [InvolvedThread]) {}
     func setBots(_ ids: Set<String>) {}
     func setDeletedAccounts(_ ids: Set<String>) {}
+    func setBlockedAccounts(_ ids: Set<String>) {}
     func setOwnProfile(userID: String, displayName: String?) {}
     func setThreadNames(_ names: [String: String]) {}
     func reset() {}

@@ -42,7 +42,7 @@ final class ChatArticleTimeTests: XCTestCase {
     func testSortedTheOldArticleIsNoLongerOnTop() {
         let fresh = ChatArticleTime.activity(latestReply: nil, published: today.addingTimeInterval(-3600), root: today.addingTimeInterval(-3600))
         let old = ChatArticleTime.activity(latestReply: nil, published: published2014, root: today)
-        let sections = ChatThreadSections.split(["old", "fresh"], pinRank: { _ in nil }, isHidden: { _ in false },
+        let sections = ChatThreadSections.split(["old", "fresh"], pinRank: { _ in nil }, isMuted: { _ in false },
                                                 lastActivity: { $0 == "old" ? old : fresh })
         XCTAssertEqual(sections[.recent], ["fresh", "old"])
     }

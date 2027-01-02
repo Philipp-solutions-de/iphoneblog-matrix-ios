@@ -9,11 +9,12 @@ are. Apple's texts quoted here were read on 2026-11-16.
 | Apple asks | Answer | Where |
 |---|---|---|
 | In-app purchase (3.1.1) | None. #one is sold on the website; the app has no price, buy button or link to buy anywhere in its code, and the Blog tab's web view sells nothing (iphoneblog-wordpress `docs/app-view.md`, "No purchase in the app"). A free app beside a paid web service, 3.1.3(f) | review notes |
-| User content (1.2) | Report a message or a person (mailed to the moderation contact ao@iphoneblog.de), block a person; no word filter (Thorsten, 2026-11-16: added only if review refuses for its lack) | `App/Sources/Moderation/`, server module (infra) |
+| User content (1.2) | Report a message or a person (mailed to the moderation contact ao@iphoneblog.de), block a person, in a conversation of two as in every room; no word filter (Thorsten, 2026-11-16: added only if review refuses for its lack) | `App/Sources/Moderation/`, server module (infra) |
+| Display name | Ich → Konto → Anzeigename ändern → the website's `/konto/name/`, which holds the name alone. `/konto/` itself, with the subscription, stays closed in the app (3.1.3(f)) | `NameChange.swift`, `BlogLinks.isPurchase`, iphoneblog-wordpress |
 | Account deletion (5.1.1(v)) | Ich → Konto → Konto löschen → the website's `/konto/loeschen/` | `AccountDeletionView.swift`, iphoneblog-wordpress |
 | Privacy manifest | `PrivacyInfo.xcprivacy` in the app, the notification extension and ChatKit | below |
 | Push permission | Asked on the first visit to #one-Chat, after one sentence; not at sign-in | `PushPrimer.swift` |
-| Web view | Its main frame stays on iphoneblog.de; anything else opens in Safari | `BlogURLPolicy.swift` |
+| Web view | Its main frame stays on iphoneblog.de; other sites open in Safari. The live app has no browser of its own; only the beta app can show other sites in `SFSafariViewController` (hub#190) | `BlogURLPolicy.swift`, `LinkOpener.swift` |
 | Store texts, review notes | `fastlane/metadata/` (deliver's layout) | below |
 
 ## Privacy manifests
@@ -53,10 +54,12 @@ send and react with is kept on the chat server so the conversation can be shown;
 that as collected, so it is declared.
 
 **Data Used to Track You**: none. **Not collected**: a name (members have a nickname, under User
-ID); the phone number of "Kontaktdaten teilen" (`ContactShare.swift`), which is typed for one
-share, passed to the recipient by mail and stored nowhere, and which Apple's optional-disclosure
-exception also covers (optional, rare, not the app's purpose, typed in a form that shows the
-sender's account); purchases (Stripe on the website, not in the
+ID); the phone number of "Kontaktdaten teilen" (`ContactShare.swift`): our server passes it to the
+recipient by mail and doesn't store it. The app fills it in next time from this device's keychain
+(`RememberedContacts.swift`), and what stays on the device is not collected in Apple's sense. The
+same holds for another email address typed there; Email Address is declared anyway. Apple's
+optional-disclosure exception is no second argument any more: it wants the sender's account shown
+in the form, and the form does not show it while another address is chosen; purchases (Stripe on the website, not in the
 app), location, contacts, browsing history, search history (the chat search sends the term to
 our server and keeps nothing), other usage data (no analytics or advertising data), and diagnostics: `MetricsReporter` reports only from
 TestFlight and Xcode builds, and the labels describe the App Store build. The push token is not a
@@ -69,11 +72,22 @@ App Store Connect → App Information → Age Rating. Apple's questionnaire (tie
 18+) has a list of in-app controls and capabilities, then content questions by frequency.
 
 - **Capabilities**: User-Generated Content and Messaging and Chat: **yes** (both alone give 4+).
-  Unrestricted Web Access: **no**, because `BlogURLPolicy` keeps the web view on iphoneblog.de
-  (yes would give 16+). Social Media: **no**: Apple means "a social feed or similar discovery
-  method that visibly spreads content to many users"; #one's rooms are a group chat and "Für dich"
-  lists only one's own mentions and threads (yes would give 13+ and a Social Media label).
+  Unrestricted Web Access: **no**, because the live app shows no other website inside itself (yes
+  would give 16+): `BlogURLPolicy` keeps the web views on iphoneblog.de, and links to other sites
+  open in Safari. The in-app browser (hub#190) is compiled into the beta app only (`BETA_APP`),
+  because Apple's text for this question names an embedded browser too. Asked
+  whether the App Store rating should be 16+ instead of 13+, Thorsten said on 2026-12-23: "Nein,
+  bei 13 bleiben".
+  Social Media: **no**: Apple means "a social feed or similar discovery method that visibly spreads
+  content to many users"; #one's rooms are a group chat and "Für dich" lists only one's own mentions
+  and threads (yes would give 13+ and a Social Media label).
   Advertising, Parental Controls, Age Assurance: **no**.
+  What the live app's web views can reach, checked in the code on 2026-12-23: the Blog tab, a post
+  from the search and `BlogPageSheet` (rules, Datenschutz, Impressum) send every tap, redirect,
+  script and new window off the blog to Safari. An article's embedded player stays in its frame.
+  The account page opens in Safari, and its share extension's rules page follows no link. Not a
+  page to browse, but shown inside the app: iOS's own preview while a link in those views is
+  pressed long.
 - **Content** (mature themes, medical or wellness, sexuality or nudity, violence, chance-based
   activities including contests and loot boxes): **none** everywhere; no location sharing (the
   SDK's live location is not offered in the composer).
@@ -152,8 +166,15 @@ to #one without In-App Purchase. Until Apple grants it the app shows no link and
 articles, readable without an account; every article has a discussion, which is its comment
 section; #one is the publication's paid content (#one articles, videos, the podcast), sold on
 the website. The members' room exists to talk about that news, a side effect of the content,
-not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2026-11-16).
-**The risk** is still that room: Apple may count it as real-time person-to-person. If Apple refuses, the app stays as it is (3.1.3(f), no link).
+not a product of its own (Thorsten, 2026-11-17). From 1.2 on members can also write to each other in
+twos ("Direkt", hub#234), but only once the other one has said yes to a request; that comes with the
+membership and is not sold on its own.
+**The risk** is that room, and since 1.2 "Direkt" more than the room: Apple's page rules out apps that
+"facilitate real-time, person-to-person services" (read 2026-12-27). Its examples are tutoring, medical
+consultations, real estate tours and fitness training, services one person gives another, which
+messages between members are not. But "there are no direct messages" was the plain answer to that point
+until 1.1.1, and it is gone; what is left is that the primary functionality is the publication. So
+the request names them. If Apple refuses, the app stays as it is (3.1.3(f), no link).
 **A second risk** since 2026-11-21: the developer account is Thorsten's, while the website and
 its Stripe account are Alex's, and Apple's terms speak of the developer's own website. The
 request says so openly (paragraph "Who publishes"), and Alex's signed authorization is ready if
@@ -183,7 +204,8 @@ Apple asks.
 >
 > **What is bought outside the app.** #one, the publication's paid content: #one articles,
 > videos and the podcast. Members can also talk about the news in a members' discussion room
-> that comes with it. Readers buy and manage #one
+> that comes with it, and write to each other in twos once the other member has agreed to it. Neither is
+> sold separately, and the app has no way to offer or pay for a service between members. Readers buy and manage #one
 > only on the publication's website, iphoneblog.de, paid through Stripe. Members sign in to the app with the
 > same iphoneblog.de account to reach what they bought. The app offers no In-App Purchase and
 > will not.
@@ -239,13 +261,20 @@ sets. `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 �
 6.9" size, which App Store Connect scales down for smaller iPhones) and, run again with an iPad
 Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. Apple also
 requires a set for the 6.3" iPhone (1206 × 2622, as of 2026-12): run it again with "iPhone 17
-Pro"; that size scrolls the discussion and #one a little too far, so take only those that sit
-right (2026-12: 1, 2, 5, 6, 7). German,
+Pro". That size scrolls the discussion and #one a little too far, and the thread is taller than
+the screen, so it opens scrolled with the first avatar cut; the script cannot scroll. So it takes
+only the shots that sit right there (1, 2, 6, 7) and names them `6.3-*.png`. German,
 light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Its first argument is the simulator type ("iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"); the run uses its simulator slot's own simulator of that type. Articles come from live www's app
 view, the article list through a local copy of the blog API with every member trace removed
 (`scripts/store-blog-api.py`: no repliers, no reply counts, no real discussion); the one
-discussion it serves is the staged one, so the shot shows its article's title. Shot 1 shows
-whatever article leads the blog that day: take the shots on a day with a good lead article; the signed-in shots from the store server (`scripts/homeserver.sh store start`, port 8018,
+discussion it serves is the staged one, so the shot shows its article's title. The front page
+in the shots is a copy without its #one posts (`blog.html`, #516): to a signed-out reader they
+show a PREVIEW watermark and the subscription text. Shot 1 still leads with the newest free
+article, so look at it before uploading. Take the shots from the **live** app
+(`IPHONEBLOG_APP=live scripts/configure.sh`, then build): the iPad's status bar shows the app's
+name, and the script refuses the beta, whose name is "iPhoneBlog β". Every shot, signed out too,
+talks only to the local store server: the script refuses any other chat server and logs it per
+shot, because the live app's default is the real one. The signed-in shots from the store server (`scripts/homeserver.sh store start`, port 8018,
 server name iphoneblog.de), which `scripts/store-seed.py` fills with an invented cast: the demo
 member Lena Hoffmann and four others, all fictional, so nobody's consent is needed. They talk in
 German about the news: a real public article's discussion, episode #532 in Allgemein, a thread
@@ -259,9 +288,9 @@ about the Passwords app, and a mention of Lena.
 6. `6_fuer-dich`: Für dich, the mention of Lena.
 7. `7_ich`: Ich, the profile and its five pages (Mitteilungen, #one, Privatsphäre, Konto, Über die App).
 
-The iPad set has four of them (1, 2, 4, 7): on the iPad's top tab bar the script's start
-tabs for 3, 5 and 6 land on the wrong page (an error on Mediathek, the room again, an empty
-Für dich), so those are left out until the script follows the iPad layout.
+The iPad set has four of them (1, 2, 4, 7), and the script takes only those: on the iPad's top
+tab bar the start tabs for 3, 5 and 6 land on the wrong page (an error on Mediathek, the room
+again, an empty Für dich), so they are left out until the script follows the iPad layout.
 
 No prices, no "Chat" in a caption; the tab is "#one". Take the shots from the build that is
 submitted: run the script on that commit.
@@ -273,7 +302,11 @@ on www.
 
 `fastlane/metadata/review_information/notes.txt` (English). Its last line points App Review to
 the contact entered by hand under App Review Information: a phone number in this public file
-would publish it. Before submitting, add a line on the word filter if it is on by then. The
+would publish it. Before submitting, add a line on the word filter if it is on by then. **Before
+submitting 1.2, add direct messages** ("Direkt", hub#234), also while the live chat server has them
+off: guideline 2.5.19 forbids "hidden, dormant, or undocumented features" (read 2026-12-27), and they
+are in the build. The notes then say what they are (a request of one sentence, a conversation only
+after a yes, report and block as everywhere), whether they are on, and how the reviewer sees them. The
 paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
 agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
 step 1) is uploaded to App Review only if Apple asks.

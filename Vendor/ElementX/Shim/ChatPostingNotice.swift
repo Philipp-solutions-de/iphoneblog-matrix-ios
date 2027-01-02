@@ -19,7 +19,7 @@ public final class ChatPostingNotice {
     /// The app's privacy page, set by the app (Brand.oauthPolicyURI).
     public var privacyURL: URL?
     var client: Client?
-    private var acknowledged = false
+    private(set) var acknowledged = false
     private var waiting: [CheckedContinuation<Bool, Never>] = []
     private let log = Logger(subsystem: "de.iphoneblog.chatkit", category: "posting-notice")
 
@@ -30,8 +30,11 @@ public final class ChatPostingNotice {
     }
 
     /// True once the person has read the notice, now or on any device before; false if they
-    /// cancelled. Shows the notice at most once at a time.
-    func ensureAcknowledged() async -> Bool {
+    /// cancelled. Shows the notice at most once at a time. A conversation of two is not #one: who
+    /// reads along there stands in its own first line (ChatConversations), and the notice still
+    /// comes before the first post in #one.
+    func ensureAcknowledged(in roomID: String?) async -> Bool {
+        if let roomID, ChatConversations.contains(roomID) { return true }
         if acknowledged { return true }
         if await hasAcknowledged() {
             acknowledged = true
@@ -73,7 +76,7 @@ public final class ChatPostingNotice {
 
     private func present() {
         let view = PostingNoticeView(privacyURL: privacyURL) { [weak self] ok in self?.answer(ok) }
-        let controller = UIHostingController(rootView: view)
+        let controller = UIHostingController(rootView: view.environment(\.openURL, ChatKitLinks.openURLAction))
         controller.modalPresentationStyle = .pageSheet
         controller.sheetPresentationController?.detents = [.medium()]
         controller.isModalInPresentation = true

@@ -166,11 +166,13 @@ final class PerformanceTests: XCTestCase {
         let summary = try threadSummary(app, in: list)
         measure(metrics: [XCTClockMetric(), XCTOSSignpostMetric.navigationTransitionMetric], options: options) {
             summary.tap()
-            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 20), "thread did not open")
-            // Over a #one room the thread's back arrow is part of its page, not of a navigation
-            // bar (#330); the bar's only where the thread opens without that page.
+            // The room below has a send button too, so this says nothing about the thread. It stays
+            // because the look at the app costs time, and the baseline was measured with it.
+            _ = app.buttons["room-send_button"].waitForExistence(timeout: 20)
+            // The thread's own back arrow, part of its page over a #one room (#330).
             let back = app.buttons["thread.back"]
-            if back.waitForExistence(timeout: 5) { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+            XCTAssertTrue(back.waitForExistence(timeout: 20), "thread did not open")
+            back.tap()
             XCTAssertTrue(summary.waitForExistence(timeout: 10))
         }
     }
@@ -202,7 +204,7 @@ final class PerformanceTests: XCTestCase {
         launchSignedIn(app)
         let list = try openOneChat(app)
         try threadSummary(app, in: list).tap()
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 20), "thread did not open")
+        XCTAssertTrue(app.buttons["thread.back"].waitForExistence(timeout: 20), "thread did not open")
         let fling = flings(app, in: timeline(app))
         for _ in 0..<8 { fling(.older) }
         for _ in 0..<8 { fling(.newer) }
@@ -426,36 +428,58 @@ final class PerformanceTests: XCTestCase {
     /// The long thread's "NN Antworten" under its root (scripts/seed-perf-data.py puts the root
     /// ten messages above the newest), scrolled into view.
     private func threadSummary(_ app: XCUIApplication, in list: XCUIElement) throws -> XCUIElement {
-        // The only thread in allgemein with replies: its row under the root ("90 Antworten, …").
+        // By its number of replies: allgemein has a second, short thread further up
+        // (scripts/homeserver.sh), and a swipe that carried past the long one ended there. That
+        // thread hardly scrolls, so testScrollThread measured 0.000 and passed (#617).
         // Looked up inside the timeline, not the whole app: a query from the app snapshots every
         // element on screen, and after the thread's back swipe that timed out on a CI runner
         // (#98, #107: "Timed out while evaluating UI query", the test then reported nothing).
-        let summary = list.buttons.matching(identifier: "thread-row").firstMatch
-        // A CI runner pages older messages in slowly: more swipes, each given a moment. A swipe
-        // can carry past the row while the list still moves, so the search also comes back up.
-        for _ in 0..<25 where !onScreen(summary, in: list) {
-            list.swipeDown(velocity: .slow)
-            _ = summary.waitForExistence(timeout: 1)
+        let isLong = NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS '90 Antworten'")
+        let summary = list.buttons.matching(isLong).firstMatch
+        // The room's bar and its composer lie over the list: a tap there never reaches the row.
+        let bar = app.scrollViews["one.roomBar"], send = app.buttons["room-send_button"]
+        let top = bar.exists ? max(bar.frame.maxY, list.frame.minY) : list.frame.minY
+        let bottom = send.exists ? min(send.frame.minY, list.frame.maxY) : list.frame.maxY
+        let free = CGRect(x: list.frame.minX, y: top, width: list.frame.width, height: bottom - top)
+        // **From the newest message on.** A room with unread messages opens at its "Neu" line, here
+        // 150 messages above the long thread, and at its end once they are read: a search that only
+        // went up from where the room opened ran away from the thread (2026-12-30, four of four).
+        // The arrow stands while the newest message is off the screen. A row measured late can
+        // leave it standing: again, then.
+        let toEnd = app.buttons["room.jumpToEnd"]
+        for _ in 0..<5 where toEnd.waitForExistence(timeout: 2) {
+            toEnd.tap()
+            _ = toEnd.waitForNonExistence(timeout: 10)
         }
-        for _ in 0..<25 where !onScreen(summary, in: list) {
-            list.swipeUp(velocity: .slow)
-            _ = summary.waitForExistence(timeout: 1)
+        XCTAssertFalse(toEnd.exists, "allgemein did not reach its newest message")
+        // **Few looks, and a limit in drags, not in seconds.** On GitHub's Mac one swipe with the
+        // looks after it took about 40 s (2026-12-30: 50 of them in 30 to 37 minutes), because each
+        // question to the list makes it build all its rows. A limit of two minutes was over after
+        // two or three swipes, before the row could come. So the drags go by screen coordinates,
+        // and one snapshot after each says where the row is.
+        // Each drag is held, so it does not fling, and moves less than half the free part: the row
+        // cannot be carried past unseen. The list holds a row it has not drawn with an empty frame.
+        // The row stands about 1500 points up; 15 drags reach twice as far on an iPhone.
+        let start = Date()
+        let middle = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: free.midX, dy: free.midY))
+        let reach = free.height * 0.4
+        func look() -> CGRect { (try? summary.snapshot())?.frame ?? .zero }
+        var row = look(), before = CGRect.zero, drags = 0
+        // On the screen, and twice in the same place: the tap goes to where the row was looked up.
+        while !(free.contains(row) && !row.isEmpty && row == before), drags < 15 {
+            before = row
+            if row.isEmpty || !free.contains(row) {
+                let way = row.isEmpty ? reach : min(max(free.midY - row.midY, -reach), reach)
+                let from = middle.withOffset(CGVector(dx: 0, dy: -way / 2)), to = middle.withOffset(CGVector(dx: 0, dy: way / 2))
+                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+                drags += 1
+            }
+            row = look()
         }
-        guard onScreen(summary, in: list) else {
-            // What the screen holds instead, for whoever reads the log.
-            print("PERF-HIERARCHY-BEGIN\n\(app.debugDescription)\nPERF-HIERARCHY-END")
-            XCTFail("no thread row in allgemein")
+        guard !row.isEmpty, free.contains(row) else {
+            XCTFail("the long thread's row is not on screen in allgemein after \(drags) drags in \(Int(Date().timeIntervalSince(start))) s: \(summary.exists ? "in the list at \(row)" : "not in the list"), the free part is \(free); \(ScreenReport.make(app, "no-thread-row"))")
             throw XCTSkip("thread summary not found")
         }
         return summary
-    }
-
-    /// Whether the row lies inside the timeline, whole enough to tap. Not `isHittable`: for a
-    /// row the list keeps but has moved out of sight, that fails the test ("Failed to determine
-    /// hittability … Activation point invalid", #98 and #107) instead of answering false.
-    private func onScreen(_ element: XCUIElement, in list: XCUIElement) -> Bool {
-        guard element.exists else { return false }
-        let frame = element.frame, visible = frame.intersection(list.frame)
-        return !frame.isEmpty && !visible.isNull && visible.height >= min(frame.height, 30)
     }
 }

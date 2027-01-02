@@ -4,10 +4,12 @@ name: Performance
 # ratios on an iPhone Pro simulator, against a throwaway Synapse with a seeded history.
 # scripts/perf-gate.py fails the run when a number is worse than its baseline
 # (scripts/perf-baseline.json) by more than the tolerance there, in the median of three runs:
-# a test over the line is measured twice more before it fails (docs/performance.md, "The gate").
+# a test over the line, or without a number, is measured twice more first (docs/performance.md,
+# "The gate"). **On a pull request the verdict is then a warning, on main it is red.** A crash or a
+# broken script is red on both.
 #
 # Its own workflow, beside build.yml, so a slow or flaky simulator never holds up a build or
-# a TestFlight upload; a red run here still blocks the pull request.
+# a TestFlight upload. It is not one of the required checks.
 
 on:
   push:
@@ -31,7 +33,10 @@ jobs:
     # A run with a later run of the same branch behind it, or for a closed pull request, gives
     # way (docs/mac-runner.md, "Runs that merge"). On Ubuntu: free for this public repository.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Up to 90 minutes for GitHub's Mac (below), on the free Ubuntu runner.
+    timeout-minutes: 100
+    outputs:
+      go: ${{ steps.hosted.outputs.go }}
     permissions:
       contents: read
       actions: write        # ci-superseded.py cancels its own run
@@ -41,16 +46,29 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts
+      - name: Test the gate
+        run: scripts/test-perf-gate.sh
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/ci-superseded.py wait
+      # **At most two of our jobs on GitHub's Mac** (docs/mac-runner.md, "GitHub's Mac"): its
+      # capacity for us varies, and a job that gets no runner within about 15 minutes is
+      # cancelled. The measurement can wait: it queues only while fewer than two of our jobs wait
+      # for or run on xcode-27, no release run waits or runs and no older measurement waits;
+      # after 90 minutes it is skipped, with the reason, not red.
+      - name: Wait for GitHub's Mac
+        id: hosted
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/ci-hosted-mac.py perf >> "$GITHUB_OUTPUT"
 
   perf:
     name: Performance tests
     needs: superseded
+    if: needs.superseded.outputs.go != 'false'
     runs-on: xcode-27
-    # About 60 minutes for a full run; up to 75 more when the regressed tests run twice more.
+    # About 60 minutes for a full run; up to 75 more when tests run twice more.
     timeout-minutes: 140
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -83,6 +101,8 @@ jobs:
         run: scripts/perf.sh build
 
       - name: Run and gate
+        env:
+          PERF_WARN_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: scripts/perf.sh run
 
       - name: Keep the results

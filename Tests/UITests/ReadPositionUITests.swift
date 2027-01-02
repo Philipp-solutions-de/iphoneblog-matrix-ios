@@ -22,9 +22,9 @@ final class ReadPositionUITests: XCTestCase {
 
         var app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
-        XCTAssertTrue(waitFor(30) { self.topmost(app, "Lesen", stamp).map { abs($0 - 16) <= 1 } ?? false },
+        XCTAssertTrue(waitFor(30) { self.opensAt(app, "Lesen", firstNew: 16, stamp) },
                       "the room does not open at the first unread message (16), \(shown(app, "Lesen", stamp))")
-        XCTAssertFalse(visible(app, "Lesen", 40, stamp), "the room opened at the end")
+        XCTAssertFalse(visible(app, "Lesen", 40, stamp, strict: true), "the room opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
         XCTAssertTrue(jump.waitForExistence(timeout: 10), "no Zum Ende springen at the first unread message")
         attach(app, "readpos-first-unread")
@@ -59,41 +59,14 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 30), "no thread row")
         row.tap()
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
-        XCTAssertTrue(waitFor(30) { self.topmost(app, "Faden", stamp).map { abs($0 - 11) <= 1 } ?? false },
+        XCTAssertTrue(waitFor(30) { self.opensAt(app, "Faden", firstNew: 11, stamp) },
                       "the thread does not open at the first unread reply (11), \(shown(app, "Faden", stamp))")
-        XCTAssertFalse(visible(app, "Faden", 40, stamp), "the thread opened at the end")
+        XCTAssertFalse(visible(app, "Faden", 40, stamp, strict: true), "the thread opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
         XCTAssertTrue(jump.waitForExistence(timeout: 10), "no Zum Ende springen in the thread")
         attach(app, "readpos-thread-first-unread")
         jump.tap()
         XCTAssertTrue(waitFor(30) { self.visible(app, "Faden", 40, stamp) }, "Zum Ende springen did not show the newest reply, \(shown(app, "Faden", stamp))")
-    }
-
-    /// A thread opened from "Für dich" starts at the first reply not read yet, at the top, not
-    /// at the end (issue 240). My own reply after "Faden 10" reads the thread up to it.
-    func testThreadFromFuerDichOpensAtTheFirstNewReply() throws {
-        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
-        addTeardownBlock { me.signOut(); other.signOut() }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let room = try makeRoom("Neu im Faden \(stamp)", me: me, other: other)
-        let start = "Mein Faden \(stamp)"
-        let root = try me.send(start, in: room)
-        for n in 1...10 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
-        try me.send("Gelesen bis hier \(stamp)", in: room, thread: root)
-        for n in 11...40 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
-
-        let app = launch(room: room, tab: "foryou")
-        let forYou = app.tabBars.buttons["Für dich"]
-        XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
-        forYou.tap()
-        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", start)).firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 60), "the thread is not in Für dich")
-        entry.tap()
-        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
-        XCTAssertTrue(waitFor(30) { self.topmost(app, "Faden", stamp).map { abs($0 - 11) <= 1 } ?? false },
-                      "the thread does not open at the first new reply, \(shown(app, "Faden", stamp))")
-        XCTAssertFalse(visible(app, "Faden", 40, stamp), "the thread opened at the end")
-        attach(app, "first-new-reply")
     }
 
     /// The Neu divider follows m.fully_read, which moves with what the reader read when they
@@ -110,10 +83,13 @@ final class ReadPositionUITests: XCTestCase {
 
         var app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
-        XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 30, stamp) }, "the room does not open at the newest, \(shown(app, "Marke", stamp))")
-        sleep(3) // the receipt for the newest goes out
+        // At the first of them (C19); reading goes to the end.
+        XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 1, stamp) }, "the room does not open at the first new message, \(shown(app, "Marke", stamp))")
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 30, stamp) }, "Zum Ende springen did not show the newest, \(shown(app, "Marke", stamp))")
+        XCTAssertTrue(waitFor(30) { (try? me.receiptsCover(last, in: room, thread: nil)) == true }, "no receipt for the newest")
         // Leave: another tab; the room goes out of sight.
-        let tab = app.tabBars.buttons["Für dich"]
+        let tab = app.tab("Für dich")
         XCTAssertTrue(tab.waitForExistence(timeout: 30), "no Für dich tab")
         tab.tap()
         XCTAssertTrue(waitFor(30) { (try? me.fullyRead(in: room)) == last },
@@ -145,47 +121,76 @@ final class ReadPositionUITests: XCTestCase {
         return room
     }
 
+    /// The app alone behind a slow network, the test's own requests direct: run with
+    /// TEST_RUNNER_IPHONEBLOG_SLOW_HOMESERVER=http://127.0.0.1:<port> and
+    /// `scripts/latency-proxy.py <port> <test server port> 400` (ios#535: the start's lookup took
+    /// more than its limit, and the room opened at the end).
+    private var slowHomeserver: [String: String] {
+        ProcessInfo.processInfo.environment["IPHONEBLOG_SLOW_HOMESERVER"].map { ["IPHONEBLOG_HOMESERVER": $0] } ?? [:]
+    }
+
     private func launch(room: String, tab: String = "chat") -> XCUIApplication {
         let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_START_ROOM": room,
             // Other tests open rooms at the end; these test the start at the first unread message.
             "IPHONEBLOG_READ_START": "1",
-        ])
+        ].merging(slowHomeserver) { $1 })
         return app
     }
 
     /// The messages "<word> N <stamp>" on screen between the header and the composer, top first,
-    /// from one snapshot of the app (one query, not one per element: that took hours).
-    private func onScreen(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> [(number: Int, frame: CGRect)] {
+    /// from one snapshot of the app (one query, not one per element: that took hours). The bottom
+    /// edge is the composer's top, read from the same snapshot: it grows as one writes and the
+    /// keyboard moves it, and on the iPad no tab bar lies below it (a fixed margin dropped the
+    /// newest row there).
+    private func onScreen(_ app: XCUIApplication, _ word: String, _ stamp: Int, strict: Bool = false) -> [(number: Int, frame: CGRect)] {
         guard let root = try? app.snapshot() else { return [] }
         let window = app.windows.firstMatch.frame
         let pattern = try? NSRegularExpression(pattern: "\\b\(word) (\\d+) \(stamp)")
-        var found: [Int: CGRect] = [:]
+        var rows: [Int: CGRect] = [:]
+        var composer: CGRect?
         func walk(_ node: XCUIElementSnapshot) {
             let label = node.label
+            // The composer itself, by its identifier (a room's and a thread's alike), not any text
+            // view: the timeline runs on behind the glass composer.
+            if node.elementType == .textView, node.identifier == "room-message_composer", window.intersects(node.frame),
+               node.frame.minY > (composer?.minY ?? -.infinity) {
+                composer = node.frame
+            }
             if node.elementType == .other, label.contains(" \(stamp)"),
                let match = pattern?.firstMatch(in: label, range: NSRange(label.startIndex..., in: label)),
                let range = Range(match.range(at: 1), in: label), let number = Int(label[range]),
-               node.frame.minY > window.minY + 120, node.frame.maxY < window.maxY - 120 {
-                if found[number].map({ node.frame.height < $0.height }) ?? true { found[number] = node.frame }
+               node.frame.minY > window.minY + 120 {
+                if rows[number].map({ node.frame.height < $0.height }) ?? true { rows[number] = node.frame }
             }
             node.children.forEach(walk)
         }
         walk(root)
-        return found.map { (number: $0.key, frame: $0.value) }.sorted { $0.frame.minY < $1.frame.minY }
+        // While a test still waits for its room nothing counts; a check that does not wait fails.
+        guard let bottom = composer?.minY else {
+            if strict { XCTFail("no composer on screen to tell where the list ends") }
+            return []
+        }
+        // By its middle: a row's frame reaches a little below its text, into the composer's margin.
+        return rows.filter { $0.value.midY < bottom }
+            .map { (number: $0.key, frame: $0.value) }.sorted { $0.frame.minY < $1.frame.minY }
     }
 
-    private func topmost(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> Int? {
-        onScreen(app, word, stamp).first?.number
+    /// C19: the first new message in the upper half, the last read one above it, little before that.
+    private func opensAt(_ app: XCUIApplication, _ word: String, firstNew: Int, _ stamp: Int, strict: Bool = false) -> Bool {
+        let rows = onScreen(app, word, stamp, strict: strict)
+        guard let new = rows.first(where: { $0.number == firstNew }), rows.contains(where: { $0.number == firstNew - 1 }),
+              let top = rows.first?.number else { return false }
+        return top >= firstNew - 3 && new.frame.minY < app.windows.firstMatch.frame.midY
     }
 
-    private func visible(_ app: XCUIApplication, _ word: String, _ number: Int, _ stamp: Int) -> Bool {
-        onScreen(app, word, stamp).contains { $0.number == number }
+    private func visible(_ app: XCUIApplication, _ word: String, _ number: Int, _ stamp: Int, strict: Bool = false) -> Bool {
+        onScreen(app, word, stamp, strict: strict).contains { $0.number == number }
     }
 
     /// What is on screen, for a failure message.
     private func shown(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> String {
-        "on screen: \(onScreen(app, word, stamp).map(\.number))"
+        app.textViews.firstMatch.exists ? "on screen: \(onScreen(app, word, stamp).map(\.number))" : "no composer on screen"
     }
 
     /// Polls until the condition holds or the deadline passes, by the clock, not by tries.

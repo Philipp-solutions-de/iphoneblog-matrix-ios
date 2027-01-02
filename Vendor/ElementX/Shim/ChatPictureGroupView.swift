@@ -78,6 +78,8 @@ enum ChatPictureGroupLayout {
 
 /// Draws a row by its role in a group.
 struct ChatPictureGroupRow: View {
+    @Environment(\.timelineContext) private var context
+    @ObservedObject private var threadRoots = ChatThreadRoots.shared
     let role: ChatPictureGroupRole
     let type: RoomTimelineItemType
 
@@ -110,6 +112,9 @@ struct ChatPictureGroupRow: View {
     private func hasOwnParts(_ item: EventBasedTimelineItemProtocol) -> Bool {
         let properties = item.properties
         if !properties.reactions.isEmpty || properties.threadSummary != nil { return true }
+        // A thread only the server's list knows (hub#198).
+        if let context, let eventID = item.id.eventID,
+           threadRoots.thread(roomID: context.viewState.roomID, rootEventID: eventID) != nil { return true }
         guard item.isOutgoing else { return false }
         switch properties.deliveryStatus {
         case .sending?, .sendingFailed?: return true
@@ -125,7 +130,8 @@ struct ChatPictureGroupView: View {
     let pictures: [ImageRoomTimelineItem]
     let text: TextRoomTimelineItem?
 
-    static let width: CGFloat = 264
+    /// All pictures side by side; "Aufholen" has less room.
+    var width: CGFloat = 264
     static let spacing: CGFloat = 4
 
     var body: some View {
@@ -133,7 +139,7 @@ struct ChatPictureGroupView: View {
             VStack(alignment: .leading, spacing: Self.spacing) {
                 ForEach(PictureGroupRule.rows(pictures.count), id: \.self) { row in
                     HStack(spacing: Self.spacing) {
-                        let side = (Self.width - CGFloat(PictureGroupRule.maxPerRow - 1) * Self.spacing) / CGFloat(PictureGroupRule.maxPerRow)
+                        let side = (width - CGFloat(PictureGroupRule.maxPerRow - 1) * Self.spacing) / CGFloat(PictureGroupRule.maxPerRow)
                         ForEach(row, id: \.self) { index in
                             tile(index).frame(width: side, height: side)
                         }

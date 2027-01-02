@@ -19,7 +19,7 @@ enum NowPlaying {
     /// The player the lock screen shows and steers.
     private(set) static weak var current: EpisodePlayer?
     private static var registered = false
-    private static var artwork: (url: URL, art: MPMediaItemArtwork)?
+    private static var artwork: (url: URL, art: MPMediaItemArtwork, full: Bool)?
 
     /// Becomes the lock screen's player (it started, or is starting): its buttons and the skip
     /// buttons move it from now on.
@@ -66,15 +66,25 @@ enum NowPlaying {
         MPNowPlayingInfoCenter.default().playbackState = .stopped
     }
 
-    /// The cover: the poster from the cache; a podcast's square cover from the middle of the
-    /// blog's wide picture.
+    /// The cover: the small copy at once, then the full picture, which the lock screen shows large.
+    /// Without a connection the small one stays until the player starts again.
     private static func loadArtwork(_ player: EpisodePlayer) async {
-        guard let url = player.artworkURL, artwork?.url != url,
-              let image = await PosterCache.shared.image(url) else { return }
+        guard let url = player.artworkURL else { return }
+        if artwork?.url != url, let small = await PosterCache.shared.image(url) {
+            show(small, full: false, of: url, for: player)
+        }
+        guard current === player, artwork?.url != url || artwork?.full == false,
+              let image = await HeroPosters.shared.image(url) else { return }
+        show(image, full: true, of: url, for: player)
+    }
+
+    /// Puts the cover on the lock screen; a podcast's square one from the middle of the blog's wide
+    /// picture.
+    private static func show(_ image: UIImage, full: Bool, of url: URL, for player: EpisodePlayer) {
+        // Two starts in a row load twice: the small copy never replaces the full picture.
+        guard current === player, full || artwork?.url != url else { return }
         let picture = player.episode?.isAudio == true ? square(image) : image
-        let art = MPMediaItemArtwork(boundsSize: picture.size) { _ in picture }
-        guard current === player else { return }
-        artwork = (url, art)
+        artwork = (url, MPMediaItemArtwork(boundsSize: picture.size) { _ in picture }, full)
         update(player)
     }
 

@@ -1,11 +1,10 @@
-import Combine
 import OSLog
 import SwiftUI
 import WebKit
 
 /// The Blog tab: the blog itself as WordPress's app view (`?app=1`: no banner, header, menu,
 /// footer; a "Diskussion" link under each article). A tap on that link opens the article's
-/// discussion natively, with Back. Links that leave the blog open in Safari.
+/// discussion natively, with Back. Links that leave the blog open as `LinkOpener` says.
 /// 2026-11-14_interfaces.md, "Blog app view (WordPress PR #274)".
 struct BlogTab: View {
     @ObservedObject var router: Router
@@ -14,10 +13,15 @@ struct BlogTab: View {
     /// One web view for the app's life (AppModel.blogWeb): switching tabs, signing in or
     /// opening a discussion never reloads the page the reader is on.
     @ObservedObject var web: BlogWebModel
+    /// Our link rules, for the comments under an article: they sit in a hosting controller of
+    /// their own, which does not inherit them (hub#190).
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack(path: $router.places.blogPath) {
-            BlogHome(web: web)
+            // Wide: "Ich" floats at the top right over every tab but the search (MainView), so
+            // the share button keeps clear of it (hub#219).
+            BlogHome(web: web, roomForProfile: router.wide && session != nil)
                 // The logo sits in the navigation bar: a bar on both the blog and the discussion
                 // keeps the system back button where it belongs during a back swipe (Philip,
                 // 2026-11-20). The title is what that button says; the button keeps the edge swipe.
@@ -32,15 +36,13 @@ struct BlogTab: View {
             web.openDiscussion = { [weak router] article in router?.places.blogPath.append(.article(article)) }
             web.commentsFooter = { [weak router] article, resized in
                 guard let router else { return nil }
-                return AnyView(ArticleComments(article: article, router: router, resized: resized))
+                return AnyView(ArticleComments(article: article, router: router, resized: resized)
+                    .environment(\.openURL, openURL))
             }
             BlogMedia.openEpisode = { [weak router] episode in router?.openEpisode(episode) }
             openRequestedPage()
         }
-        // Unread articles: a dot on their cards (ios#414); the tab looks for new ones.
-        .onReceive(session?.articleReads.$unreadKeys.eraseToAnyPublisher() ?? Just([]).eraseToAnyPublisher()) { keys in
-            web.showUnread(keys)
-        }
+        // What is read (ios#414): the tab looks for new articles. Their cards show no mark (hub#183).
         .onAppear { session?.articleReads.reload() }
         // A post from the search: shown here, on the blog the tab shows (www's address on beta
         // becomes beta's).
@@ -71,6 +73,11 @@ struct BlogTab: View {
 /// shows while it loads or when it cannot).
 private struct BlogHome: View {
     @ObservedObject var web: BlogWebModel
+    var roomForProfile = false
+
+    private var profileRoom: some View {
+        Color.clear.frame(width: Theme.BlogBar.profileRoom, height: 40).accessibilityHidden(true)
+    }
     @Environment(\.layoutMode) private var layout
 
     var body: some View {
@@ -85,6 +92,20 @@ private struct BlogHome: View {
                         }
                         .accessibilityLabel("Zurück")
                         .accessibilityIdentifier("blog.back")
+                    }
+                }
+                // An article can be shared, the start page and lists cannot (hub#219).
+                ToolbarItem(placement: .topBarTrailing) {
+                    if let share = web.articleShare {
+                        BlogShareButton(share: share, id: "blog.share")
+                    }
+                }
+                // An empty place under "Ich", so the share button stands beside it, not under it.
+                if roomForProfile && web.articleShare != nil {
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .topBarTrailing) { profileRoom }.sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarTrailing) { profileRoom }
                     }
                 }
                 // No logo on the iPad's wide layout: the tab bar above names the blog already
@@ -110,12 +131,15 @@ private struct BlogHome: View {
 extension Theme {
     enum BlogBar {
         static let logo: CGFloat = 34
+        /// The room "Ich" takes at the bar's right end on the wide layout (MainView's ProfileButton:
+        /// 40 pt and 24 pt from the edge), less the bar's own margin.
+        static let profileRoom: CGFloat = 52
     }
 }
 
 /// A blog web view and its state, the Blog tab's and a search post's alike (BlogWebHost shows
 /// it, ios#397): the page keeps the app view, hands discussions to the app and sends everything
-/// else to Safari.
+/// else to `LinkOpener`.
 @MainActor
 final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     enum Phase: Equatable { case loading, ready, failed }
@@ -125,6 +149,13 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     @Published private(set) var phase: Phase = .loading
     /// The page can go back and is not the start page: the iPad's back chevron (ios#371).
     @Published private(set) var showsBack = false
+    /// What the share button shares: the page shown now, its public address and title (iphoneblog#219).
+    @Published private(set) var share: BlogShare?
+    /// The same, but only while the page is a single article: the Blog tab's button (hub#219).
+    @Published private(set) var articleShare: BlogShare?
+    /// The discussion links of the page that stands, read once it has loaded; none while a new
+    /// page comes, so a list or the start page never shows the button of the article before.
+    private var discussionLinks: [String] = []
     private var historyObservations: [NSKeyValueObservation] = []
     let start: URL
     let webView: WKWebView
@@ -140,6 +171,9 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     /// The room for the tab bar and the mini player (setBottomBar); the footer's height comes on top.
     private var barRoom: CGFloat = 0
     private var contentSizeObservation: NSKeyValueObservation?
+    /// A picture of the page the reader saw, over a reload they did not ask for (the web
+    /// login's), until the new page stands (ios#534).
+    private var cover: UIView?
 
     /// The signed-in person, for WordPress's web login (BlogWebLogin.swift).
     struct Member {
@@ -179,20 +213,31 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         super.init()
         // The page's audio and video go through the app's players (BlogMedia.swift).
         BlogMedia.install(in: webView.configuration) { [weak self] in self?.webView }
-        // Cards scrolled past read their articles; unread ones get a dot (ArticleSeen, ios#414).
+        // Cards scrolled past read their articles (ArticleSeen, ios#414).
         ArticleSeen.install(in: webView.configuration)
+        // The page says when it stands (ios#534).
+        BlogReveal.install(in: webView.configuration) { [weak self] in self?.reveal() }
         let background = UIColor(Theme.background)
         webView.isOpaque = false
         webView.backgroundColor = background
         webView.scrollView.backgroundColor = background
         webView.underPageBackgroundColor = background
+        // Hidden until its first page stands (BlogReveal, ios#534), for VoiceOver too.
+        webView.alpha = 0
+        webView.accessibilityElementsHidden = true
         webView.allowsBackForwardNavigationGestures = webBackSwipe
         historyObservations = [
             webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.updateShowsBack() }
             },
             webView.observe(\.url, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.updateShowsBack() }
+                MainActor.assumeIsolated {
+                    self?.updateShowsBack()
+                    self?.updateShare()
+                }
+            },
+            webView.observe(\.title, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateShare() }
             },
         ]
         webView.navigationDelegate = self
@@ -246,11 +291,14 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 
     /// After a page loaded: a single article gets its comments under the content.
     private func attachFooterIfArticle() async {
-        guard let page = webView.url, let make = commentsFooter else { return }
+        guard let page = webView.url else { return }
         let links = (try? await webView.callAsyncJavaScript(ArticleFooter.findLinks, arguments: [:], in: nil,
                                                              contentWorld: .defaultClient)) as? [String] ?? []
         // Another page may have started loading meanwhile.
-        guard webView.url == page,
+        guard webView.url == page else { return }
+        discussionLinks = links
+        updateShare()
+        guard let make = commentsFooter,
               let found = ArticleFooter.article(onPage: page, discussionLinks: links, blogHost: start.host()) else { return }
         // An article's own page, however it was reached, reads it (ios#414).
         ArticleReads.current?.read(article: found.url, opened: true)
@@ -337,24 +385,85 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if webView.url == nil { webView.load(URLRequest(url: start)) } else { webView.reload() }
     }
 
+    /// The page that shows, not the search hit that opened it: a link followed inside the page
+    /// changes what is shared.
+    private func updateShare() {
+        let new = BlogShare.make(page: webView.url, title: webView.title, blogHost: start.host())
+        if new != share { share = new }
+        let article = BlogShare.article(page: webView.url, title: webView.title, blogHost: start.host(),
+                                        discussionLinks: discussionLinks)
+        if article != articleShare { articleShare = article }
+    }
+
     private func finished(failed: Bool) {
         webView.scrollView.refreshControl?.endRefreshing()
-        if !failed { phase = .ready } else if phase != .ready { phase = .failed }
+        if failed {
+            if phase != .ready { phase = .failed }
+            uncover()
+        } else {
+            // Normally the page said so before (BlogReveal); this is the fallback.
+            reveal()
+        }
         if !failed {
             Task { await webLoginIfNeeded() }
             Task { await attachFooterIfArticle() }
-            ArticleSeen.showUnread(unreadKeys, in: webView)
             ArticleReads.current?.reload()
         }
     }
 
-    /// The unread articles' path keys: dots on their cards, now and on every page loaded later.
-    private var unreadKeys: Set<String> = []
+    /// **The page appears once it stands** (ios#534). WebKit paints a page as it arrives: on the
+    /// Blog tab's first page the reader saw the headlines underlined, a grey box where a video's
+    /// picture goes and the spinner on top, then a moment later the finished page with the app's
+    /// own player bars. The web view stays hidden (the spinner shows) until the page stands
+    /// (BlogReveal: its document is read, its fonts are ready, it has painted; 2 s at most), then
+    /// fades in. Pictures and videos still load after that: a slow one never holds the page back.
+    /// A covered reload (the web login's) ends the same way.
+    private func reveal() {
+        if phase != .ready { phase = .ready }
+        if webView.alpha < 1 {
+            webView.accessibilityElementsHidden = false
+            if UIAccessibility.isReduceMotionEnabled {
+                webView.alpha = 1
+            } else {
+                // UIKit drops touches on a view it animates: without the option a tap on the page
+                // that just appeared did nothing.
+                UIView.animate(withDuration: BlogReveal.fade, delay: 0, options: .allowUserInteraction) {
+                    self.webView.alpha = 1
+                }
+            }
+            moveVoiceOverIntoPage()
+        }
+        uncover()
+    }
 
-    func showUnread(_ keys: Set<String>) {
-        guard keys != unreadKeys else { return }
-        unreadKeys = keys
-        ArticleSeen.showUnread(keys, in: webView)
+    /// VoiceOver stood on the spinner, which is gone: it goes to the page (ios#540). One turn
+    /// later, when SwiftUI has taken the spinner away; not for a page no one looks at.
+    private func moveVoiceOverIntoPage() {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        Task { @MainActor [weak self] in
+            guard let self, webView.window != nil else { return }
+            UIAccessibility.post(notification: .screenChanged, argument: webView)
+        }
+    }
+
+    /// Covers the page with a picture of itself while a load the reader did not start runs.
+    private func coverForReload() {
+        guard cover == nil, webView.alpha == 1, let picture = webView.snapshotView(afterScreenUpdates: false) else { return }
+        picture.frame = webView.bounds
+        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.addSubview(picture)
+        cover = picture
+        // Never longer than this, whatever the load does.
+        Task { @MainActor [weak self, weak picture] in
+            try? await Task.sleep(for: BlogReveal.coverLimit)
+            if let self, let picture, cover === picture { uncover() }
+        }
+    }
+
+    private func uncover() {
+        guard let picture = cover else { return }
+        cover = nil
+        UIView.animate(withDuration: BlogReveal.fade, animations: { picture.alpha = 0 }, completion: { _ in picture.removeFromSuperview() })
     }
 
     // MARK: WordPress session for members
@@ -400,6 +509,9 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             switch WebLogin.outcome(status: status, body: result?["body"] as? String ?? "", pageHost: host) {
             case .open(let url):
                 webLoginDone = member.userID
+                // The one-time address signs in and loads the same page again: the reader keeps
+                // seeing the page until the signed-in one stands (ios#534).
+                coverForReload()
                 webView.load(URLRequest(url: url))
                 return
             case .refreshToken where attempt == 0:
@@ -447,15 +559,15 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         // Taps are routed below. Everything else (redirects, a page's script, reloads, frames) may
-        // show only the blog in the main frame; anything off it opens in Safari, so the app does
-        // not count as unrestricted web access in the age rating (BlogURLPolicy).
+        // show only the blog in the main frame; anything off it leaves this web view
+        // (BlogURLPolicy, LinkOpener).
         guard action.navigationType == .linkActivated || url.scheme == "iphoneblog-chat" else {
             switch BlogURLPolicy.decide(url, mainFrame: action.targetFrame?.isMainFrame ?? true, blogHost: start.host()) {
             case .allow: return decisionHandler(.allow)
             case .cancel: return decisionHandler(.cancel)
             case .openOutside:
                 decisionHandler(.cancel)
-                UIApplication.shared.open(url)
+                LinkOpener.open(url)
                 return
             }
         }
@@ -472,7 +584,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             }
         case .external:
             decisionHandler(.cancel)
-            UIApplication.shared.open(url)
+            LinkOpener.open(url)
         case .ignore:
             decisionHandler(url.scheme == "iphoneblog-chat" ? .cancel : .allow)
         case .blocked:
@@ -495,6 +607,8 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     /// A new page replaces the one shown: its comments go with it.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         removeFooter()
+        discussionLinks = []
+        updateShare()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -530,7 +644,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             switch BlogLinks.classify(url, blogHost: start.host()) {
             case .discussion(let article): openDiscussion?(article)
             case .blog(let keeping): webView.load(URLRequest(url: keeping ?? url))
-            case .external: UIApplication.shared.open(url)
+            case .external: LinkOpener.open(url)
             case .ignore, .blocked: break
             }
         }
@@ -539,6 +653,54 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 }
 
 /// The web view in SwiftUI; the model owns it.
+/// How the blog's page appears (ios#534): BlogWebModel.reveal.
+@MainActor
+enum BlogReveal {
+    static let handlerName = "iphoneblogReveal"
+    /// After the document is read (DOMContentLoaded: the stylesheets in its head are in, the
+    /// app's player bars start), waits for its fonts (1.5 s at most), then for two frames, so the
+    /// page has painted what it shows; says so 2 s after DOMContentLoaded at the latest.
+    static let script = WKUserScript(source: """
+    (function () {
+      var said = false;
+      function say() {
+        if (said) return;
+        said = true;
+        try { window.webkit.messageHandlers.\(handlerName).postMessage(location.href); } catch (e) {}
+      }
+      function limit(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
+      function settle() {
+        setTimeout(say, 2000);
+        Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), limit(1500)])
+          .then(function () {
+            return Promise.race([new Promise(function (done) {
+              requestAnimationFrame(function () { requestAnimationFrame(done); });
+            }), limit(150)]);
+          })
+          .then(say);
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', settle); else settle();
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+
+    static func install(in configuration: WKWebViewConfiguration, stands: @escaping @MainActor () -> Void) {
+        configuration.userContentController.addUserScript(script)
+        configuration.userContentController.add(Handler(stands: stands), name: handlerName)
+    }
+
+    private final class Handler: NSObject, WKScriptMessageHandler {
+        let stands: @MainActor () -> Void
+        init(stands: @escaping @MainActor () -> Void) { self.stands = stands }
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            MainActor.assumeIsolated { stands() }
+        }
+    }
+
+    static let fade: TimeInterval = 0.2
+    /// A covered reload shows the new page after this at the latest.
+    static let coverLimit: Duration = .seconds(8)
+}
+
 struct BlogWebView: UIViewRepresentable {
     let model: BlogWebModel
 
@@ -553,7 +715,7 @@ enum BlogLinks {
         case discussion(URL)
         /// A page of the blog; non-nil when app=1 must be added to keep the app view.
         case blog(keepingAppView: URL?)
-        /// Anywhere else: Safari.
+        /// Anywhere else: outside the web view (`LinkOpener`).
         case external
         /// about:blank, data: and the like, which the page loads for itself.
         case ignore
@@ -566,7 +728,8 @@ enum BlogLinks {
     /// opened, neither in the web view nor in Safari, and no hint says where to buy instead (that
     /// would itself be a call to action). The site's articles may still talk about #one.
     ///
-    /// `/konto/loeschen/` stays open: account deletion (5.1.1(v)) happens on that page.
+    /// Two pages under `/konto/` stay open (`accountPagePaths`): account deletion (5.1.1(v)), and
+    /// the display name (hub#149), a page of its own without the subscription.
     static func isPurchase(_ url: URL, blogHost: String?) -> Bool {
         guard let host = url.host()?.lowercased() else { return false }
         if purchaseHosts.contains(host)
@@ -576,7 +739,7 @@ enum BlogLinks {
         guard blogHosts.contains(host) || host == blogHost?.lowercased() else { return false }
         var path = url.path().lowercased()
         if !path.hasSuffix("/") { path += "/" }
-        if path.hasPrefix(accountDeletionPath) { return false }
+        if accountPagePaths.contains(path) { return false }
         return purchasePaths.contains(path) || purchasePathPrefixes.contains(where: { path.hasPrefix($0) })
     }
 
@@ -589,7 +752,8 @@ enum BlogLinks {
     static let purchasePaths: Set<String> = ["/one/", "/2016/05/12/one/", "/willkommen/"]
     /// The account pages, with the subscription and the billing portal.
     static let purchasePathPrefixes: [String] = ["/konto/"]
-    static let accountDeletionPath = "/konto/loeschen/"
+    /// Exactly these: nothing below them, and nothing else under `/konto/`.
+    static let accountPagePaths: Set<String> = ["/konto/loeschen/", "/konto/name/"]
 
     static let blogHosts: Set<String> = ["www.iphoneblog.de", "iphoneblog.de", "beta.iphoneblog.de"]
 

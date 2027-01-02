@@ -49,6 +49,8 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
     /// iphoneblog: the timeline's context, for sheets that draw pills (the caption's mentions).
     var timelineContext: TimelineViewModel.Context { timelineViewModel.context }
     private var composerViewModel: ComposerToolbarViewModelProtocol
+    /// iphoneblog: the text field's context, to tell the app that someone writes (hub#187).
+    var composerContext: ComposerToolbarViewModel.Context { composerViewModel.context }
     /// iphoneblog: the thread's photos waiting above the text field (#233), set by the screen.
     var attachments: ChatAttachmentTray? {
         get { (composerViewModel as? ComposerToolbarViewModel)?.attachments }

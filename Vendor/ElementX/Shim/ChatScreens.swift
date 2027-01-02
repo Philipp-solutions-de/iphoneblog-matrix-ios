@@ -71,6 +71,7 @@ struct ChatScreenLoader: View {
     @StateObject private var holder = CoordinatorHolder()
     @State private var failure: String?
     @Environment(\.chatScreenReady) private var ready
+    @State private var place = ChatScreenPlace()
 
     var body: some View {
         Group {
@@ -81,13 +82,22 @@ struct ChatScreenLoader: View {
                                        description: Text(failure))
             } else {
                 ProgressView()
+                    .accessibilityLabel(L10n.commonLoading)
+                    .accessibilityIdentifier("chat.loading")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.compound.bgCanvasDefault)
             }
         }
+        .background { ChatScreenPlaceView(place: place).accessibilityHidden(true) }
         .task(id: id) {
             guard holder.coordinator == nil else { return }
             do {
+                #if DEBUG
+                // The UI test of the spinner's label (ios#540): the screen comes this many seconds late.
+                if let wait = ProcessInfo.processInfo.environment["IPHONEBLOG_SLOW_CHAT_SCREEN"].flatMap(Double.init) {
+                    try await Task.sleep(for: .seconds(wait))
+                }
+                #endif
                 let coordinator = try await make(presenter)
                 coordinator.start()
                 holder.coordinator = coordinator
@@ -96,6 +106,7 @@ struct ChatScreenLoader: View {
                     await coordinator.timelineShown()
                     ready?()
                 }
+                await place.moveVoiceOver()
             } catch {
                 MXLog.error("ChatKit could not open \(id): \(error)")
                 #if DEBUG
@@ -119,6 +130,47 @@ struct ChatScreenLoader: View {
                 .allowsHitTesting(presenter.userIndicatorController.activeIndicator?.type == .modal)
         }
     }
+}
+
+/// Where a chat screen sits in its window, to move VoiceOver into it: it stood on the spinner,
+/// which is gone (ios#540). On the iPad the room is one column of several, so "the first element
+/// on screen" would be the wrong one.
+@MainActor
+private final class ChatScreenPlace {
+    weak var view: UIView?
+
+    func moveVoiceOver() async {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        await Task.yield()   // SwiftUI takes the spinner away first
+        guard let view, let window = view.window else { return }
+        let area = view.convert(view.bounds, to: window)
+        UIAccessibility.post(notification: .screenChanged, argument: Self.messages(in: window, area: area))
+    }
+
+    /// The timeline's table in that area; nil lets VoiceOver choose.
+    private static func messages(in view: UIView, area: CGRect) -> UITableView? {
+        if let table = view as? UITableView, let window = table.window {
+            let frame = table.convert(table.bounds, to: window)
+            if area.contains(CGPoint(x: frame.midX, y: frame.midY)) { return table }
+        }
+        for child in view.subviews.reversed() where !child.isHidden {
+            if let table = messages(in: child, area: area) { return table }
+        }
+        return nil
+    }
+}
+
+private struct ChatScreenPlaceView: UIViewRepresentable {
+    let place: ChatScreenPlace
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        place.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { }
 }
 
 /// Keeps a screen's coordinator alive for as long as SwiftUI keeps the view's state, and stops it
@@ -153,7 +205,7 @@ private struct ChatSheets {
         self.presenter = presenter
         self.timelineController = timelineController
         self.roomProxy = roomProxy
-        attachments = ChatAttachmentTray { urls in
+        attachments = ChatAttachmentTray(onSend: timeline.goToEnd) { urls in
             MediaUploadPreviewScreenViewModel(mediaURLs: urls,
                                               caption: nil,
                                               title: nil,
@@ -211,6 +263,10 @@ final class ChatFocusRequests: ObservableObject {
         let roomID: String
         let eventID: String
         var threadRootEventID: String?
+        /// From a notification or Für dich: read up to there. Else a search hit or a link.
+        var isNews = false
+
+        var arrival: ChatNews.Arrival { isNews ? .notification : .search }
     }
     static let shared = ChatFocusRequests()
     @Published var pending: Request?
@@ -246,20 +302,26 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
     private let sheets: ChatSheets
     private var cancellables = Set<AnyCancellable>()
 
-    /// - Parameter firstUnread: the first message after this account's read receipt
-    ///   (ChatReadStart), on top when the room opens; nil opens it at the end.
-    init(session: ChatKitSession, roomProxy: JoinedRoomProxyProtocol, firstUnread: String?, presenter: ChatScreenPresenter,
+    private let opensAt: ChatReadStart.Start
+    private var placeWatch: Task<Void, Never>?
+    /// The reader opened something from the room, a menu over it, or left it or the app (ios#587).
+    private var hasBeenAway = false
+
+    /// - Parameter start: where the room opens (ChatReadStart).
+    init(session: ChatKitSession, roomProxy: JoinedRoomProxyProtocol, start: ChatReadStart.Start, presenter: ChatScreenPresenter,
          host: ChatKitHost) {
         self.session = session
         self.roomProxy = roomProxy
         self.host = host
 
         let itemFactory = session.timelineItemFactory()
-        // The first unread message (ChatReadStart), unless a search result is about to show a
-        // message of its own.
+        opensAt = start
+        // The first new message, unless a search result or a notification is about to show one of
+        // its own.
         let pending = ChatFocusRequests.shared.pending
-        let readPosition = pending?.roomID == roomProxy.id && pending?.threadRootEventID == nil ? nil
-            : ChatReadStart.shared.start(firstUnread)
+        let request = pending?.roomID == roomProxy.id && pending?.threadRootEventID == nil ? pending : nil
+        ChatVisits.shared.open(.init(roomID: roomProxy.id, root: nil), start: start, request: request)
+        let readPosition = request == nil ? ChatReadStart.shared.start(start.eventID) : nil
         let timelineController = session.timelineControllerFactory.buildTimelineController(roomProxy: roomProxy,
                                                                                             initialFocussedEventID: readPosition,
                                                                                             timelineItemFactory: itemFactory,
@@ -306,12 +368,97 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] request in
                 ChatFocusRequests.shared.pending = nil
+                ChatVisits.shared.goes(.init(roomID: request.roomID, root: nil), to: request.eventID, as: request.arrival)
                 self?.timelineViewModel.context.send(viewAction: .focusOnEventID(request.eventID))
             }
             .store(in: &cancellables)
+
+        ChatVisits.shared.ways[.init(roomID: roomProxy.id, root: nil)] = { [weak self] eventID in
+            self?.timelineViewModel.context.send(viewAction: .focusOnEventID(eventID))
+        }
+        ChatVisits.shared.writes[.init(roomID: roomProxy.id, root: nil)] = { [weak self] in
+            self.map { ChatWritingReport.isWriting($0.composerViewModel.context) } ?? false
+        }
+        if case .at(let eventID) = opensAt { watchPlace(eventID) }
+        if opensAt == .notFound { lookLate() }
+    }
+
+    /// The room opened at its end without its place (C23): it goes on asking, and when the answer
+    /// comes an untouched list goes to the first new message, once (ios#587).
+    private func lookLate() {
+        let place = ChatNewsStore.Place(roomID: roomProxy.id, root: nil)
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in self?.hasBeenAway = true }
+            .store(in: &cancellables)
+        // A message's menu, its reactions or who read it: something is open over the list.
+        timelineViewModel.context.$viewState
+            .map { $0.bindings.actionMenuInfo != nil || $0.bindings.reactionSummaryInfo != nil || $0.bindings.readReceiptsSummaryInfo != nil }
+            .filter { $0 }
+            .sink { [weak self] _ in self?.hasBeenAway = true }
+            .store(in: &cancellables)
+        placeWatch = Task { [weak self, client = session.clientProxy] in
+            let answer = await ChatReadStart.late(client: client.client, roomID: place.roomID, ownUserID: client.userID,
+                                                  within: ChatReadStart.lateLimit - ChatReadStart.patience)
+            guard let self, !Task.isCancelled else { return }
+            let late = ChatReadStart.late(answer: answer, known: ChatNewsStore.shared.sureOpening(roomID: place.roomID, root: nil),
+                                          mayMove: mayMoveLate, isShown: { ChatVisits.shared.shows[place]?($0) == true })
+            switch late {
+            case .stays: break
+            case .nothingNew: _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
+            case .goes(let eventID): _ = ChatVisits.shared.goesLate(place, to: eventID, from: [.fallback])
+            case .shows(let eventID):
+                // Read as where the place was not found and all that is new is in sight (C31).
+                guard ChatVisits.shared.visits[place]?.rule.arrival == .fallback else { return }
+                _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
+                ChatVisits.shared.starts(place, at: eventID)
+            }
+        }
+    }
+
+    /// Whether a late answer may move the list: the room is in front, and the reader neither writes
+    /// nor has opened anything from it. The list's own touches are the visit rule's (`isUntouched`).
+    private var mayMoveLate: Bool {
+        !hasBeenAway && UIApplication.shared.applicationState == .active
+            && !ChatWritingReport.isWriting(composerViewModel.context) && !Self.isVoiceOverOnMessage
+    }
+
+    /// The element that holds an accessibility element: SwiftUI's are no UIAccessibilityElement.
+    private static func container(of element: Any) -> Any? {
+        let key = NSSelectorFromString("accessibilityContainer")
+        guard let object = element as? NSObject, object.responds(to: key) else { return nil }
+        return object.perform(key)?.takeUnretainedValue()
+    }
+
+    /// VoiceOver's cursor rests on a message: the list does not move away under it.
+    private static var isVoiceOverOnMessage: Bool {
+        guard UIAccessibility.isVoiceOverRunning, let focused = UIAccessibility.focusedElement(using: .notificationVoiceOver) else { return false }
+        var next: Any? = focused
+        while let current = next {
+            if current is UITableView { return true }
+            next = (current as? UIView)?.superview ?? Self.container(of: current)
+        }
+        return false
+    }
+
+    /// The first new message did not come (the network, or it is gone): the controller then shows
+    /// the live timeline, and the room stands at its end without having been read to it (C23).
+    private func watchPlace(_ eventID: String) {
+        placeWatch = Task { [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !Task.isCancelled else { return }
+                let items = timelineController.timelineItems.compactMap { $0.id.eventID }
+                if items.contains(eventID) { return }
+                if !items.isEmpty, timelineController.timelineKind == .live {
+                    return ChatVisits.shared.gaveUp(.init(roomID: roomProxy.id, root: nil), on: eventID)
+                }
+            }
+        }
     }
 
     func stop() {
+        placeWatch?.cancel()
+        ChatVisits.shared.close(.init(roomID: roomProxy.id, root: nil))
         moveFullyRead()
         composerViewModel.stop()
         screenViewModel.stop()
@@ -347,10 +494,14 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
 
     func toPresentable() -> AnyView {
         let info = roomProxy.infoPublisher.value
-        let title = info.isDirect ? info.displayNameOrID : ChatKitStrings.channel(info.displayNameOrID)
+        let conversation = ChatConversations.shared.rooms[roomProxy.id]
+        let title = conversation?.name ?? (info.isDirect ? info.displayNameOrID : ChatKitStrings.channel(info.displayNameOrID))
         return AnyView(ChatRoomScreen(context: screenViewModel.context,
                                       timelineContext: timelineViewModel.context,
-                                      onLeave: { [weak self] in self?.moveFullyRead() },
+                                      onLeave: { [weak self] in
+                                          self?.hasBeenAway = true
+                                          self?.moveFullyRead()
+                                      },
                                       composerToolbar: ComposerToolbar(context: composerViewModel.context),
                                       title: title,
                                       // The room's topic if it has one; no member count, which is the same
@@ -358,10 +509,17 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
                                       subtitle: info.topic.flatMap { $0.isEmpty ? nil : $0 })
             .environment(\.chatComposerPlaceholder, ChatKitStrings.messageTo(title))
             .environment(\.chatAttachmentTray, sheets.attachments)
-            .environment(\.chatShowsEncryptionNote, info.isDirect))
+            // A conversation of two says it in the line of the yes (ChatConversations).
+            .environment(\.chatShowsEncryptionNote, info.isDirect && conversation == nil))
     }
 
     private func handle(_ action: TimelineViewModelAction) {
+        switch action {
+        // The list's scroll direction and the composer's own state: no way of the reader's from here.
+        // Scrolls and writing count by themselves (the visit rule, `mayMoveLate`).
+        case .hasScrolled, .composer: break
+        default: hasBeenAway = true // a thread, a photo, a profile, a picker: the reader went somewhere from here
+        }
         switch action {
         case .displayThread(let itemID):
             guard let eventID = itemID.eventID else { return }
@@ -377,7 +535,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         case .displayGIFLibrary:
             host?.pickGIF(roomID: roomProxy.id) { [weak self] gif in
                 guard let self else { return }
-                ChatGIFLibrary.send(gif, on: timelineController, host: host)
+                ChatGIFLibrary.send(gif, on: timelineController, timeline: sheets.timeline, host: host)
             }
         case .displayMediaUploadPreviewScreen(let mediaURLs):
             sheets.attachments.add(mediaURLs) // pasted: into the strip too (#233)
@@ -443,13 +601,17 @@ private struct ChatRoomScreen: View {
     let title: String
     let subtitle: String?
 
+    @ObservedObject private var conversations = ChatConversations.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
+
+    /// A conversation nobody can write in any more (the other one left, or a block) says so itself:
+    /// the room's own rights only show it once the server took them.
+    private var canWrite: Bool { conversations.rooms[timelineContext.viewState.roomID]?.isWritable != false }
 
     @Environment(\.chatRoomHeaderHidden) private var headerHidden
     @State private var composerHeight: CGFloat = 0
     @State private var composerTop: CGFloat?
     @Environment(\.chatTimelineTopFade) private var topFade
-    @Environment(\.chatTimelineTopInset) private var floatingBarHeight
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
@@ -469,18 +631,24 @@ private struct ChatRoomScreen: View {
                 .accessibilityIdentifier("room.floatingDate")
                 // Below a bar floating over the timeline (the #one room bar), not behind it
                 // (ios#457): the timeline runs on under that bar, its top is the screen's.
-                .padding(.top, floatingBarHeight > 0 ? floatingBarHeight + 8 : 13)
+                .chatFloatingDatePlace()
             }
+            .overlay { ChatEmptyRoomNotice(roomID: timelineContext.viewState.roomID) }
             .overlay(alignment: .bottom) {
                 // Tweetbot's way (Thorsten, 2026-11-19): the room opens where the reader stopped;
                 // this goes to the newest. It replaces the "zur ersten springen" pill.
-                ChatJumpToEndButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
-                    timelineContext.send(viewAction: .scrollToBottom)
-                }
+                ChatTimelineButtons(context: timelineContext)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Group {
-                    if context.viewState.canSendMessage {
+                    if !canWrite {
+                        Text(ChatKitStrings.conversationClosed)
+                            .font(style.fonts.time)
+                            .foregroundStyle(style.colors.ink3)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .accessibilityIdentifier("conversation.closed")
+                    } else if context.viewState.canSendMessage {
                         composerToolbar
                     } else {
                         ComposerDisabledView()
@@ -488,6 +656,7 @@ private struct ChatRoomScreen: View {
                 }
                 .padding(.top, 8)
                 .modifier(ChatComposerGround())
+                .modifier(ChatComposerNoticePlace())
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
                 .environmentObject(timelineContext)
@@ -506,6 +675,8 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
     private let sheets: ChatSheets
     private let roomID: String
     private let rootEventID: String
+    private let readPosition: String?
+    private weak var missingReplies: ChatMissingReplies?
     private weak var host: ChatKitHost?
     private var cancellables = Set<AnyCancellable>()
 
@@ -514,11 +685,13 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         self.host = host
         roomID = roomProxy.id
         self.rootEventID = rootEventID
+        let place = ChatNewsStore.Place(roomID: roomProxy.id, root: rootEventID)
+        ChatNewsStore.shared.complete(place)
         let itemFactory = session.timelineItemFactory()
         // The first reply after this account's receipt (ChatReadStart), asked while the
         // timeline builds; not needed when a link names a reply.
         let linked = ChatFocusRequests.shared.pending.map { $0.roomID == roomProxy.id && $0.threadRootEventID == rootEventID } ?? false
-        async let firstNew = linked || !ChatReadStart.isOn ? nil : ChatThreadActivity.shared.firstNewReply(roomID: roomProxy.id, rootEventID: rootEventID)
+        async let lookup = linked || !ChatReadStart.isOn ? .end : ChatThreadActivity.shared.start(roomID: roomProxy.id, rootEventID: rootEventID)
         let result = await session.timelineControllerFactory.buildThreadTimelineController(threadRootEventID: rootEventID,
                                                                                             initialFocussedEventID: nil,
                                                                                             roomProxy: roomProxy,
@@ -535,9 +708,19 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
            request.threadRootEventID == rootEventID {
             ChatFocusRequests.shared.pending = nil
             readPosition = ChatReadStart.shared.link(request.eventID)
+            let known: ChatReadStart.Start = switch ChatNewsStore.shared.opening(roomID: roomProxy.id, root: rootEventID) {
+            case .firstNew(let eventID): .at(eventID)
+            default: .end
+            }
+            ChatVisits.shared.open(place, start: known, request: request)
         } else {
-            readPosition = ChatReadStart.shared.start(await firstNew)
+            let start = await lookup
+            readPosition = ChatReadStart.shared.start(start.eventID)
+            ChatVisits.shared.open(place, start: start)
         }
+        self.readPosition = readPosition
+        missingReplies = ChatMissingReplies.of(place)
+        await missingReplies?.settle()
         let parameters = ThreadTimelineScreenCoordinatorParameters(userSession: session.userSession,
                                                                    roomProxy: roomProxy,
                                                                    focussedEventID: readPosition,
@@ -566,8 +749,19 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             .sink { [weak self] action in self?.handle(action) }
             .store(in: &cancellables)
         coordinator.start()
+        let place = ChatNewsStore.Place(roomID: roomID, root: rootEventID)
+        if let readPosition { ChatThreadPlace.load(readPosition, of: place, in: sheets.timelineController) }
+        ChatVisits.shared.writes[place] = { [weak self] in
+            self.map { ChatWritingReport.isWriting($0.coordinator.composerContext) } ?? false
+        }
+        // Not on a timeline of its own: that would be the room's, not the thread's.
+        ChatVisits.shared.ways[place] = { [weak self] eventID in
+            guard let self else { return }
+            ChatThreadPlace.load(eventID, of: place, in: sheets.timelineController) { [weak self] in
+                self?.coordinator.timelineContext.send(viewAction: .focusOnEventID(eventID))
+            }
+        }
         loadRoot()
-        catchUp()
         if ChatReplyRequests.shared.take(rootEventID) {
             // The composer takes focus only once its view is on screen, after the push.
             focusTask = Task { [weak self] in
@@ -599,42 +793,17 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
 
     private var rootLoad: Task<Void, Never>?
 
-    /// The thread's newest reply, when the view lacks it (ios#337). The SDK builds a thread's
-    /// timeline from its own cache, which misses a reply that came while the app was away (a
-    /// gap in the sync): the view ended one reply early, nothing could read that reply, and the
-    /// thread stayed "neu" in Für dich for good. The server's thread relations name the newest
-    /// reply; when the view has not got it once it settled, the view goes to it as a link does,
-    /// on a timeline loaded from the server around it, where it shows and gets read.
-    private func catchUp() {
-        catchUpTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1500))
-            guard let self, !Task.isCancelled,
-                  let fetched = await ChatThreadActivity.shared.fetchRepliers?(roomID, rootEventID),
-                  let newest = fetched.log.max(by: { $0.date < $1.date })?.eventID,
-                  !Task.isCancelled else { return }
-            // Missing twice, 3 s apart: a thread still loading its first page (a discussion the
-            // server just made) brings the reply by itself, and a jump then took the reader away
-            // from the start post (DiscussionUITests, v1.0.0-rc10's tag run, first try).
-            guard !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }) else { return }
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled,
-                  !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }) else { return }
-            MXLog.info("Thread \(rootEventID): newest reply not in the view, loading it from the server")
-            coordinator.timelineContext.send(viewAction: .focusOnEventID(newest))
-        }
-    }
-
-    private var catchUpTask: Task<Void, Never>?
-
     func stop() {
         rootLoad?.cancel()
-        catchUpTask?.cancel()
         focusTask?.cancel()
+        ChatVisits.shared.close(.init(roomID: roomID, root: rootEventID))
+        missingReplies?.close()
         coordinator.stop()
     }
 
     func toPresentable() -> AnyView {
         AnyView(coordinator.toPresentable()
+            .modifier(ChatWritingReport(context: coordinator.composerContext))
             .environment(\.chatComposerPlaceholder, ChatKitStrings.replyPlaceholder)
             .environment(\.chatAttachmentTray, sheets.attachments))
     }
@@ -650,7 +819,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         case .presentGIFLibrary:
             host?.pickGIF(roomID: roomID) { [weak self] gif in
                 guard let self else { return }
-                ChatGIFLibrary.send(gif, on: sheets.timelineController, host: host)
+                ChatGIFLibrary.send(gif, on: sheets.timelineController, timeline: sheets.timeline, host: host)
             }
         case .presentRoomMemberDetails(let userID):
             host?.openUser(userID: userID)
@@ -703,30 +872,44 @@ enum ChatKitStrings {
     /// A thread's card before its count is known.
     static let repliesUnknown = "Antworten"
 
+    /// In place of the composer in a conversation that takes no more messages. Never why.
+    #if DIRECT_MESSAGES
+    static let conversationClosed = "In diesem Gespräch kannst du nichts mehr schreiben."
+    #else
+    static let conversationClosed = ""
+    #endif
+
     /// Composer placeholder in a channel and in a thread.
     static func messageTo(_ roomName: String) -> String { "Nachricht an \(roomName)" }
 
     /// A channel's name with one "#" and no space (Thorsten, 2026-12-01: "#bugs statt # bugs"): "#Fotos", and "#one-Chat" as it is (it carries its own).
     static func channel(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
     static let replyPlaceholder = "Antworten…"
+    /// In a thread whose replies the server refuses (ios#640).
+    static let repliesMissing = "Ältere Antworten fehlen noch"
+    static let tryAgain = "Nochmal"
+    static let tryAgainHint = "Fragt sofort nach den fehlenden Antworten."
     /// A message's menu: reply with the message quoted above, as the web shows it (issue 430).
     static let quoteReply = "Mit Zitat antworten"
-    static let unread = "ungelesen"
+    /// The buttons of a message's right swipe (hub#145).
+    static let quote = "Zitieren"
+    static let openThread = "Thread öffnen"
+    static let playVideo = "Video abspielen"
+    static let playsVideo = "Zeigt das Video im Chat"
+    static let videoFails = "Das Video lässt sich gerade nicht laden."
+    static let videoRefused = "Dieses Video lässt sich hier nicht abspielen."
+    static let openVideoPage = "Auf YouTube öffnen"
     /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"
     static let unpin = "Lösen"
     static let markRead = "Als gelesen markieren"
     static let markUnread = "Als ungelesen markieren"
+    static let markAllRead = "Alles gelesen"
     static let markReadShort = "Gelesen"
     static let pinned = "angepinnt"
-    /// Hiding a thread from the Threads list, and back (Thorsten, 2026-12-06).
-    static let hide = "Ausblenden"
-    static let unhide = "Einblenden"
-    static let hidden = "ausgeblendet"
-    /// The Threads list's three sections, each folds open and shut.
+    /// The Threads list's sections; the third, "Stumm", is named after its step (ChatStep).
     static let sectionPinned = "Angeheftet"
     static let sectionRecent = "Neueste"
-    static let sectionHidden = "Ausgeblendet"
     static let showMore = "Mehr anzeigen"
     /// The title of a thread card for a thread without a name (design C+), and VoiceOver's word for it.
     static let unnamedThread = "Thread"
@@ -748,7 +931,13 @@ enum ChatKitStrings {
 
     /// The Threads tab when it is empty.
     static let noThreadsTitle = "Noch keine Threads"
-    static let noThreadsText = "Wenn du in einem Thread schreibst oder einen beginnst, steht er hier."
+    static let noThreadsText = "Hier stehen die Threads aus allen Räumen."
+    /// Every thread there is belongs to a muted room.
+    static let allThreadsMutedTitle = "Keine Threads"
+    static let allThreadsMutedText = "Threads aus stummen Räumen stehen hier nicht. Du findest sie im Raum."
+    /// The server gave no answer, and the device knows no thread (ios#596).
+    static let noConnectionTitle = "Keine Verbindung"
+    static let threadsNoConnectionText = "Die Threads laden, sobald das Netz wieder da ist."
 
 }
 
@@ -759,16 +948,39 @@ extension EnvironmentValues {
     @Entry var chatShowsEncryptionNote = false
 }
 
+/// Tells the app whether someone writes in this screen's composer (`chatWriting`).
+private struct ChatWritingReport: ViewModifier {
+    @ObservedObject var context: ComposerToolbarViewModel.Context
+    @Environment(\.chatWriting) private var report
+
+    /// The field has the keyboard, or holds a text or waiting photos.
+    private var writing: Bool { Self.isWriting(context) }
+
+    static func isWriting(_ context: ComposerToolbarViewModel.Context) -> Bool {
+        context.composerFocused || !context.plainComposerText.string.isEmpty
+            || !context.viewState.composerEmpty || context.viewState.hasAttachments
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: writing, initial: true) { report?(writing) }
+    }
+}
+
 /// Holds a screen's timeline context for its sheets, which are made before the timeline.
 @MainActor
 final class ChatTimelineContextBox {
     weak var context: TimelineViewModel.Context?
+
+    /// The reader sent something: they see it at the end.
+    func goToEnd() { context?.send(viewAction: .scrollToBottom) }
 }
 
 /// "Zum Ende springen": the capsule over the composer while the reader is not at the newest
 /// message, in the style of the pill it replaces.
 struct ChatJumpToEndButton: View {
     let isHidden: Bool
+    /// The new posts further down (C35).
+    var newCount = 0
     let action: () -> Void
 
     var body: some View {
@@ -781,12 +993,23 @@ struct ChatJumpToEndButton: View {
                     .foregroundStyle(Color.compound.iconPrimary)
                     .frame(width: 52, height: 52)
                     .modifier(JumpGlass())
+                    .overlay(alignment: .top) {
+                        if newCount > 0 {
+                            Text(newCount > 99 ? "99+" : "\(newCount)")
+                                .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .background(ChatKitStyle.current.colors.news, in: .capsule)
+                                .offset(y: -8)
+                        }
+                    }
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.trailing, 16)
-            .padding(.bottom, 12)
             .accessibilityLabel("Zum Ende springen")
+            .accessibilityValue(newCount == 0 ? "" : newCount == 1 ? "1 neue Nachricht" : "\(newCount) neue Nachrichten")
             .accessibilityIdentifier("room.jumpToEnd")
             .transition(.opacity)
         }

@@ -57,4 +57,37 @@ final class ThreadFirstNewTests: XCTestCase {
         XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: at(2), followed: true), 2)
         XCTAssertEqual(firstNew(log, readUpTo: at(2)), "$7.0")
     }
+
+    // MARK: More replies than were fetched (C22)
+
+    func testTheOldestReplyFetchedIsNotTheFirstNewOne() {
+        let log = (61...160).map { reply(dom, Double($0)) }
+        func start(_ log: [ChatThreadCount.Reply], total: Int, readUpTo: Date?) -> ChatThreadCount.Start {
+            ChatThreadCount.start(log, total: total, ownUserID: me, readUpTo: readUpTo)
+        }
+        XCTAssertEqual(start(log, total: 160, readUpTo: at(5)), .unknown, "55 new ones lie before those fetched")
+        XCTAssertEqual(start(log, total: 160, readUpTo: nil), .unknown)
+        XCTAssertEqual(start(log, total: 160, readUpTo: at(61)), .at("$62.0"))
+        XCTAssertEqual(start(log, total: 160, readUpTo: at(160)), .end)
+        XCTAssertEqual(start(log, total: 100, readUpTo: at(5)), .at("$61.0"), "all of them are here")
+        XCTAssertEqual(start(log + [reply(me, 70)], total: 161, readUpTo: at(5)), .at("$71.0"), "written since: read up to there")
+    }
+
+    /// The request for the total failed (ios#629): the newest 100 are not all there are.
+    func testWithoutATotalTheOldestReplyFetchedIsNotTheFirstNewOne() {
+        let log = (61...160).map { reply(dom, Double($0)) }
+        func start(_ readUpTo: Date?) -> ChatThreadCount.Start {
+            ChatThreadCount.start(log, total: ChatThreadCount.total(bundled: nil, fetched: log.count, hasMore: true), ownUserID: me, readUpTo: readUpTo)
+        }
+        XCTAssertEqual(start(at(5)), .unknown)
+        XCTAssertEqual(start(nil), .unknown)
+        XCTAssertEqual(start(at(61)), .at("$62.0"), "one that is read is among them")
+        XCTAssertEqual(start(at(160)), .end)
+    }
+
+    func testTheTotalIsTheServersOrAllThatWasFetched() {
+        XCTAssertEqual(ChatThreadCount.total(bundled: 160, fetched: 100, hasMore: true), 160)
+        XCTAssertEqual(ChatThreadCount.total(bundled: nil, fetched: 7, hasMore: false), 7)
+        XCTAssertNil(ChatThreadCount.total(bundled: nil, fetched: 100, hasMore: true))
+    }
 }

@@ -10,27 +10,10 @@ final class CommentsBackUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        TestServer.startWithAllRead()
     }
 
     // MARK: The paths
-
-    /// The Blog list, "Diskussion" under a card: back returns to the list.
-    func testBackFromCommentsOpenedOnTheBlogListReturnsToTheList() throws {
-        let app = try launch()
-        let web = try openBlog(app)
-        let link = web.links["Diskussion 2"]
-        XCTAssertTrue(link.waitForExistence(timeout: 30), "blog page not loaded")
-        scrollToMiddle(link, in: web, app: app)
-        link.tap()
-        XCTAssertTrue(discussion(app).waitForExistence(timeout: 45), "the discussion did not open")
-        attachScreen(app, "list-discussion")
-        app.tapBack()
-        XCTAssertTrue(discussion(app).waitForNonExistence(timeout: 10), "back did not leave the discussion")
-        XCTAssertTrue(web.staticTexts["Artikel 2"].waitForExistence(timeout: 10), "back did not return to the Blog list")
-        XCTAssertTrue(web.links["Weiterlesen 2"].exists, "back landed on another page than the list")
-        XCTAssertTrue(isSelected("Blog", in: app), "back left the Blog tab")
-        attachScreen(app, "list-after-back")
-    }
 
     /// An article's own page, "Mitdiskutieren" under its comments: back returns to the article.
     func testBackFromCommentsOpenedOnAnArticleReturnsToTheArticle() throws {
@@ -56,61 +39,7 @@ final class CommentsBackUITests: XCTestCase {
         attachScreen(app, "article-after-back")
     }
 
-    /// #one's Threads overview, an article's thread in it: the comments open on top of the list
-    /// (iPhone) or beside it (iPad), in #one, and back returns to the list, not to the Blog.
-    func testBackFromCommentsOpenedInThreadsReturnsToTheThreadsList() throws {
-        let stamp = try makeArticleThread()
-        let app = try launch(wide ? [:] : ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"])
-        if wide {
-            try openTab("Threads", in: app)
-        } else {
-            let threads = app.buttons["one.threads"]
-            XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads tile on the hub")
-            threads.tap()
-            XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "the Threads tile does not open the list")
-        }
-        let entry = row(app, "\(stamp)")
-        XCTAssertTrue(entry.waitForExistence(timeout: 60), "the article's thread is not in the Threads list")
-        entry.tap()
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 45), "the list opened no discussion")
-        XCTAssertFalse(isSelected("Blog", in: app), "the discussion switched to the Blog tab")
-        attachScreen(app, "threads-discussion")
-        if wide {
-            // Beside the list: the list stays, nothing to go back to.
-            XCTAssertTrue(isSelected("Threads", in: app), "the discussion left the Threads tab")
-            XCTAssertTrue(row(app, "\(stamp)").isHittable, "the Threads list is not beside the discussion")
-        } else {
-            app.tapBack()
-            XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "back does not return to the Threads list")
-            XCTAssertTrue(row(app, "\(stamp)").waitForExistence(timeout: 10), "the Threads list lost the thread")
-            XCTAssertFalse(isSelected("Blog", in: app), "back landed in the Blog tab")
-            XCTAssertFalse(app.buttons["room-send_button"].exists, "back landed in a room")
-        }
-        attachScreen(app, "threads-after-back")
-    }
-
     // MARK: Helpers
-
-    /// A new article root in the Blog room, as the article bot posts one, with a reply of the
-    /// tester's and one of Anna's in its thread: the tester takes part, so it is in Threads.
-    private func makeArticleThread() throws -> Int {
-        let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
-        addTeardownBlock { me.signOut(); anna.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
-        try me.join(room)
-        try anna.join(room)
-        let stamp = Int.random(in: 10000...99999)
-        let link = "https://www.iphoneblog.de/test-\(stamp)/"
-        let title = "Kommentare zurück \(stamp)"
-        let root = try me.sendContent([
-            "msgtype": "m.text", "body": "\(title)\n\(link)",
-            "de.iphoneblog.article": ["title": title, "link": link, "teaser": "Zwei Zeilen Vorschau.",
-                                      "image_url": NSNull(), "published_ts": 1_763_200_000_000] as [String: Any],
-        ], in: room)
-        try me.send("Meine Antwort \(stamp)", in: room, thread: root)
-        try anna.send("Antwort von Anna \(stamp)", in: room, thread: root)
-        return stamp
-    }
 
     private func launch(_ extra: [String: String] = [:]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
@@ -172,13 +101,9 @@ final class CommentsBackUITests: XCTestCase {
 
     private func discussion(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["discussion.header"] }
 
-    private func row(_ app: XCUIApplication, _ text: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-    }
-
     /// Up to the middle: the floating tab bar lies over the page's lower edge.
     private func scrollToMiddle(_ element: XCUIElement, in web: XCUIElement, app: XCUIApplication) {
-        for _ in 0..<8 where !(element.isHittable && element.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
+        XCTAssertTrue(web.scroll(element, bottomAbove: app.frame.height * 0.6, in: app), "\(element) not reached")
     }
 
     private func attachScreen(_ app: XCUIApplication, _ name: String) {

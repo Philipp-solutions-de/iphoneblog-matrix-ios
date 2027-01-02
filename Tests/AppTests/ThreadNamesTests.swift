@@ -110,4 +110,52 @@ final class ThreadNamesTests: XCTestCase {
         XCTAssertEqual(result.events, [.init(sender: owner, name: "Eins")])
         XCTAssertEqual(result.next, "t2")
     }
+
+    // MARK: The line in the thread (hub#143)
+
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+    private func event(_ id: String, _ sender: String, _ name: String, after seconds: TimeInterval) -> ThreadNames.NameEvent {
+        .init(sender: sender, name: name, id: id, date: start.addingTimeInterval(seconds))
+    }
+
+    /// Who, the name and when; an event the rule skips and an unchanged name are no renaming.
+    func testARenameIsALineIgnoredAndUnchangedNamesAreNone() {
+        let renames = ThreadNames.renames([
+            event("$1", owner, "Eins", after: 3600),
+            event("$2", member, "Vom Mitglied", after: 3601),
+            event("$3", owner, " Eins ", after: 3602),
+            event("$4", admin, "Zwei", after: 3603),
+            event("$5", owner, "Drei", after: 3604),
+            event("$6", admin, "", after: 3605),
+        ], owner: owner, started: start, power: power)
+        XCTAssertEqual(renames, [
+            .init(id: "$1", sender: owner, name: "Eins", date: start.addingTimeInterval(3600)),
+            .init(id: "$4", sender: admin, name: "Zwei", date: start.addingTimeInterval(3603)),
+            .init(id: "$6", sender: admin, name: nil, date: start.addingTimeInterval(3605)),
+        ])
+        XCTAssertEqual(ThreadNames.renames([], owner: owner, started: start, power: power), [])
+    }
+
+    func testTheTitleANewThreadStartsWithIsNoRenaming() {
+        let events = [event("$1", owner, "Titel", after: 0.4), event("$2", owner, "Neuer Titel", after: 9)]
+        XCTAssertEqual(ThreadNames.renames(events, owner: owner, started: start, power: power).map(\.id), ["$2"])
+        // An admin who names someone else's thread right away did change it.
+        XCTAssertEqual(ThreadNames.renames([event("$1", admin, "Titel", after: 0.4)], owner: owner, started: start, power: power).map(\.id), ["$1"])
+        XCTAssertEqual(ThreadNames.renames([event("$1", owner, "Titel", after: 60)], owner: owner, started: start, power: power).map(\.id), ["$1"])
+    }
+
+    func testTheLinesWordsWithAndWithoutThePerson() {
+        XCTAssertEqual(ThreadNames.text("GIFs", by: "Anna"), "Anna hat den Thread umbenannt in „GIFs“")
+        XCTAssertEqual(ThreadNames.text("GIFs", by: nil), "Thread umbenannt in „GIFs“")
+        XCTAssertEqual(ThreadNames.text(nil, by: "Anna"), "Anna hat den Namen des Threads entfernt")
+        XCTAssertEqual(ThreadNames.text(nil, by: nil), "Name des Threads entfernt")
+    }
+
+    func testTheRelationsPageKeepsEachEventsIDAndTime() throws {
+        let page: [String: Any] = ["chunk": [
+            ["type": "de.iphoneblog.thread.name", "sender": owner, "event_id": "$1", "origin_server_ts": 7000, "content": ["name": "A"]],
+        ]]
+        let result = ThreadNames.page(try JSONSerialization.data(withJSONObject: page))
+        XCTAssertEqual(result.events, [.init(sender: owner, name: "A", id: "$1", date: Date(timeIntervalSince1970: 7))])
+    }
 }

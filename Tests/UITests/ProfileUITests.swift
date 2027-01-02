@@ -1,7 +1,7 @@
 import XCTest
 
 /// A tap on a sender in the timeline opens the app's profile sheet (Thorsten, 2026-11-17:
-/// "„View Profile" funktioniert nicht"): name, "Kontaktdaten an <Name> senden…", Blockieren, Melden.
+/// "„View Profile" funktioniert nicht"): name, "Kontaktdaten teilen…", Blockieren, Melden.
 final class ProfileUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -56,9 +56,13 @@ final class ProfileUITests: XCTestCase {
         sleep(2)
 
         // The newest message sits just above the composer; its avatar is at the row's left,
-        // level with the name above the text. Message rows report no frame to XCUITest.
+        // level with the name above the text. Message rows report no frame to XCUITest. The left
+        // edge is the timeline's, not the screen's: on an iPad the room list stands left of it.
+        let timeline = app.tables.containing(
+            NSPredicate(format: "value CONTAINS %@", "Profiltest \(stamp)")).firstMatch
+        XCTAssertTrue(timeline.exists, "no timeline holds the other's message")
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: 34, dy: composer.frame.minY - 52)).tap()
+            .withOffset(CGVector(dx: timeline.frame.minX + 34, dy: composer.frame.minY - 52)).tap()
 
         // A room admin (as Thorsten, and the tester who made the test room) first gets Element X's
         // member sheet with removal and ban; its "Profil ansehen" must lead to the profile.

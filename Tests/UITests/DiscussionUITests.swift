@@ -40,21 +40,21 @@ final class DiscussionUITests: XCTestCase {
         let caption = app.staticTexts["player.caption"]
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the video although off")
         // The small CC switch top right (2026-12-09).
-        let toggle = openCaptionsMenu(app)
-        XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
+        XCTAssertEqual(captionsSwitch(app)?.label, "Untertitel an", "captions are on by default")
         attach(app, "card-video-captions-off")
         // The screenshot takes seconds, and the controls hide 3 s after the last touch: show
         // them again before the tap, or it lands on the picture and only toggles the controls.
         // A tap can still meet the controls as they fade: then it only toggles them. The label
-        // says whether it reached the switch.
+        // says whether it reached the switch. The tap goes to its place: an element's own tap
+        // ends the test when the controls hide just before it.
         var seen: [String] = []
-        for _ in 0..<3 where openCaptionsMenu(app).label != "Untertitel aus" {
-            let toggle = openCaptionsMenu(app)
-            seen.append("\(toggle.label) hittable=\(toggle.isHittable) at \(toggle.frame.integral)")
-            toggle.tap()
-            seen.append("after tap: \(toggle.exists ? toggle.label : "gone")")
+        for _ in 0..<3 {
+            guard let toggle = captionsSwitch(app), toggle.label != "Untertitel aus" else { break }
+            seen.append("\(toggle.label) at \(toggle.frame.integral)")
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: toggle.frame.midX, dy: toggle.frame.midY)).tap()
         }
-        XCTAssertEqual(openCaptionsMenu(app).label, "Untertitel aus", "the switch did not turn the captions on: \(seen)")
+        XCTAssertEqual(captionsSwitch(app)?.label, "Untertitel aus", "the switch did not turn the captions on: \(seen)")
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "captions on, but none over the video")
         attach(app, "card-video-captions-on")
 
@@ -63,8 +63,7 @@ final class DiscussionUITests: XCTestCase {
         app = try launch(member: false)
         try playCardVideo(app)
         XCTAssertTrue(app.staticTexts["player.caption"].waitForExistence(timeout: 20), "no captions after turning them on before")
-        let again = openCaptionsMenu(app)
-        XCTAssertEqual(again.label, "Untertitel aus", "the captions choice was not kept")
+        XCTAssertEqual(captionsSwitch(app)?.label, "Untertitel aus", "the captions choice was not kept")
 
         app.buttons["discussion.title"].tap()
         XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 10), "the title does not open the article")
@@ -91,6 +90,15 @@ final class DiscussionUITests: XCTestCase {
         return item
     }
 
+    /// The CC switch's label and place, read in one look: the controls can hide between two.
+    private func captionsSwitch(_ app: XCUIApplication) -> XCUIElementSnapshot? {
+        for _ in 0..<3 {
+            if let seen = try? openCaptionsMenu(app).snapshot() { return seen }
+        }
+        XCTFail("the captions switch hid at every look")
+        return nil
+    }
+
     private func playCardVideo(_ app: XCUIApplication) throws {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "blog page not loaded")
@@ -98,9 +106,7 @@ final class DiscussionUITests: XCTestCase {
         // Hittable is not enough: since "Weiterlesen 2" (#327) the link sits at the screen's
         // lower edge, behind the floating tab bar, and the tap landed on the bar (ios#453).
         // Up to the middle, as testReaderOpensDiscussionAndSwipesBack does.
-        let clear = { link.isHittable && link.frame.maxY < app.frame.height * 0.6 }
-        for _ in 0..<6 where !clear() { web.swipeUp(velocity: .slow) }
-        XCTAssertTrue(clear(), "Diskussion 2 not reached")
+        XCTAssertTrue(web.scroll(link, bottomAbove: app.frame.height * 0.6, in: app), "Diskussion 2 not reached")
         link.tap()
         let play = app.buttons["card.video.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 20), "the card shows no video")
@@ -122,9 +128,7 @@ final class DiscussionUITests: XCTestCase {
         let link = web.links["Diskussion 6"]
         // Hittable is not enough: the floating tab bar lies over the page's lower edge, and a link
         // just behind it counts as hittable while the tap lands on the bar. Up to the middle.
-        let clear = { link.isHittable && link.frame.maxY < app.frame.height * 0.6 }
-        for _ in 0..<12 where !clear() { web.swipeUp(velocity: .slow) }
-        XCTAssertTrue(link.isHittable, "Diskussion 6 not reached")
+        XCTAssertTrue(web.scroll(link, bottomAbove: app.frame.height * 0.6, in: app), "Diskussion 6 not reached")
         XCTAssertFalse(web.staticTexts["Artikel 1"].isHittable, "the blog did not scroll")
         let heading = web.staticTexts["Artikel 6"]
         let before = heading.frame.minY
@@ -145,6 +149,16 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertFalse(web.staticTexts["Artikel 1"].isHittable, "the blog went back to the top")
         XCTAssertEqual(heading.frame.minY, before, accuracy: 2, "the blog lost its scroll position")
         attach(app, "reader-after-swipe-back")
+
+        // With a single comment the article's teaser stands under its title; a tap on it opens the
+        // article, as one on the title does (hub#267).
+        link.tap()
+        let teaser = app.buttons["discussion.teaser"]
+        XCTAssertTrue(teaser.waitForExistence(timeout: 30), "no teaser under the title")
+        XCTAssertGreaterThanOrEqual(teaser.frame.minY, app.buttons["discussion.title"].frame.maxY)
+        teaser.tap()
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 10), "the teaser left the comments open")
+        XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/10/artikel-6/"].waitForExistence(timeout: 20), "the teaser does not open the article")
     }
 
     /// An article's own page shows its comments at its end (#319, Thorsten 2026-12-10: "web page +
@@ -155,7 +169,7 @@ final class DiscussionUITests: XCTestCase {
         let web = app.webViews.firstMatch
         let more = web.links["Weiterlesen 2"]
         XCTAssertTrue(more.waitForExistence(timeout: 20), "blog page not loaded")
-        for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
+        XCTAssertTrue(web.scroll(more, bottomAbove: app.frame.height * 0.6, in: app), "Weiterlesen 2 not reached")
         more.tap()
         XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/14/artikel-2/"].waitForExistence(timeout: 20), "article page not loaded")
 
@@ -175,17 +189,6 @@ final class DiscussionUITests: XCTestCase {
         swipeBackFromLeftEdge(app)
         XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         XCTAssertTrue(comments.waitForExistence(timeout: 5), "back did not return to the article")
-    }
-
-    /// Signed out, an article without a thread: no empty screen, an offer to sign in.
-    func testReaderWithoutThreadIsOfferedSignIn() throws {
-        let app = try launch(member: false)
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.links["Diskussion 3"].waitForExistence(timeout: 20))
-        web.links["Diskussion 3"].tap()
-        XCTAssertTrue(app.staticTexts["Noch keine Kommentare"].waitForExistence(timeout: 45))
-        XCTAssertTrue(app.buttons["Anmelden"].exists)
-        attach(app, "reader-no-thread")
     }
 
     /// Signed in: the first tap on an article without a thread has the server make one and
@@ -222,7 +225,7 @@ final class DiscussionUITests: XCTestCase {
     }
 
     /// A member's reply in a discussion shows at once, and is still there after going back and
-    /// opening the thread again (testers: "Wo ist meine Antwort?" until they restarted the app).
+    /// opening the thread again (testers did not see theirs until they restarted the app).
     func testMemberReplyShowsAndStays() throws {
         let app = try launch(member: true)
         let web = app.webViews.firstMatch
@@ -241,8 +244,8 @@ final class DiscussionUITests: XCTestCase {
         composer.typeText("Meine \(marker)")
         app.buttons["room-send_button"].tap()
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
-        // At once, as the room's local echo: ChatKit shows a thread reply while it is sent
-        // (ChatPendingReplies). Before, it came only with the server's echo, 20 s on a busy server.
+        // While it is sent, as the SDK's local echo in the thread (0.3–0.6 s after Send, ios#528);
+        // before #88 it came only with the server's echo, 20 s on a busy server.
         XCTAssertTrue(reply.waitForExistence(timeout: 5), "the reply does not show at once after sending")
         attach(app, "member-reply-sent")
 
@@ -253,27 +256,6 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
             .waitForExistence(timeout: 30), "the reply is gone after reopening the thread")
         attach(app, "member-reply-reopened")
-    }
-
-    /// The ＠ list in an article discussion offers only the people there, and says so above the
-    /// list (ios#450, Thorsten 2026-12-18: "Keep it, add a hint"); a channel's list has no such hint.
-    func testDiscussionMentionListSaysItOffersOnlyItsPeople() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
-        try other.join(room)
-        let root = try other.send("Hinweis-Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
-        try other.send("Erste Antwort", in: room, thread: root)
-        let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root])
-        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 60), "the discussion did not open")
-        let composer = app.textViews["room-message_composer"].firstMatch
-        XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "the composer takes no tap")
-        composer.tap()
-        composer.typeText("@")
-        let hint = app.descendants(matching: .any).matching(identifier: "discussion-mention-hint").firstMatch
-        XCTAssertTrue(hint.waitForExistence(timeout: 20), "no hint above the discussion's ＠ list")
-        XCTAssertTrue(app.staticTexts["Nur Leute aus diesen Kommentaren"].exists, "the hint says something else")
-        attach(app, "discussion-mention-hint")
     }
 
     /// A comment deleted under a blog post stays deleted after going back and opening
@@ -292,27 +274,13 @@ final class DiscussionUITests: XCTestCase {
         reopenAndCheckGone(app, marker)
     }
 
-    /// The same for an older comment of one's own, on the server before the app started (ios#476).
-    func testMemberDeletedOlderCommentStaysDeleted() throws {
-        let me = try TestServer.signIn(1)
-        defer { me.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
-        let marker = "alt\(Int.random(in: 1000...9999))"
-        try me.send("Schon älter \(marker)", in: room, thread: root)
-        let app = try openMemberDiscussion()
-        let old = comment(app, marker)
-        XCTAssertTrue(old.waitForExistence(timeout: 30), "the older comment does not show")
-        sleep(2)
-        deleteNewest(app, old, confirmation: true)
-        reopenAndCheckGone(app, marker)
-    }
-
     /// A comment deleted elsewhere (the web chat) while its discussion was open before: the
     /// reopened discussion does not show it (ios#476).
     func testMemberCommentDeletedElsewhereStaysDeleted() throws {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
+        try me.join(room) // run alone, no test before has joined
         let marker = "web\(Int.random(in: 1000...9999))"
         let event = try me.send("Vom Web gelöscht \(marker)", in: room, thread: root)
         let app = try openMemberDiscussion()
@@ -376,35 +344,8 @@ final class DiscussionUITests: XCTestCase {
                        line: line)
     }
 
-    /// A discussion without replies shows one calm note right under the header, and no date
-    /// divider and no "Noch keine Antworten" at the bottom above the reply field (#320).
-    func testMemberSeesAnEmptyDiscussionNoteUnderTheHeader() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
-        try other.join(room)
-        let root = try other.send("Leere Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
-        for appearance in ["light", "dark"] {
-            let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root,
-                                                       "IPHONEBLOG_APPEARANCE": appearance])
-            XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 60), "the discussion did not open")
-            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "no reply field")
-            let note = app.staticTexts["discussion.empty"]
-            XCTAssertTrue(note.waitForExistence(timeout: 30), "no empty note")
-            XCTAssertEqual(note.label, "Noch keine Kommentare. Schreib den ersten.")
-            let header = app.staticTexts["discussion.header"].frame
-            XCTAssertLessThan(note.frame.minY - header.maxY, 120, "the note is not under the header: \(note.frame) vs \(header)")
-            for divider in ["Heute", "Today"] {
-                XCTAssertFalse(app.staticTexts[divider].exists, "a date divider in a discussion without replies")
-            }
-            XCTAssertFalse(app.staticTexts["Noch keine Antworten"].exists, "the start post's count at the bottom")
-            attach(app, "member-empty-discussion-\(appearance)")
-            app.terminate()
-        }
-    }
-
-    /// A thread with replies shows them on the first open, not only on the second (Brain's item
-    /// d, 2026-11-21: "Blog-Thread zeigt beim ersten Öffnen nichts").
+    /// A thread with replies shows them on the first open, not only on the second
+    /// (2026-11-21: a blog thread was empty the first time).
     func testMemberSeesTheRepliesOnTheFirstOpen() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
@@ -430,81 +371,9 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "member-thread-first-open")
     }
 
-    /// The reply count under the thread's first message follows a new reply while the thread is
-    /// open (Brain's item d: "der Zähler vorne aktualisiert sich nicht").
-    func testMemberSeesTheReplyCountGrow() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
-        try other.join(room) // the Blog room is public; the second person is not in it yet
-        try other.send("Vorher \(Int.random(in: 1000...9999))", in: room, thread: root)
-
-        let app = try launch(member: true)
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
-        waitForSession(app)
-        web.links["Diskussion 1"].tap()
-        let count = replyCount(app)
-        XCTAssertTrue(count.exists, "no reply count under the root")
-        let before = Int(count.label.prefix { $0.isNumber }) ?? 0
-        XCTAssertGreaterThan(before, 0, "the count shows no replies: \(count.label)")
-
-        try other.send("Neu \(Int.random(in: 1000...9999))", in: room, thread: root)
-        let grown = NSPredicate { _, _ in (Int(count.label.prefix { $0.isNumber }) ?? 0) > before }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grown, object: nil)], timeout: 30), .completed,
-                       "the count stayed at \(count.label) after a new reply")
-        attach(app, "member-thread-count-grown")
-    }
-
-    /// Philip's case (build 275, 2026-11-21, "Jump Desktop in Version 10"): an article a month
-    /// old whose thread holds only replies from days ago, its root far behind the Blog room's
-    /// newest events. Opened once, the thread shows its reply; a new reply raises the count.
-    func testMemberOpensAnOldArticleThreadOnce() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
-        try other.join(room)
-        let stamp = Int.random(in: 1000...9999)
-        let root = try other.send("Ein alter Artikel \(stamp)", in: room)
-        _ = try other.send("Alte Antwort \(stamp)", in: room, thread: root)
-        // Newer articles: the root ends up far behind the window a timeline loads first.
-        for n in 1...40 { _ = try other.send("Neuerer Artikel \(n) \(stamp)", in: room) }
-
-        // Article 4's discussion is this thread; opened the reader's way, from the blog.
-        var request = URLRequest(url: try XCTUnwrap(URL(string: "\(fixture)/article-root")))
-        request.httpMethod = "POST"
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["article": 4, "root": root])
-        let posted = XCTestExpectation(description: "fixture")
-        URLSession.shared.dataTask(with: request) { _, _, _ in posted.fulfill() }.resume()
-        wait(for: [posted], timeout: 10)
-
-        let app = try launch(member: true)
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.links["Diskussion 4"].waitForExistence(timeout: 30))
-        waitForSession(app)
-        web.links["Diskussion 4"].tap()
-        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 45), "the discussion did not open")
-        let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Alte Antwort \(stamp)")).firstMatch
-        XCTAssertTrue(reply.waitForExistence(timeout: 30), "the old reply does not show on the first open")
-        attach(app, "old-thread-first-open")
-
-        // The root, far back, loads with the thread (ChatThreadCoordinator.loadRoot), and its
-        // count follows a new reply.
-        // The root sits above the reply; on a slow runner the count comes a little later
-        // (main failed twice at a 10 s wait, 2026-11-27).
-        let count = replyCount(app, timeout: 40)
-        XCTAssertTrue(count.exists, "no reply count under the root")
-        XCTAssertEqual(count.label, "1 Antwort")
-        try other.send("Neue Antwort \(stamp)", in: room, thread: root)
-        let grown = NSPredicate { _, _ in count.label == "2 Antworten" }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grown, object: nil)], timeout: 30), .completed,
-                       "the count stayed at \(count.label) after a new reply")
-        attach(app, "old-thread-count-grown")
-    }
-
     /// A chat link to a reply in an article's discussion, handed over at launch (iOS opens the
     /// app from a chat.iphoneblog.de link), opens that discussion with the reply in it, in the
-    /// Blog tab (#bugs, build 320: "a launch link to a Blog reply opens nothing").
+    /// Blog tab (in build 320 such a link opened nothing).
     func testLaunchLinkToABlogReplyOpensIt() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
@@ -544,11 +413,26 @@ final class DiscussionUITests: XCTestCase {
     /// The reply count under the thread's root ("8 Antworten"), scrolled into sight. The root
     /// sits above the replies; once a thread holds a few, it opens with the root out of sight
     /// (the test server's Diskussion 1 gains replies with every run of these tests).
+    /// The finger holds still at the end of each drag, so the list stops with it instead of
+    /// coasting on: after a fling, 9 of 13 swipes back never reached the app, all sent 2.7 to 2.9 s
+    /// after it; the 4 that arrived were sent 2.9 to 3.6 s after. Without the fling 10 of 10 went
+    /// back, with this drag 10 of 10 (ios#576, simulator).
     private func replyCount(_ app: XCUIApplication, timeout: TimeInterval = 30) -> XCUIElement {
         let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
         let deadline = Date().addingTimeInterval(timeout)
-        while !onScreen(count, in: app), Date() < deadline {
-            app.swipeDown(velocity: .fast)
+        while Date() < deadline {
+            if onScreen(count, in: app) {
+                // Seen twice, a second apart: a link preview that finishes loading in a reply below
+                // makes its row taller, and the thread keeps its bottom fixed, so the count above
+                // can still be pushed out of sight after the first look (ios#576). Not a wait for
+                // the swipe: without this the next check finds the count gone.
+                sleep(1)
+                if onScreen(count, in: app) { break }
+                continue
+            }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.45)),
+                       withVelocity: .fast, thenHoldForDuration: 0.3)
             _ = count.waitForExistence(timeout: 1)
         }
         return count

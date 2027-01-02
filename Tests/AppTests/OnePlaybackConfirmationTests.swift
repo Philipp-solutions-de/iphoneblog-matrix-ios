@@ -34,6 +34,39 @@ final class OnePlaybackConfirmationTests: XCTestCase {
         XCTAssertNil(model.notice, "a notice while the route has not answered")
     }
 
+    /// The kept page is usable at once and shows no wait: only playing needs the server's
+    /// confirmation. It stood dimmed and dead, with a spinner under it, on every launch until the
+    /// website answered (hub#151).
+    func testTheKeptPageOpensPagesBeforeTheRouteAnswers() throws {
+        XCTAssertFalse(model.waitsForFirstPage, "a wait shows over the kept page")
+        XCTAssertTrue(EpisodePlayGate.shared.opensPages, "the kept page's cards are dead until the route answers")
+        XCTAssertTrue(EpisodePlayGate.shared.answerPending)
+        XCTAssertFalse(EpisodePlayGate.shared.confirmed, "opening a page confirmed playing")
+        let episode = try XCTUnwrap(model.episodes.first)
+        XCTAssertFalse(EpisodePlayer(episode: episode, progress: try progress()).mayStart, "an unconfirmed episode may start")
+    }
+
+    /// Nothing kept: the hub shows its wait until the first answer.
+    func testWithoutAKeptPageTheHubWaits() async {
+        source.cleared = true
+        let first = EpisodesModel(source: source)
+        XCTAssertTrue(first.waitsForFirstPage)
+        await first.load()
+        XCTAssertFalse(first.waitsForFirstPage)
+        XCTAssertTrue(first.opensPages)
+    }
+
+    /// After a load that failed the cards wait for a later one that confirms, as before.
+    func testAFailedLoadClosesThePagesUntilConfirmed() async {
+        source.route = FailingEpisodesSource(error: .offline)
+        await model.load()
+        XCTAssertFalse(EpisodePlayGate.shared.opensPages)
+        XCTAssertFalse(EpisodePlayGate.shared.answerPending, "a spinner although the route has failed")
+        source.route = FixtureEpisodesSource()
+        await model.load()
+        XCTAssertTrue(EpisodePlayGate.shared.opensPages)
+    }
+
     func testConfirmedAfterTheRouteAnswered() async {
         await model.load()
         XCTAssertTrue(model.playbackConfirmed)
@@ -142,6 +175,20 @@ final class OnePlaybackConfirmationTests: XCTestCase {
         XCTAssertEqual(reported, 1)
     }
 
+    /// A refusal stops the episodes, not a blog article's own video: that is no #one episode.
+    func testARefusalStopsEpisodesButNoArticleVideo() async throws {
+        await model.load()
+        let episode = try XCTUnwrap(model.episodes.first)
+        let video = Episode(articleVideo: try XCTUnwrap(URL(string: "https://example.org/clip.mp4")), title: "Clip", article: nil,
+                            poster: nil, captions: [], durationS: 40, width: nil, height: nil)
+        let players = EpisodePlayers.shared
+        let ofEpisode = players.player(for: episode), ofVideo = players.player(for: video)
+        source.route = FailingEpisodesSource(error: .notMember)
+        await model.load()
+        XCTAssertFalse(players.player(for: episode) === ofEpisode, "the episode's player outlived the refusal")
+        XCTAssertTrue(players.player(for: video) === ofVideo, "the refusal ended the article's video")
+    }
+
     /// Back in front: at most one load a minute.
     func testTheForegroundLoadsAtMostOnceAMinute() async {
         await model.load()
@@ -153,6 +200,71 @@ final class OnePlaybackConfirmationTests: XCTestCase {
         XCTAssertEqual(source.loads, 2)
         XCTAssertFalse(model.playbackConfirmed)
     }
+
+    // MARK: An expired token (ios#579)
+
+    /// The WordPress route answering 401 to the old token and the list to "new".
+    private func expiredRoute(_ refresh: @escaping TokenRetry.Refresh) -> LiveEpisodesSource {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ExpiredTokenStub.self]
+        // The list that gets through is kept on disk; a later run must not find it.
+        addTeardownBlock { LiveEpisodesSource(token: { nil }).clearCache() }
+        return LiveEpisodesSource(token: { "old" }, refresh: refresh, http: URLSession(configuration: config))
+    }
+
+    /// No answer to the refresh is a connection problem: the episodes stay, the one that is held
+    /// goes on, nobody is told to sign out, and the next load that gets through confirms again.
+    func testNoAnswerToTheRefreshKeepsTheEpisodes() async throws {
+        await model.load()
+        await model.loadPopular()
+        let episode = try XCTUnwrap(model.episodes.first)
+        let held = EpisodePlayers.shared.player(for: episode)
+        source.route = expiredRoute { _ in .noAnswer }
+        await model.load()
+        await model.loadPopular()
+        XCTAssertEqual(model.error, .offline)
+        XCTAssertFalse(model.refused)
+        XCTAssertFalse(model.episodes.isEmpty, "the kept list went")
+        XCTAssertFalse(model.popular.isEmpty, "the list by plays went")
+        XCTAssertFalse(source.cleared, "the kept page went from disk")
+        XCTAssertTrue(EpisodePlayers.shared.player(for: episode) === held, "the held episode was stopped")
+        XCTAssertEqual(model.notice, "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist.")
+        source.route = expiredRoute { _ in .fresh("new") }
+        await model.load()
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.playbackConfirmed, "the refreshed token did not bring the list")
+    }
+
+    /// The sign-in server refused the refresh: the end, as before.
+    func testARefusedRefreshForgetsTheEpisodes() async throws {
+        await model.load()
+        let episode = try XCTUnwrap(model.episodes.first)
+        let held = EpisodePlayers.shared.player(for: episode)
+        source.route = expiredRoute { _ in .refused }
+        await model.load()
+        XCTAssertEqual(model.error, .signedOut)
+        XCTAssertTrue(model.episodes.isEmpty)
+        XCTAssertTrue(source.cleared)
+        XCTAssertFalse(EpisodePlayers.shared.player(for: episode) === held, "the held episode goes on")
+        XCTAssertEqual(model.notice, "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an.")
+    }
+}
+
+/// Refuses every token but "new", as the route does with an expired one.
+private final class ExpiredTokenStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let accepted = request.value(forHTTPHeaderField: "Authorization") == "Bearer new"
+        let list = Bundle.main.url(forResource: "episodes-fixture", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+        let response = HTTPURLResponse(url: request.url!, statusCode: accepted ? 200 : 401, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: accepted ? list ?? Data() : Data(#"{"code":"one_token","message":"Expired token"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 /// The first page kept on disk, and a route the test swaps.

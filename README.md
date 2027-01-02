@@ -39,7 +39,7 @@ You need Xcode 27, `xcodegen` and, for the sign-in test, `uv` (`brew install xco
 ```bash
 scripts/configure.sh               # brand.env + brand/beta.env → App/Generated/, iphoneblog.xcodeproj (IPHONEBLOG_APP=live for the live app)
 scripts/build.sh build             # arm64 simulator build
-scripts/build.sh test              # unit tests (UNIT_ONLY=Class[/test] for a part)
+scripts/build.sh test              # unit tests (UNIT_ONLY=Class[/test] for a part); first DEVICE_NAME="iPhone 17 Pro (slot 1)" on a Mac without slots
 scripts/test-homeserver.sh start   # throwaway Synapse on 127.0.0.1:8008 with a user and two rooms
 set -a; . build/test-homeserver.env; set +a
 scripts/build.sh integration       # sign in and list rooms against it
@@ -77,9 +77,10 @@ fails the TestFlight lane if one does.
 | `Tests/` | Unit tests, and the sign-in test against a real Synapse |
 | `.github/workflows/build.yml` | Build and smoke tests on every push; the full suite on a release tag, nightly and weekly; TestFlight when switched on |
 | `.github/workflows/nightly.yml` | Every night: starts the full suite on `main` on the Mac |
-| `.github/workflows/requeue.yml` | Reruns the jobs a Mac runner dropped (Game Mode on the Mac Studio) |
+| `.github/workflows/requeue.yml` | Reruns the jobs a Mac runner dropped (somebody uses the Mac Studio) |
 | `scripts/mac-runner/` | The Mac runners: setup, removal, which runner a job gets ([docs/mac-runner.md](docs/mac-runner.md)) |
 | `.github/workflows/sdk-bump.yml` | Weekly: move the SDK pin to the newest release on branch `sdk-bump` and build it |
+| `.github/workflows/sdk-report.yml` | A red build of `sdk-bump` opens an issue or adds to the open one; a green one closes it |
 
 ## TestFlight
 

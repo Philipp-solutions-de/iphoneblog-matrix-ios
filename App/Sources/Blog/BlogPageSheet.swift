@@ -7,7 +7,7 @@ import WebKit
 /// follow any link, and a signed-out `/konto/` lands on the sign-in page with "Mitglied werden"
 /// and the prices (App Review 3.1.3(f)). Here every link follows the Blog tab's rules
 /// (`BlogLinks.classify`, `BlogURLPolicy`): the blog stays in its app view, a way to buy opens
-/// nothing, anything else opens in Safari.
+/// nothing, anything else opens as `LinkOpener` says.
 struct BlogPageSheet: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
@@ -60,7 +60,7 @@ private struct BlogPageWebView: UIViewRepresentable {
                 case .cancel: decisionHandler(.cancel)
                 case .openOutside:
                     decisionHandler(.cancel)
-                    UIApplication.shared.open(url)
+                    LinkOpener.open(url)
                 }
                 return
             }
@@ -86,7 +86,7 @@ private struct BlogPageWebView: UIViewRepresentable {
                 }
             case .external:
                 decisionHandler(.cancel)
-                UIApplication.shared.open(url)
+                LinkOpener.open(url)
             case .discussion, .ignore, .blocked:
                 decisionHandler(.cancel)
             }

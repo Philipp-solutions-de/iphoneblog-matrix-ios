@@ -3,7 +3,8 @@
 `Tests/UITests/` drive the app in the simulator against a throwaway Synapse and the blog
 fixture (README, "Build it"). CI runs the smoke set (`scripts/smoke-tests.txt`) on every pull
 request and push, and all of them in shards on a release tag and every night (docs/mac-runner.md,
-"Smoke and full runs"). A new core path gets one quick test in the smoke list.
+"Smoke and full runs"). A hand run with `tests` = `only` runs just the UI tests you name on your
+branch. A new core path gets one quick test in the smoke list.
 
 ## One running app, not a launch per test
 
@@ -20,6 +21,12 @@ without launching it, for a test that changes it first. Every `XCTestCase` has `
 `TEST_RUNNER_IPHONEBLOG_*`) and `attach(app, name)` for a screenshot; a class declares neither
 itself (the compiler refuses a second `env` or `attach`).
 
+A test starts on its `IPHONEBLOG_START_TAB`, without one on the Blog (the iPad's wide layout
+on the Mediathek), never on the tab a signed-in reader chose last: a debug run with any
+`IPHONEBLOG_` switch neither keeps nor reopens a tab (`Router.remembersTabByDefault`, ios#541).
+Only `StartTabUITests` turns it on, with `IPHONEBLOG_REMEMBER_TAB=fresh` (forget the kept tab
+first) and `=1`.
+
 So every test launches through `SharedApp.launch(app)`. When the app already runs with the
 same launch environment and arguments, apart from the start place, the test does not launch it
 again: `SharedApp` opens a start link, `de.iphoneblog.chat://iphoneblog-ui-test-start?tab=chat&room=…`, and
@@ -34,7 +41,7 @@ the shards still split test by test.
 |---|---|
 | A test's second launch | It checks what survives a launch (a read state, a read position, a thread's start as in #99) |
 | Another launch environment or arguments | Another user, signed out, a fixture or failure switch, an appearance |
-| `IPHONEBLOG_PLAYBACK_RESET`, `_SEED`, `IPHONEBLOG_EPISODES_CACHE_RESET` or `IPHONEBLOG_OPEN_URL` | The app acts on them only while it starts |
+| `IPHONEBLOG_PLAYBACK_RESET`, `_SEED`, `IPHONEBLOG_EPISODES_CACHE_RESET`, `IPHONEBLOG_OPEN_URL` or `IPHONEBLOG_OPEN_PUSH` | The app acts on them only while it starts |
 | The app is not in front | Terminated, sent home (SyncResumeUITests), crashed |
 | The last test failed | Its state may be anything |
 | `fresh: true` | The posting notice and the push primer belong to the first moments after a launch |
@@ -46,6 +53,51 @@ same environment would see, calls `SharedApp.drop()` at its end. State on the se
 
 Each launch logs its reason (`SharedApp: launch, another environment: …`, key names only, never values). At the end of the run the log says how many launches there were and how many tests reused the
 running app (`SharedApp: … launches, … tests reused`).
+
+## How steady is a test?
+
+```bash
+scripts/first-try.py
+```
+
+reads the logs of the last 16 days and lists every test that was green at its first try in less than
+95 % of its runs on `main` (AGENTS.md, "Which UI tests stay"), with the number of runs behind it and
+whether they are enough to say so. The first time takes some minutes; after that it reads only new runs.
+
+**Read one state of the screen.** Two elements asked one after the other can come from two states of a
+list that still moves. Take both from one `app.snapshot()`, wait until two looks agree, then
+tap (`ThreadReplyButtonUITests`, #638). A failure that could mean two things says which, with
+`ScreenReport`: the log is all that a CI run keeps without a download.
+
+## An endpoint the test server does not have
+
+`CuttableProxy.answer(prefix) { request in … }` answers requests below a path in the test's own
+process; everything else still goes to the test homeserver. `DirectMessagesStub` plays the server's
+part in direct messages that way (hub#234): it answers `createRoom` and `join`, and makes the real rooms
+and invitations on the test homeserver. A build with
+`DIRECT_MESSAGES="off"` in `brand/` skips these tests.
+
+`ActivePeopleUITests` plays the server's part in the green dot (hub#237) the same way.
+`DirectMessagesServerUITests` run against the chat server's own module
+instead, on a local Synapse that loads it. They skip unless `IPHONEBLOG_TEST_DM_PASSWORD` is set.
+
+## The browser sign-in
+
+Members sign in in the browser, on the account service's page. The test homeserver takes passwords
+only, so `BrowserSignInUITests` (#653) has a server of its own: `scripts/homeserver.sh oauth`, a
+Synapse that takes no passwords and leaves the sign-in to `scripts/test-account-service.py`, a
+stand-in for the account service (MAS) in Python's standard library. `scripts/build.sh ui` starts
+both, in about 8 seconds, when the run has one of these tests, and stops them at its end. The ports are the
+test homeserver's + 1000 and the one after it; `OAUTH_HOMESERVER_PORT` sets another. If it does not
+start, only this test is red, and the last lines of its logs stand in the job's log.
+
+The test uses the system's own sign-in sheet, as the App Store app does. On a Mac with beta's gate
+token the debug build opens a web view of its own instead (`TestGate`), but not for a server on
+127.0.0.1. It covers the app's part: the way
+to the page, a wrong password there, and the answer back into the app. The stand-in checks
+what the app sends as strictly as the real service (redirect address, PKCE, one use per code), but it is
+not the real service: MAS itself, its version beside Synapse's and the blog's sign-in page
+need the check by hand before a submission (releasing.md).
 
 ## Quiet
 
@@ -74,3 +126,10 @@ The app reads every launch environment switch and launch argument through `TestS
 `App/Sources` reads `ProcessInfo` itself. The switch's name and its `#if DEBUG` stay where the
 switch is used, so the type carries no names into a Release build. `MatrixClientFactory` keeps
 its own read of `IPHONEBLOG_HOMESERVER`: the extensions compile it without `TestSwitches`.
+
+`IPHONEBLOG_ROW_TRACE=<file>` makes every chat list write where its rows are drawn, one line for each
+frame in which something moved (`ChatRowTrace`). `RowTrace` in the UI tests reads it. Use it when a
+test must know what stood on screen between two looks: a look through XCUITest takes up to seconds.
+`<file>.list` gets the list itself: its content height, offset, insets and frame (`RowTrace.lists`), so
+a test whose rows are not in view says where the list stood. The files are shared by their path, so
+this works in the simulator only.

@@ -55,6 +55,20 @@ final class ForYouBadgeTests: XCTestCase {
         XCTAssertEqual(ForYouBadge.count(server: server, notifications: list), 1)
     }
 
+    func testARoomTheAccountLeftDoesNotCount() {
+        // Left with a mention in the room and one in its thread unread: /notifications still lists
+        // both, the server's answer has the room no more, and the push leaves it out (infra#383).
+        let list = [note("$l", room: "!left", at: 70, highlight: true),
+                     note("$lt", room: "!left", thread: "$t", at: 71, highlight: true),
+                     note("$m", room: "!b", at: 72, highlight: true)]
+        let server = Counts(rooms: ["!b": 1, "!quiet": 0])
+        XCTAssertEqual(ForYouModel.count(list), 3)
+        let badge = ForYouBadge.count(server: server, notifications: list)
+        XCTAssertEqual(badge, 1)
+        XCTAssertEqual(badge, pushBadge(server), "the tab says what the icon says")
+        XCTAssertEqual(ForYouBadge.count(server: Counts(), notifications: list), 0, "left every room")
+    }
+
     func testTheCountsComeFromOneSyncForEveryRoom() throws {
         let path = try XCTUnwrap(ReadPushCounts.syncPath(rooms: nil, nonce: "n"))
         let filter = try XCTUnwrap(path.components(separatedBy: "filter=").last?.removingPercentEncoding)

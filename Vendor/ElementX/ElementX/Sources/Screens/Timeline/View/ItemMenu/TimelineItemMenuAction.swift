@@ -6,6 +6,7 @@
 // Please see LICENSE files in the repository root for full details.
 //
 
+import Compound
 import OrderedCollections
 import SFSafeSymbols
 import SwiftUI
@@ -52,6 +53,9 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
     case translate
     /// iphoneblog: part of a message's text, selected in a sheet (ChatTextSelection).
     case selectText
+    /// iphoneblog: the address or phone number in a message's text (ChatTextParts).
+    case copyAddress(String)
+    case copyPhoneNumber(String)
     case copyCaption
     case edit
     case addCaption
@@ -147,6 +151,10 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
             Label(L10n.actionTranslate, icon: \.translate)
         case .selectText:
             Label("Text auswählen", icon: \.textFormatting)
+        case .copyAddress(let address):
+            partLabel("Adresse kopieren", part: address, icon: \.locationPin)
+        case .copyPhoneNumber(let number):
+            partLabel("Telefonnummer kopieren", part: number, icon: \.voiceCall)
         case .copyCaption:
             Label(L10n.actionCopyCaption, icon: \.copy)
         case .edit:
@@ -163,7 +171,7 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
         case .copyPermalink:
             Label(L10n.actionCopyLinkToMessage, icon: \.link)
         case .sharePermalink:
-            Label("Link teilen", systemImage: "square.and.arrow.up")
+            Label("Link teilen", icon: \.shareIos)
         case .reply:
             // iphoneblog: "Mit Zitat antworten", so it reads apart from "Im Thread antworten".
             Label(ChatKitStrings.quoteReply, icon: \.reply)
@@ -193,6 +201,21 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
             Label(L10n.actionViewInTimeline, icon: \.visibilityOn)
         case .downloadMedia:
             Label(L10n.actionDownload, icon: \.downloadIos)
+        }
+    }
+    
+    /// iphoneblog: what is copied stands under the entry's name, on one line.
+    private func partLabel(_ title: String, part: String, icon: KeyPath<CompoundIcons, Image>) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(part.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", "))
+                    .font(.compound.bodySM)
+                    .foregroundStyle(.compound.textSecondary)
+                    .lineLimit(1)
+            }
+        } icon: {
+            CompoundIcon(icon)
         }
     }
 }

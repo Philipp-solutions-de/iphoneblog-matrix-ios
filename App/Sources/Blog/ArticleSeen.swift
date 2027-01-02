@@ -1,7 +1,7 @@
 import WebKit
 
 /// The Blog list's side of ArticleReads (ios#414): the page says when an article's card, once on
-/// screen, has left it upwards, and the app marks the unread cards with a dot.
+/// screen, has left it upwards. The page shows nothing of it: no mark on unread cards (hub#183).
 ///
 /// A card is an `<article>` with the theme's discussion link (`a[data-app-discussion]`, its
 /// `data-url` the permalink; the UI tests' fixture has the permalink only in the link's `url=`).
@@ -13,7 +13,7 @@ enum ArticleSeen {
     static let script = WKUserScript(source: """
     (function () {
       if (window.iphoneblogArticles) return;
-      var seen = new WeakSet(), sent = {}, unread = {};
+      var seen = new WeakSet(), sent = {};
       function link(card) {
         var a = card.querySelector('a[data-app-discussion]');
         if (!a) return '';
@@ -49,37 +49,15 @@ enum ArticleSeen {
           }
         });
       }
-      function dots() {
-        cards().forEach(function (c) {
-          var dot = c.el.querySelector('.iphoneblog-unread');
-          if (unread[c.key] && !dot) {
-            var title = c.el.querySelector('.phantom-title, .post__title, h1, h2') || c.el;
-            dot = document.createElement('span');
-            dot.className = 'iphoneblog-unread';
-            dot.setAttribute('role', 'img');
-            dot.setAttribute('aria-label', 'Neu');
-            title.insertBefore(dot, title.firstChild);
-          } else if (!unread[c.key] && dot) {
-            dot.remove();
-          }
-        });
-      }
       var queued = false;
       function soon() {
         if (queued) return;
         queued = true;
         requestAnimationFrame(function () { queued = false; check(); });
       }
-      var style = document.createElement('style');
-      style.textContent = '.iphoneblog-unread{display:inline-block;width:.5em;height:.5em;border-radius:50%;'
-        + 'background:#149791;margin-right:.35em;vertical-align:.12em}'
-        + '@media(prefers-color-scheme:dark){.iphoneblog-unread{background:#1B9791}}';
-      (document.head || document.documentElement).appendChild(style);
       window.addEventListener('scroll', soon, { passive: true });
       window.addEventListener('resize', soon);
-      window.iphoneblogArticles = {
-        unread: function (keys) { unread = {}; keys.forEach(function (k) { unread[k] = true; }); dots(); }
-      };
+      window.iphoneblogArticles = true;
       check();
     })();
     """, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
@@ -87,13 +65,6 @@ enum ArticleSeen {
     static func install(in configuration: WKWebViewConfiguration) {
         configuration.userContentController.addUserScript(script)
         configuration.userContentController.add(Handler(), name: handlerName)
-    }
-
-    /// The dots: the unread articles' path keys (DiscussionStore.key).
-    static func showUnread(_ keys: Set<String>, in webView: WKWebView) {
-        let list = keys.sorted()
-        webView.callAsyncJavaScript("if (window.iphoneblogArticles) window.iphoneblogArticles.unread(keys);",
-                                    arguments: ["keys": list], in: nil, in: .page, completionHandler: nil)
     }
 
     private final class Handler: NSObject, WKScriptMessageHandler {

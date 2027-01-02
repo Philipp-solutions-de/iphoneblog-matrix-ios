@@ -31,7 +31,7 @@ struct TimelineView: View {
             }
             .sheet(item: $timelineContext.debugInfo) { TimelineItemDebugView(info: $0) }
             .sheet(item: $timelineContext.redactConfirmationInfo) { info in
-                RedactConfirmationView { reason in
+                RedactConfirmationView(asksReason: !ChatConversations.contains(timelineContext.viewState.roomID)) { reason in
                     timelineContext.send(viewAction: .redactConfirmed(itemID: info.id, reason: reason))
                 }
             }
@@ -129,6 +129,9 @@ struct TimelineViewRepresentable: UIViewControllerRepresentable {
             }
             if tableViewController.paginationState != context.viewState.timelineState.paginationState {
                 tableViewController.paginationState = context.viewState.timelineState.paginationState
+            }
+            if tableViewController.pageChecks != context.viewState.timelineState.pageChecks { // iphoneblog
+                tableViewController.pageChecks = context.viewState.timelineState.pageChecks
             }
             if tableViewController.isLive != context.viewState.timelineState.isLive {
                 tableViewController.isLive = context.viewState.timelineState.isLive
