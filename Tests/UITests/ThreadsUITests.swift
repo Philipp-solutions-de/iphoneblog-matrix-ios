@@ -31,24 +31,38 @@ final class ThreadsUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    /// Scrolls until the element stands between the header and the composer, where a tap reaches it;
-    /// whether it does. One not loaded yet, or above, needs a swipe down; one below, a swipe up.
+    /// Scrolls until the element, one of the newest messages, stands between the header and the
+    /// composer, where a tap reaches it; whether it does. First it waits for the message: the room
+    /// opens before its newest messages are there, and a swipe then leaves the room's end, where they
+    /// come in unseen. One above needs a swipe down; one below, a swipe up. A row that is not drawn has
+    /// an empty frame, which does not say where it is: after a swipe it went past, and the swipe back
+    /// brings it; before any swipe it ends here, as the newest messages must show by themselves.
     private func scrollTo(_ target: XCUIElement, in app: XCUIApplication) -> Bool {
         let composer = app.textViews["room-message_composer"].firstMatch
-        func place() -> Int {
-            guard target.exists else { return -1 }
-            let frame = target.frame, window = app.windows.firstMatch.frame
+        guard target.waitForExistence(timeout: 30) else { return false }
+        var last = 0
+        func place() -> Int? {
+            guard target.exists else { return last == 0 ? nil : -last }
+            var frame = target.frame
+            for _ in 0..<(last == 0 ? 10 : 2) where frame.isEmpty {
+                sleep(1)
+                frame = target.exists ? target.frame : .zero
+            }
+            if frame.isEmpty { return last == 0 ? nil : -last }
+            let window = app.windows.firstMatch.frame
             if frame.minY <= window.minY + 160 { return -1 }
             // 24: the composer's field has a frame of its own around it.
             if frame.maxY >= (composer.exists ? composer.frame.minY - 24 : window.maxY - 180) { return 1 }
             return 0
         }
         for _ in 0..<20 {
-            switch place() {
+            guard let way = place() else { return false }
+            switch way {
             case 0: return true
             case 1: app.swipeUp(velocity: .slow)
             default: app.swipeDown(velocity: .slow)
             }
+            last = way
             sleep(1) // older messages page in
         }
         return place() == 0
@@ -103,7 +117,10 @@ final class ThreadsUITests: XCTestCase {
         // Without this the test tapped wherever the message was, and said "a tap did not open the
         // thread" (2026-12-28, after 20 swipes).
         guard scrollTo(message, in: app) else {
-            return XCTFail("the message does not come between header and composer: \(message.exists ? "\(message.frame)" : "not there"); \(ScreenReport.make(app, "message-not-reached"))")
+            let why = !message.exists ? "it is not there" : message.frame.isEmpty
+                ? "it is in the list but not on the screen, though only two newer ones follow: the room does not stand at its end"
+                : "it is at \(message.frame)"
+            return XCTFail("the message does not come between header and composer: \(why); \(ScreenReport.make(app, "message-not-reached"))")
         }
         message.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "a tap did not open the thread")

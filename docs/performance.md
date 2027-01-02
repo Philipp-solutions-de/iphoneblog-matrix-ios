@@ -40,7 +40,7 @@ warm-up:
 | test | what | metrics |
 |---|---|---|
 | `testLaunch` | cold launch to the first frame that answers a touch, signed out | launch duration |
-| `testOneChatAfterLaunch` | a launch with a stored session to the first #one messages, through a phone's 100 ms round trip | first messages (the app's own time) |
+| `testOneChatAfterLaunch` | a launch with a stored session to the first #one messages, through a phone's 100 ms round trip | first messages (the app's own time); shown, not judged: main thread held |
 | `testScrollOneChat` | #one-Chat, 160 messages, 30 photos up to 4032x3024, flung up and down by coordinates | hitch ratio, late frames |
 | `testOpenThread` | channel to the long thread and back | clock time |
 | `testOpenThreadsList` | the #one page to "Threads" until the long thread's row shows, and back | clock time |
@@ -152,7 +152,8 @@ simulator draws at 60 Hz anyway.
 
 **The baselines are CI's**: the median of the per-run bests of those ten runs, on the pinned
 model. Two came later, from the CI runs of 2026-12-21 to 31 (#591): `testOneChatAfterLaunch`
-15.2 s (76 runs, 7.3 to 26.5 s) and `testScrollSearch` 34.3 ms/s (77 runs, 9.9 to 49.8). Both
+15.2 s (76 runs, 7.3 to 26.5 s; measured while the test still asked the screen; on the
+Mac Studio that made no difference to the number, 2027-01-02) and `testScrollSearch` 34.3 ms/s (77 runs, 9.9 to 49.8). Both
 spread widely, but none of those runs reached twice the baseline. A failed test runs once more
 (`-retry-tests-on-failure`), because the loaded runner's XCUITest now and then times out reading
 the screen. The simulator also hides WebKit's content from XCUITest there, so the Blog test
@@ -241,7 +242,7 @@ Pro proves the key; `hitch` under 5 is Apple's "good".
 **From launch to the first #one messages** (`testOneChatAfterLaunch`, the simulator through the
 100 ms proxy, 2026-11-20, five launches each). The app times itself: from the moment the kernel
 started the process to the first timeline with five items (`StartTrace`, `ChatOpenTrace`,
-`FirstMessagesMetric`); a clock around `app.launch()` read 3.4 s on both sides, XCTest's own
+`FirstMessagesMetric`), and since 2027-01-02 the test asks only that file, never the screen; a clock around `app.launch()` read 3.4 s on both sides, XCTest's own
 launch and polling hiding the difference. Synapse was not the cause: its `/messages` p95 was
 93 ms over the same day.
 
@@ -260,6 +261,7 @@ launch and polling hiding the difference. Synapse was not the cause: its `/messa
 | The #one room list loads during start-up, once, not when the tab first appears | `ChatSession.loadOneRooms()` |
 | A warm launch shows the last run's rooms, #one membership and list at once (`WarmStart`, per account, room IDs and names only), the timelines from the SDK's event cache; the server's answers replace them in the background ("First fresh"). A first launch waits as before | `ChatSession.start()` |
 | 50 events per back-pagination, not 20: reactions, edits and state filled a page, and a room needed four round trips for its first screen | `TimelineViewModel` (patch) |
+| The Blog's web view is made after the first messages, or 5 s into a start without any, not with the tab bar: it took the main thread before the room could open. The Blog tab itself makes it at once | `BlogPreload`, `AppModel.tabsAppeared()` |
 
 What is left on a warm launch is local: about 1 s from the process to the app's model, about
 0.4 s of building the tab bar and screens before the room opens, and about 0.25 s between the

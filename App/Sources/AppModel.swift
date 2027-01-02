@@ -55,7 +55,19 @@ final class AppModel: ObservableObject {
     /// bar when the sign-in state changes; a web model owned by the tab came new with it and
     /// loaded the blog again, several at once during a restore, which raced at beta's staff
     /// gate (Philip's 500, build 220, 2026-11-20).
-    lazy var blogWeb = BlogWebModel(start: BlogTab.startURL)
+    /// Made when the Blog tab first asks for it, or by `blogPreload`: whoever reads it makes it.
+    private(set) lazy var blogWeb = makeBlogWeb()
+    private let makeBlogWeb: @MainActor () -> BlogWebModel
+    private lazy var blogPreload = BlogPreload { [weak self] in _ = self?.blogWeb }
+
+    /// The tabs are on screen (MainView), signed in or out.
+    func tabsAppeared() {
+        // Asks for the page only when the Blog tab is tapped again: read here, it was made at every start.
+        router.blogHome = { [weak self] in self?.blogWeb.goHome() }
+        StartTrace.onFirstMessages = { [weak self] in self?.blogPreload.messagesShown() }
+        blogPreload.begin()
+    }
+
     /// The search over blog and #one, one for the app's life: opened again after a hit, it
     /// shows what it showed (SiteSearchView).
     lazy var siteSearch = SiteSearchModel()
@@ -81,10 +93,12 @@ final class AppModel: ObservableObject {
     private let log = Logger(subsystem: Brand.bundleID, category: "auth")
 
     init(homeserverURL: String = MatrixClientFactory.homeserverURL(), store: SessionStore = SessionStore(),
-         contacts: RememberedContacts = RememberedContacts()) {
+         contacts: RememberedContacts = RememberedContacts(),
+         makeBlogWeb: @escaping @MainActor () -> BlogWebModel = { BlogWebModel(start: BlogTab.startURL) }) {
         self.homeserverURL = homeserverURL
         self.store = store
         self.contacts = contacts
+        self.makeBlogWeb = makeBlogWeb
     }
 
     // MARK: - Links
