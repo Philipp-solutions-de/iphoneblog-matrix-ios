@@ -34,7 +34,7 @@ slower than it was, on every pull request; the budget is checked on a device.
 
 ## The tests
 
-`Tests/PerfTests/PerformanceTests.swift`, eight tests, five measured iterations each after one
+`Tests/PerfTests/PerformanceTests.swift`, nine tests, five measured iterations each after one
 warm-up:
 
 | test | what | metrics |
@@ -43,6 +43,7 @@ warm-up:
 | `testOneChatAfterLaunch` | a launch with a stored session to the first #one messages, through a phone's 100 ms round trip | first messages (the app's own time); shown, not judged: main thread held |
 | `testScrollOneChat` | #one-Chat, 160 messages, 30 photos up to 4032x3024, flung up and down by coordinates | hitch ratio, late frames |
 | `testOpenThread` | channel to the long thread and back | clock time |
+| `testOpenThreadsList` | the #one page to "Threads" until the long thread's row shows, and back | clock time |
 | `testScrollThread` | the long thread, 90 replies, 12 photos, flung up and down (measured flings by the app) | hitch ratio, late frames |
 | `testSwitchTabs` | Blog, #one-Chat, Für dich, Ich, Blog | tab switch (the app's own time) |
 | `testScrollBlog` | the Blog tab's web view on the blog fixture | hitch ratio, late frames |
@@ -121,7 +122,7 @@ fails when that best is more than twice its baseline in `scripts/perf-baseline.j
 (`tolerance.relative` 1.0) *and* over the absolute slack there. A test that gave no number, a
 metric it did not report, a log without numbers and a file without baselines fail too, and so does
 a gated metric that was measured and has no baseline: a new test needs one before it merges. The
-list `no_baseline_yet` in the file, empty today, names tests that still wait for theirs: the table
+list `no_baseline_yet` in the file, today `testOpenThreadsList`, names tests that still wait for theirs: the table
 shows their numbers without judging them.
 The file can hold hard budgets per test; it holds none, because the simulator's hitches are its own.
 
@@ -172,6 +173,20 @@ On the Mac, the same tests, gated against CI's baselines (so they pass with room
 scripts/perf.sh               # build, run, gate
 PERF_ONLY=testScrollOneChat scripts/perf.sh run
 ```
+
+**With a large room.** The seed can put a made-up history under its 160 messages. It takes longer
+than a test run, so seed a server once and keep it with `PERF_SEEDED=1`:
+
+| variable | what | default |
+|---|---|---|
+| `PERF_HISTORY` | older messages in the room | 0 |
+| `PERF_HISTORY_THREADS` | how many of them start a thread | 0 |
+| `PERF_THREAD_REPLIES` | replies in the long thread, the test user's own included; `testOpenThread` and `testScrollThread` need the 90 | 90 |
+| `PERF_SENDERS` | writers at the same time | 8 |
+| `PERF_USER_PREFIX` | other names for the writers, for a second seed on the same server | `perf` |
+| `PERF_SEEDED=1` | `perf.sh` uses the running, seeded server and does not seed again | off |
+
+These numbers are not comparable with the baselines, which belong to the small room.
 
 ## On a device
 

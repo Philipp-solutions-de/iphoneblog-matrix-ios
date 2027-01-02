@@ -6,7 +6,7 @@
     "First messages",
     "Tab switch"
   ],
-  "no_baseline_yet": [],
+  "no_baseline_yet": ["testOpenThreadsList"],
   "budgets": {},
   "tolerance": {
     "relative": 1.0,
