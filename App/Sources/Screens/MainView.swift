@@ -281,7 +281,7 @@ struct MainView: View {
         .onChange(of: LayoutMode.wideTabs(layout, member: router.isMember, signedIn: session != nil), initial: true) { _, wide in
             router.wide = wide
         }
-        .onAppear { router.blogHome = { [weak web = model.blogWeb] in web?.goHome() } }
+        .onAppear { model.tabsAppeared() }
         // Wide: "Ich" is the profile button at the top right, level with the tab bar.
         .overlay(alignment: .topTrailing) {
             // Not over the search field the tab bar turns into (Thorsten, 2026-12-10).
