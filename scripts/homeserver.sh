@@ -94,6 +94,12 @@ rc_joins:
 # tests make three per run of the room-bar test. Back-to-back local runs hit 429
 # (rc_room_creation) where CI's fresh server did not (2026-11-21).
 rc_room_creation: {per_second: 1000, burst_count: 1000}
+# Invitations: the default lets five through to one person, then one every five and a half minutes.
+# A test that asks the same account each time was refused from its sixth run in a row (ios#643).
+rc_invites:
+  per_room: {per_second: 1000, burst_count: 1000}
+  per_user: {per_second: 1000, burst_count: 1000}
+  per_issuer: {per_second: 1000, burst_count: 1000}
 # Cheap password hashing (Synapse's default is 12 rounds): every test signs in at least once,
 # and on a loaded runner a login took 41 and 56 s, the app gave up and the sign-in test failed
 # with "Anmeldung fehlgeschlagen" (main, 2026-11-28 02:59 UTC). Test passwords only.
