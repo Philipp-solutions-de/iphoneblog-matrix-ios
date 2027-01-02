@@ -193,6 +193,7 @@ class TimelineMediaPreviewController: QLPreviewController {
                 // The timer is scheduled on the main run loop so it always fires on the main actor.
                 MainActor.assumeIsolated {
                     self?.updateBarButtons()
+                    self?.probe() // PROBE
                     // Also re-centers the overlay once the scroll view has settled on an item.
                     self?.updateOverlayPosition()
                 }
@@ -222,6 +223,31 @@ class TimelineMediaPreviewController: QLPreviewController {
         }
     }
     
+    // PROBE, never committed.
+    private var probeTicks: Int { get { objc_getAssociatedObject(self, &Self.probeKey) as? Int ?? 0 } set { objc_setAssociatedObject(self, &Self.probeKey, newValue, .OBJC_ASSOCIATION_RETAIN) } }
+    private static var probeKey = 0
+    private func probe() {
+        guard #available(iOS 26, *) else { return }
+        let env = ProcessInfo.processInfo.environment, kind = env["IPHONEBLOG_EDGE_PROBE"] ?? ""
+        probeTicks += 1
+        var lines: [String] = []
+        func walk(_ v: UIView, _ depth: Int) {
+            var line = String(repeating: " ", count: depth) + "\(type(of: v)) \(v.convert(v.bounds, to: nil)) a\(v.alpha) h\(v.isHidden)"
+            if let sv = v as? UIScrollView {
+                if kind == "hidden" { sv.topEdgeEffect.isHidden = true; sv.bottomEdgeEffect.isHidden = true }
+                if kind == "hard" { sv.topEdgeEffect.style = .hard; sv.bottomEdgeEffect.style = .hard }
+                line += " SCROLL offset \(sv.contentOffset) inset \(sv.adjustedContentInset) size \(sv.contentSize) zoom \(sv.zoomScale) topHidden \(sv.topEdgeEffect.isHidden)"
+            }
+            if let e = v as? UIVisualEffectView { line += " EFFECT \(String(describing: e.effect))" }
+            lines.append(line)
+            v.subviews.forEach { walk($0, depth + 1) }
+        }
+        walk(view, 0)
+        if probeTicks == 30, let dir = env["IPHONEBLOG_PROBE_DIR"] {
+            try? lines.joined(separator: "\n").write(toFile: dir + "/tree-\(kind)-\(Int(Date().timeIntervalSince1970)).txt", atomically: true, encoding: .utf8)
+        }
+    }
+
     private func updateBarButtons() {
         guard let topItem = navigationBar?.topItem else { return }
         

@@ -133,9 +133,14 @@ struct MePageView: View {
                 case .account: account
                 case .about: about
                 }
+                // PROBE
+                if let n = Int(ProcessInfo.processInfo.environment["IPHONEBLOG_EDGE_ROWS"] ?? ""), n > 0 {
+                    SettingsGroup { ForEach(0..<n, id: \.self) { SettingsRow(label: "Weiterer Raum \($0 + 1)") } }.padding(.top, 12)
+                }
                 Color.clear.frame(height: 30)
             }
         }
+        .modifier(EdgeProbe())
         .background(Theme.group)
         .navigationTitle(page.title)
         // A small centred title, as every subpage has; the tab's own title is the large one (#200).
@@ -332,5 +337,29 @@ struct MePageView: View {
             .padding(.horizontal, Theme.Space.page + 14)
             .padding(.top, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// PROBE, never committed.
+private struct EdgeProbe: ViewModifier {
+    @State private var offset = ""
+    private let kind = ProcessInfo.processInfo.environment["IPHONEBLOG_EDGE_PROBE"] ?? ""
+    func body(content: Content) -> some View {
+        styled(content)
+            .onScrollGeometryChange(for: String.self) { g in
+                String(format: "offset %.1f inset %.1f content %.0f box %.0f", g.contentOffset.y, g.contentInsets.top, g.contentSize.height, g.containerSize.height)
+            } action: { _, new in offset = new }
+            .overlay(alignment: .bottom) { Text(kind + " " + offset).font(.system(size: 11)).padding(4).accessibilityIdentifier("probe") }
+    }
+    @ViewBuilder private func styled(_ content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            switch kind {
+            case "hard": content.scrollEdgeEffectStyle(.hard, for: .top)
+            case "soft": content.scrollEdgeEffectStyle(.soft, for: .top)
+            case "hidden": content.scrollEdgeEffectHidden(true, for: .top)
+            case "margin": content.contentMargins(.top, 12, for: .scrollContent)
+            default: content
+            }
+        } else { content }
     }
 }
