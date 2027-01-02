@@ -246,6 +246,7 @@ launch and polling hiding the difference. Synapse was not the cause: its `/messa
 | The #one room list loads during start-up, once, not when the tab first appears | `ChatSession.loadOneRooms()` |
 | A warm launch shows the last run's rooms, #one membership and list at once (`WarmStart`, per account, room IDs and names only), the timelines from the SDK's event cache; the server's answers replace them in the background ("First fresh"). A first launch waits as before | `ChatSession.start()` |
 | 50 events per back-pagination, not 20: reactions, edits and state filled a page, and a room needed four round trips for its first screen | `TimelineViewModel` (patch) |
+| The Blog's web view is made after the first messages, or 5 s into a start without any, not with the tab bar: it took the main thread before the room could open. The Blog tab itself makes it at once | `BlogPreload`, `AppModel.tabsAppeared()` |
 
 What is left on a warm launch is local: about 1 s from the process to the app's model, about
 0.4 s of building the tab bar and screens before the room opens, and about 0.25 s between the

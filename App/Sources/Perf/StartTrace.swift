@@ -10,12 +10,16 @@ enum StartTrace {
     nonisolated(unsafe) private static var origin: ContinuousClock.Instant?
     nonisolated(unsafe) private static var steps: [String] = []
 
+    /// What waits for the first messages (BlogPreload).
+    @MainActor static var onFirstMessages: (() -> Void)?
+
     static func begin() { origin = .now; steps = []; log.notice("start: begin") }
 
     /// The first #one messages on screen (ChatOpenTrace.onFirstMessages): seconds since the
     /// process started, in the log and, for testOneChatAfterLaunch, in the file
     /// IPHONEBLOG_PERF_START names (FirstMessagesMetric).
-    static func firstMessages() {
+    @MainActor static func firstMessages() {
+        onFirstMessages?()
         guard let started = processStart() else { return }
         let seconds = Date().timeIntervalSince(started)
         log.notice("start: first messages at \(String(format: "%.0f", seconds * 1000), privacy: .public) ms after launch")
