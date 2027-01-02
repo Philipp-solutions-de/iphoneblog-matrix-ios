@@ -15,7 +15,8 @@ the first sync. In December 2026 a run launched the app 129 times for 108 tests,
 
 A test launches with `TestApp.launch([...])` (`Tests/UITests/TestApp.swift`, ios#404) and names
 only its own switches: `TestApp` adds the test member's homeserver, account and room aliases, no
-push prompt (`TestApp.member`, `member: false` for a signed-out start), and German
+push prompt (`TestApp.member`, `member: false` for a signed-out start), the fixture server's blog and
+blog API in place of the real test site (ios#643), and German
 (`arguments:`, `TestApp.english` for an English phone). `TestApp.app(...)` builds the same app
 without launching it, for a test that changes it first. Every `XCTestCase` has `env` (the run's
 `TEST_RUNNER_IPHONEBLOG_*`) and `attach(app, name)` for a screenshot; a class declares neither

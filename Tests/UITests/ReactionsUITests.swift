@@ -12,9 +12,11 @@ final class ReactionsUITests: XCTestCase {
     /// the add-reaction button after them, each at least 44 pt.
     func testQuickReactionIsSentWithOneTap() throws {
         let (app, credentials) = try openChannel()
-        let react = app.buttons.matching(identifier: "row-react").firstMatch
-        XCTAssertTrue(react.waitForExistence(timeout: 30), "no react button on a message")
-        react.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "row-react").firstMatch.waitForExistence(timeout: 30), "no react button on a message")
+        // The only one on screen can lie under the room's bar, where a tap opens the next room
+        // (ios#643): then earlier messages come down.
+        for _ in 0..<5 where !waitUntil(timeout: 3, { self.reachableReact(app) != nil }) { app.swipeDown(velocity: .slow) }
+        try XCTUnwrap(reachableReact(app), "no react button between the bar and the composer").tap()
 
         let quick = app.buttons.matching(identifier: "quick-reaction")
         XCTAssertTrue(quick.firstMatch.waitForExistence(timeout: 10), "no quick reactions")
@@ -43,6 +45,17 @@ final class ReactionsUITests: XCTestCase {
         target.tap()
         XCTAssertTrue(addButton.waitForNonExistence(timeout: 5), "the quick reactions stayed open")
         XCTAssertTrue(try ownReactionArrived(credentials, key: key, after: before), "no \(key) on the server")
+    }
+
+    /// A message's react button that lies wholly below the room's bar, and above the composer and
+    /// the connection's hint over it.
+    private func reachableReact(_ app: XCUIApplication) -> XCUIElement? {
+        let bar = app.buttons["one.roomBar.back"], hint = app.buttons["connection.retry"]
+        let top = bar.exists ? bar.frame.maxY + 4 : 0
+        let bottom = (hint.exists ? hint : app.textViews["room-message_composer"].firstMatch).frame.minY - 30
+        return app.buttons.matching(identifier: "row-react").allElementsBoundByIndex.first {
+            $0.frame.minY >= top && $0.frame.maxY <= bottom
+        }
     }
 
     private struct Credentials { let server, user, password: String }
