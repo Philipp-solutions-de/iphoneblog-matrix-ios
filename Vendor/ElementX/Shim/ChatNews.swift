@@ -612,7 +612,7 @@ public nonisolated struct ChatNews: Sendable {
     public static func reads(after arrival: Arrival, isAtEnd: Bool, hasScrolled: Bool) -> Bool {
         // Never merge: the counter-check of iphoneblog#220 takes the reading of the end out.
         if isAtEnd, ProcessInfo.processInfo.environment["IPHONEBLOG_END_READS_NOTHING"] == "1" { return false }
-        switch arrival {
+        return switch arrival {
         case .readPosition, .notification: true
         case .loading: false
         case .fallback: isAtEnd && hasScrolled
