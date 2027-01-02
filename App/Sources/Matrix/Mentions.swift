@@ -544,7 +544,12 @@ final class NotificationPrefs: ObservableObject {
         var hasRules = false
         var defaultsSet = true
         let settings = await session.client.getNotificationSettings()
-        if let blog = session.blogRoomID {
+        // One answer for the whole round: at a first sign-in the room may come while this runs, and
+        // then the next round sets its rules (`attach`). **The article's rule first**: a quiet rule
+        // for the Blog room without it reads as "switched off", here and in the web chat.
+        let blog = session.blogRoomID
+        var isArticleSettled = true
+        if let blog {
             // New articles ring by default, once per account; after that the switch decides, also on
             // the next phone: an account with the silence was set up already (hub#279).
             // Builds up to 72 kept one flag for the device; it counts for the account signed in now,
@@ -558,7 +563,10 @@ final class NotificationPrefs: ObservableObject {
                     if try await !hasArticleSilence(session) { try await putArticleRule(blogRoomID: blog, session: session) }
                     UserDefaults.standard.set(true, forKey: Self.articleRuleSeeded(session.userID))
                 } catch {
-                    if !Self.refused(error) { defaultsSet = false }
+                    if !Self.refused(error) {
+                        defaultsSet = false
+                        isArticleSettled = false
+                    }
                 }
             }
         }
@@ -586,7 +594,7 @@ final class NotificationPrefs: ObservableObject {
         }
         // Without the Blog room a new account has no rule yet, and gets one with the room: on, as
         // it will be (the switch is grey until then).
-        let comesLater = session.blogRoomID == nil && !UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID))
+        let comesLater = blog == nil && !UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID))
         do {
             _ = try await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)")
             newArticles = true
@@ -603,7 +611,7 @@ final class NotificationPrefs: ObservableObject {
             takeThreads(rules: rules, read: number)
             // Every reply in the Blog room would ring otherwise. Before `roomModes`, whose change makes
             // StepsModel read again and give the followed discussions their overrides (ios#567).
-            if let blog = session.blogRoomID,
+            if let blog, isArticleSettled,
                let silence = StepRules.silenceBlog(blog, rules: StepRules.rules(fromGlobal: rules)) {
                 do {
                     _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/\(silence.path)", body: Data(StepRules.silent.utf8))
@@ -611,7 +619,7 @@ final class NotificationPrefs: ObservableObject {
                     if !Self.refused(error) { defaultsSet = false }
                 }
             }
-            if let blog = session.blogRoomID,
+            if let blog, UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID)),
                let silence = Self.articleSilence(blogRoomID: blog, rules: StepRules.rules(fromGlobal: rules)),
                case .put(_, _, let body, _) = silence {
                 do {

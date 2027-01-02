@@ -688,6 +688,8 @@ on Ich are server push rules for the same reason: "Neue Artikel" is an override 
 under articles do not ring. The bot announces an article with a mention of the whole room, so "off"
 needs a rule as well: `de.iphoneblog.no_new_articles`, the same conditions without an action, stays
 below the first one for good (hub#279). Without it Matrix's default rule for "@alle" took the article.
+The app writes it, and the Blog room's own quiet rule, only once the article's rule was set for the
+account: the silence alone means "switched off", on the next device as well.
 
 **Stumm, Normal, Folgen** (concept "Punkt, Zahl, Stumm", Thorsten, 2026-12-24). Every room and
 every thread has this one choice; without one it is on Normal. `ChatSteps` in ChatKit holds what
