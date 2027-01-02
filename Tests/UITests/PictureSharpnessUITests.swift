@@ -1,7 +1,7 @@
 import XCTest
 
 /// Measures only, on a branch that is never merged: is a picture in the full-screen viewer as sharp under the
-/// bars as without them? Numbers go to the log, no picture leaves the run.
+/// bars as without them? Numbers go to the log; the only pictures kept are of a generated one.
 final class PictureSharpnessUITests: XCTestCase {
     private static let size = CGSize(width: 1206, height: 2622)
 
@@ -43,6 +43,13 @@ final class PictureSharpnessUITests: XCTestCase {
         }
     }
 
+    /// The generated picture as the viewer shows it, kept with the run's logs.
+    private func keep(_ name: String) {
+        let shots = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build/shots")
+        try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: shots.appendingPathComponent("viewer-\(name).png"))
+    }
+
     private func screen() -> Grey { Grey(XCUIScreen.main.screenshot().image) }
 
     /// Percent of the edge contrast of `base`, in bands of 10 points from the top of the screen.
@@ -74,7 +81,7 @@ final class PictureSharpnessUITests: XCTestCase {
         let rig = try RedDotsRig(self, room: "Bilder")
         let trees = FileManager.default.temporaryDirectory.appendingPathComponent("trees")
         try? FileManager.default.createDirectory(at: trees, withIntermediateDirectories: true)
-        for (look, kind) in [("dark", "plain"), ("light", "plain"), ("dark", "hidden")] {
+        for (look, kind) in [("dark", "plain"), ("dark", "fixed"), ("light", "plain"), ("light", "fixed")] {
             let image = picture(dark: look == "dark"), original = Grey(image)
             let content: [String: Any] = ["msgtype": "m.image", "body": "bild.png", "filename": "bild.png", "url": try upload(image.pngData()!, rig.anna),
                 "info": ["w": Int(Self.size.width), "h": Int(Self.size.height), "mimetype": "image/png"]]
@@ -85,7 +92,7 @@ final class PictureSharpnessUITests: XCTestCase {
             sleep(5)
             all.allElementsBoundByIndex.max { $0.frame.maxY < $1.frame.maxY }!.tap()
             sleep(3); let early = screen()
-            sleep(12); let rest = screen()
+            sleep(12); let rest = screen(); keep("\(look)-\(kind)-rest")
             print("PROBE \(look) \(kind) screen \(rest.width)x\(rest.height) bars", app.navigationBars.allElementsBoundByIndex.map(\.frame), app.toolbars.allElementsBoundByIndex.map(\.frame))
             let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             middle.tap(); sleep(6); let off = screen()

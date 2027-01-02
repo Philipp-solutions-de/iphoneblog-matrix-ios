@@ -228,6 +228,7 @@ class TimelineMediaPreviewController: QLPreviewController {
     // PROBE, never committed.
     private var probeTicks: Int { get { objc_getAssociatedObject(self, &Self.probeKey) as? Int ?? 0 } set { objc_setAssociatedObject(self, &Self.probeKey, newValue, .OBJC_ASSOCIATION_RETAIN) } }
     private static var probeKey = 0
+    static let measuresOld = ProcessInfo.processInfo.environment["IPHONEBLOG_EDGE_PROBE"] == "plain"
     private func probe() {
         guard #available(iOS 26, *) else { return }
         let env = ProcessInfo.processInfo.environment, kind = env["IPHONEBLOG_EDGE_PROBE"] ?? ""
@@ -253,7 +254,7 @@ class TimelineMediaPreviewController: QLPreviewController {
     /// iPhoneBlog: no edge effect over the picture from iOS 26 on, which blurs what lies at the bars.
     /// As in Photos, the picture runs on sharp behind them; name and date bring their own glass.
     private func keepPictureSharp() {
-        guard #available(iOS 26, *) else { return }
+        guard #available(iOS 26, *), !Self.measuresOld else { return } // PROBE: switch
         
         view.subviews.first?.forEachScrollView { scrollView in
             if !scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = true }
@@ -428,7 +429,7 @@ private struct HeaderView: View {
     /// iPhoneBlog: readable over any picture, now that no edge effect lies behind it (keepPictureSharp).
     @ViewBuilder
     private var glassContent: some View {
-        if #available(iOS 26, *) {
+        if #available(iOS 26, *), !TimelineMediaPreviewController.measuresOld { // PROBE: switch
             content
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
